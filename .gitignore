@@ -1,0 +1,9 @@
+# 이 폴더엔 다른 도구도 있음: 매니저 파일만 올림
+*
+!.gitignore
+!README.md
+!ed4mm.py
+!ed4mm_gui.py
+!ed4lib.py
+!ed4pack.py
+!ed4scene.py

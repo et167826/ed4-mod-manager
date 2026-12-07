@@ -6,7 +6,7 @@
 
 ## English
 
-A mod manager for **The Legend of Heroes IV: A Tear of Vermillion** (Korean DOS release, 영웅전설 4 주홍물방울).
+A mod manager for **The Legend of Heroes IV: A Tear of Vermillion** (英雄伝説IV 朱紅い雫, Korean DOS release).
 
 Mods do not ship modified game files. Each mod is a folder with a `mod.toml` that says *what* to change and *where*. The manager reads your own vanilla game files, applies every enabled mod in order, and writes only the DAT files that change. **No game data is included in this repository.**
 
@@ -82,7 +82,7 @@ python -X utf8 ed4mm.py restore    # put the vanilla DAT files back
 ### Planned
 
 - **Engine patch compatibility**: the manager currently targets the vanilla game only. Support for patches that change the game engine, such as the Izuren patch, is planned for a later version.
-- **Job Agency (알선소) requests**: restoring Job Agency requests from the original scenario is planned.
+- **Job Agency (斡旋所) requests**: restoring Job Agency requests from the original scenario is planned.
 
 ### Problems and feedback
 

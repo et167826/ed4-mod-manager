@@ -79,9 +79,10 @@ python -X utf8 ed4mm.py install    # apply using the folders, enabled mods and o
 python -X utf8 ed4mm.py restore    # put the vanilla DAT files back
 ```
 
-### Compatibility with engine patches
+### Planned
 
-The manager currently targets the vanilla game only. Support for patches that change the game engine, such as the Izuren patch, is planned for a later version.
+- **Engine patch compatibility**: the manager currently targets the vanilla game only. Support for patches that change the game engine, such as the Izuren patch, is planned for a later version.
+- **Job Agency (알선소) requests**: restoring Job Agency requests from the original scenario is planned.
 
 ### Problems and feedback
 
@@ -167,9 +168,10 @@ python -X utf8 ed4mm.py install    # ed4mm_설정.json의 폴더·켜 둔 모드
 python -X utf8 ed4mm.py restore    # 원본 DAT로 되돌림
 ```
 
-### 엔진 패치와의 호환
+### 앞으로 넣을 것
 
-지금은 원본 게임만 대상으로 합니다. 이즈렌 패치처럼 게임 엔진을 바꾸는 패치와의 호환은 나중에 넣을 예정입니다.
+- **엔진 패치와의 호환**: 지금은 원본 게임만 대상으로 합니다. 이즈렌 패치처럼 게임 엔진을 바꾸는 패치와의 호환은 나중에 넣을 예정입니다.
+- **알선소 의뢰**: 원작 시나리오의 알선소 의뢰 복원을 넣을 예정입니다.
 
 ### 문제·건의
 

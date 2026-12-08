@@ -17,7 +17,7 @@ import os, sys, struct, hashlib, tomllib, shutil, json, re, copy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ed4lib import decomp_record, mode0_chunk
 from ed4pack import read_archive, build_archive, compress_mode0
-from ed4scene import hook_body, body_labels, scene_signals, mem_byte, flat, enc_text_pages, norm_text_pages, text_speaker, plan_split, sub_units, SceneEdit, enc_text, enc_pages, hide_unless, talk_code, before_code, when_expr, find_texts, is_scene, text_warnings, expr_val
+from ed4scene import hook_body, body_labels, scene_signals, mem_byte, flat, enc_text_pages, norm_text_pages, text_speaker, plan_split, sub_units, SceneEdit, enc_text, enc_pages, hide_unless, talk_code, before_code, when_expr, find_texts, is_scene, text_warnings, expr_val, SpaceError
 
 FILES = 'ABCDEFGHIJ'                      # 장면·타일셋 DAT (DATA_A~J)
 ALL_FILES = list(FILES) + ['DATA10', 'DATA11', 'DATA12', 'DATA13']   # [[patch]] 로 고칠 수 있는 DAT 전부
@@ -44,7 +44,31 @@ SPRITE_SLOT = 2048             # 시트 슬롯(뱅크) 하나 = 16타일 × 128�
 # 모드 영구 플래그(mod.toml flags = ["이름"]) 배정 칸. 플래그 n = ds:0x430+(n>>3) 비트 n&7 (cs:c9b9), ds:0~0xaff 가 세이브(cs:c353).
 # 바닐라 스크립트가 쓰는 덩어리는 0x000·0x400·0x600·0x800·0xa00·0xc00·0xd00·0xe00(~0xe1e). ds:0x610 부터는 엔진 변수라
 # 플래그는 0xeff 까지. 0xe40~0xeff(ds:0x5f8~0x60f)는 바닐라 스크립트의 플래그 검사·세우기·메모리 읽기가 없고 세이브 42개 모두 0.
-MOD_FLAG_POOL = range(0xe40, 0xf00)
+# 0x100~0x3ff(ds:0x450~0x4af)도 비어 있음: 조건 검사(01 <플래그> 61 …)가 하나도 없고, 세이브 41개에서 비트가 하나도 안 섬,
+# 엔진의 그 바이트 직접 참조 없음 (0x500·0x700·0x900·0xb00 덩어리도 같은 결과지만 아직 안 씀).
+MOD_FLAG_POOL = list(range(0xe40, 0xe80)) + list(range(0x100, 0x3f8))     # 0xe80~0xeff(ds:0x600~0x60f)는 새 의뢰 상태 칸 (QUEST_EXT)
+# 0x3f8~0x3ff(ds:0x4af) 한 바이트는 장면 이동 표시(WARP_MARK): 옮기기 전에 번호를 넣고, 도착 장면 초기화가 그 번호면 자리를 바꾸고,
+# 장면 스레드가 지운 뒤 이벤트를 부름. 장면을 불러도 지워지지 않는 칸이어야 함 (임시 플래그·신호 ds:0x430~0x435 는 cs:c3e3 이 지움).
+# 알선소 의뢰. 표 = DATA12#9 (머리 8바이트 × 번호: u16 제목, u16 아이템 시작, u16 부제(뒤에 설명), u16 보수), 엔진이 의뢰 화면에서
+# [0xb34] 세그먼트(타일셋 자리)에 올려 씀. 상태 = ds:0x8e0+q/2 의 4비트(cs:b82a 읽기, b846 쓰기; 0 없음 1 게시 2 진행 3 끝 5 취소),
+# 받을 때 건넨 아이템 비트 = ds:0x920+q (cs:b5a3·b6f9). 0x920+q 뒤 ds:0x9a0 은 동료 번호 표(0x9a0~0x9ad), 0x9ae~0x9bf 는
+# 엔진·스크립트 접근 없음·세이브 41개 모두 0 → 아이템 비트가 그 자리에 오는 0x8e~0x9f 를 씀. 0x7e·0x7f 는 바닐라 빈 번호.
+# 0x80 이상의 상태는 엔진 패치(QUEST_EXT_PATCH)가 ds:0x5c0+q/2 (0x8e~0x9f → 0x607~0x60f)로 돌림.
+QUEST_REC = ('DATA12', 9)
+QUEST_POOL = [0x7e, 0x7f] + list(range(0x8e, 0xa0))
+QUEST_MAX = TILESET_LEN         # 올라가는 자리 = 타일셋 세그먼트
+QUEST_LIMITS = (16, 32, 32, 3)  # 바닐라 최대: 제목, 부제, 설명 한 줄 바이트, 설명 줄 수
+QUEST_ITEMS_MAX = 8             # 아이템 비트 1바이트
+# cs:b82a~b867 상태 읽기·쓰기를 같은 자리에서 다시 씀: 주소 계산(A1 b839 → A2 b85a)을 둘이 같이 쓰고 q >= 0x80 이면 -0x320.
+QUEST_EXT_AT = 0xb82a
+QUEST_EXT_EXPECT = bytes.fromhex('8bd133db8ad8d1eb8ac88aa7e00880e101c0e102d2ec80e40f8bcac38bd1bb0f0086d88acbd1eb80e101c0e102d3e0f6d02287e0080ac48887e0088bcac3')
+QUEST_EXT_PATCH = bytes.fromhex(
+    '8bd1' 'e80a00' '8a27' 'd2ec' '80e40f' '8bca' 'c3'           # b82a GET: mov dx,cx / call A1 / mov ah,[bx] / shr ah,cl / and ah,0f / mov cx,dx / ret
+    '31db' '88c3' 'd1eb' '18c9' '80e104' 'eb14'                   # b839 A1: xor bx,bx / mov bl,al / shr bx,1 / sbb cl,cl / and cl,4 / jmp A2
+    '8bd1' 'e8eeff' 'b00f' 'd3e0' 'f6d0' '2207' '0ac4' '8807' '8bca' 'c3'   # b846 SET: … and al,[bx] / or al,ah / mov [bx],al
+    '81c3e008' '84c0' '7904' '81c3e0fc' 'c3'                      # b85a A2: add bx,0x8e0 / test al,al / jns +4 / add bx,-0x320 / ret
+    'c3')
+QUEST_ID_DUMMY = 0x7e
 FLAG_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
 
@@ -170,6 +194,14 @@ class Mod:
         self.touches = self.t.get('touch', [])
         self.hooks = self.t.get('hook', [])
         self.threads = self.t.get('thread', [])     # 장면 스레드(w9) 앞에 코드 + 쓰는 신호 값
+        ent = self.t.get('room_enter', [])         # 방 단위 장면의 방에 들어올 때 스크립트(w18) 앞에 코드 — threads 에 섞어 같은 규칙으로
+        self.n_enter = len(ent) if isinstance(ent, list) else 0
+        if isinstance(self.threads, list) and isinstance(ent, list):
+            self.threads = self.threads + [dict(x, _enter=True) if isinstance(x, dict) else x for x in ent]
+        self.events = self.t.get('event', [])       # 장면 이동(warp) 뒤 도착 장면에서 바로 도는 이벤트
+        self.quests = self.t.get('quest', [])       # 새 알선소 의뢰 (번호는 매니저가 배정, {quest:id} = 1바이트)
+        qids = [x.get('id') for x in self.quests if isinstance(x, dict) and isinstance(x.get('id'), str)] if isinstance(self.quests, list) else []
+        self.quest_map = {x: QUEST_ID_DUMMY for x in qids}     # 검사용 임시 번호 (빌드 때 assign_quests 가 실제 번호로)
         # 영구 플래그 이름: when 의 "flag 이름", code·bytes·expect 의 {이름} → 매니저가 배정한 번호 (bind_flags)
         self.flag_names = self.t.get('flags', [])
         self._raw = {a: copy.deepcopy(getattr(self, a)) for a in self.FLAG_ATTRS}
@@ -179,8 +211,8 @@ class Mod:
         readme = os.path.join(folder, 'README.md')
         self.readme = open(readme, encoding='utf-8').read() if os.path.exists(readme) else ''
 
-    FLAG_ATTRS = ('npcs', 'tiles', 'talks', 'patches', 'texts', 'places', 'objnames', 'npcpos', 'records', 'sprites', 'npcsheets', 'touches', 'hooks', 'threads')
-    FLAG_REF = re.compile(r'\{(local:|npc:|npcaddr:|npcmem:)?([A-Za-z_][A-Za-z0-9_]*)(?:\+(0x[0-9a-fA-F]+|\d+))?\}')
+    FLAG_ATTRS = ('npcs', 'tiles', 'talks', 'patches', 'texts', 'places', 'objnames', 'npcpos', 'records', 'sprites', 'npcsheets', 'touches', 'hooks', 'threads', 'events')
+    FLAG_REF = re.compile(r'\{(local:|npc:|npcaddr:|npcmem:|quest:|questval:)?([A-Za-z_][A-Za-z0-9_]*)(?:\+(0x[0-9a-fA-F]+|\d+))?\}')
     FLAG_WHEN = re.compile(r'\bflag\s+(local:|npc:)?([A-Za-z_][A-Za-z0-9_]*)')
     LOCAL_DUMMY = 0x27
 
@@ -220,11 +252,18 @@ class Mod:
 
         def sub(x, key=None, scene=None):
             if isinstance(x, dict):
-                scene = x.get('scene', scene) if isinstance(x.get('scene', scene), str) else scene
+                if key != 'warp':       # warp.scene 은 옮겨 갈 곳 — warp.code 의 토큰은 떠나는 장면 기준
+                    scene = x.get('scene', scene) if isinstance(x.get('scene', scene), str) else scene
                 return {k: sub(v, k, scene) for k, v in x.items()}
 
             def hexval(m):
                 kind, off = m.group(1), m.group(3)
+                if kind in ('quest:', 'questval:'):      # quest: = 명령 인자 1바이트 (61·6a·7b 69), questval: = 식 수 값 (비교 등)
+                    n = getattr(self, 'quest_map', {}).get(m.group(2))
+                    if n is None or off:
+                        self.flag_errors.add('quest:%s (이 모드 [[quest]] 의 id 가 아님%s)' % (m.group(2), ', +오프셋 못 씀' if off else ''))
+                        return m.group(0)
+                    return '%02x' % n if kind == 'quest:' else expr_val(n).hex(' ')
                 if kind in ('npc:', 'npcaddr:', 'npcmem:'):
                     n = npc_no(m.group(2), scene)
                     if n is None:
@@ -268,11 +307,12 @@ class Mod:
         """local:이름 을 쓰는 (장면, 이름) 목록 (나오는 순서)."""
         out = []
 
-        def walk(x, scene=None):
+        def walk(x, scene=None, key=None):
             if isinstance(x, dict):
-                scene = x.get('scene', scene) if isinstance(x.get('scene', scene), str) else scene
-                for v in x.values():
-                    walk(v, scene)
+                if key != 'warp':
+                    scene = x.get('scene', scene) if isinstance(x.get('scene', scene), str) else scene
+                for k, v in x.items():
+                    walk(v, scene, k)
             elif isinstance(x, list):
                 for v in x:
                     walk(v, scene)
@@ -285,11 +325,11 @@ class Mod:
         return out
 
     SUMMARY_EN = {'고친 DAT %d개': 'Modified DATs: %d', 'NPC %d명 추가': 'NPCs added: %d', '기존 NPC 대사 %d곳 덧붙임': 'Lines added to NPCs: %d',
-                  '타일 그림 %d개 교체': 'Tiles replaced: %d', '장면 스레드 코드 %d곳': 'Scene thread code: %d', '원본 자리 걸기 %d곳': 'Hooks: %d',
+                  '타일 그림 %d개 교체': 'Tiles replaced: %d', '장면 스레드 코드 %d곳': 'Scene thread code: %d', '방 들어올 때 코드 %d곳': 'Room-enter code: %d', '원본 자리 걸기 %d곳': 'Hooks: %d',
                   '영구 플래그 %d개': 'Flags: %d', '대사 %d곳 고침': 'Lines edited: %d', '새 조형 %d개': 'New sprites: %d',
                   'NPC 모습 %d곳 바꿈': 'NPC looks changed: %d', '조사 자리 %d곳 추가': 'Examine spots added: %d', '새 레코드 %d개': 'New records: %d',
                   'NPC 자리 %d곳 바꿈': 'NPCs moved: %d', '이름표 %d곳 고침': 'Name tags edited: %d', '지명 %d개 고침': 'Place names edited: %d',
-                  '바이트 패치 %d곳': 'Byte patches: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
+                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
 
     def summary(self, lang='ko'):
         def t(k):
@@ -306,12 +346,18 @@ class Mod:
             add('기존 NPC 대사 %d곳 덧붙임', len(self.talks), ', '.join(sorted({n['scene'] for n in self.talks if 'scene' in n})))
         if self.tiles:
             add('타일 그림 %d개 교체', len(self.tiles))
-        if self.threads:
-            add('장면 스레드 코드 %d곳', len(self.threads))
+        if len(self.threads) > self.n_enter:
+            add('장면 스레드 코드 %d곳', len(self.threads) - self.n_enter)
+        if self.n_enter:
+            add('방 들어올 때 코드 %d곳', self.n_enter)
         if self.hooks:
             add('원본 자리 걸기 %d곳', len(self.hooks), ', '.join(sorted({str(x.get('scene', '?')) for x in self.hooks if isinstance(x, dict)})))
         if isinstance(self.flag_names, list) and self.flag_names:
             add('영구 플래그 %d개', len(self.flag_names), ', '.join(map(str, self.flag_names)))
+        if isinstance(self.quests, list) and self.quests:
+            add('새 의뢰 %d개', len(self.quests), ', '.join(str(x.get('title', '?')) for x in self.quests if isinstance(x, dict)))
+        if isinstance(self.events, list) and self.events:
+            add('도착 이벤트 %d개', len(self.events), ', '.join(str(x.get('id', '?')) for x in self.events if isinstance(x, dict)))
         if self.texts:
             add('대사 %d곳 고침', len(self.texts))
         if self.sprites:
@@ -367,10 +413,141 @@ class Mod:
         except (ValueError, UnicodeEncodeError):
             return []      # 오류는 enc_text 검사에서 보고
 
+    def validate_quests(self):
+        msgs = []
+        if not isinstance(self.quests, list):
+            return [('오류', '[[quest]] 는 표 목록')]
+        seen = set()
+        lim_t, lim_s, lim_l, lim_n = QUEST_LIMITS
+        for k, x in enumerate(self.quests, 1):
+            who = '[[quest]] %s' % (x.get('id') if isinstance(x, dict) else k)
+            if not isinstance(x, dict):
+                msgs.append(('오류', '%s: 표가 아님' % who))
+                continue
+            for key in x:
+                if key not in ('id', 'title', 'subtitle', 'desc', 'reward', 'items', 'note'):
+                    msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
+            q = x.get('id')
+            if not isinstance(q, str) or not FLAG_NAME.match(q):
+                msgs.append(('오류', '%s: id 는 영문·숫자·_ 이름' % who))
+            elif q in seen:
+                msgs.append(('오류', '%s: 같은 id 가 두 번' % who))
+            seen.add(q)
+            try:
+                t = x['title'].encode('cp949')
+                st = x.get('subtitle', '').encode('cp949')
+                desc = x.get('desc', [])
+                if isinstance(desc, str):
+                    desc = [desc]
+                lines = [ln.encode('cp949') for ln in desc]
+            except KeyError:
+                msgs.append(('오류', '%s: title 이 없음' % who))
+                continue
+            except (AttributeError, TypeError):
+                msgs.append(('오류', '%s: title·subtitle 은 문자열, desc 는 줄 목록' % who))
+                continue
+            except UnicodeEncodeError as e:
+                msgs.append(('오류', '%s: 한글 코드(cp949)로 못 쓰는 글자 %s' % (who, e.object[e.start:e.end])))
+                continue
+            if any(c < 0x20 for b in [t, st] + lines for c in b):
+                msgs.append(('오류', '%s: 제어 문자는 못 씀 (설명 줄바꿈은 desc 줄 목록으로)' % who))
+            if not t:
+                msgs.append(('오류', '%s: title 이 비었음' % who))
+            if len(t) > lim_t:
+                msgs.append(('경고', '%s: 제목 %d바이트 — 바닐라 최대 %d' % (who, len(t), lim_t)))
+            if len(st) > lim_s:
+                msgs.append(('경고', '%s: 부제 %d바이트 — 바닐라 최대 %d' % (who, len(st), lim_s)))
+            if len(lines) > lim_n or any(len(ln) > lim_l for ln in lines):
+                msgs.append(('경고', '%s: 설명은 바닐라 최대 %d줄·한 줄 %d바이트' % (who, lim_n, lim_l)))
+            r = x.get('reward', 0)
+            if not isinstance(r, int) or isinstance(r, bool) or not 0 <= r <= 0xffff:
+                msgs.append(('오류', '%s: reward 는 0~65535' % who))
+            it = x.get('items', [])
+            if not isinstance(it, list) or not all(isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 0xff for v in it):
+                msgs.append(('오류', '%s: items 는 아이템 번호(1~255) 목록' % who))
+            elif len(it) > QUEST_ITEMS_MAX:
+                msgs.append(('오류', '%s: items 는 %d개까지' % (who, QUEST_ITEMS_MAX)))
+        if len(self.quests) > len(QUEST_POOL):
+            msgs.append(('오류', '[[quest]] 가 너무 많음 (%d개, 최대 %d)' % (len(self.quests), len(QUEST_POOL))))
+        return msgs
+
+    def validate_events(self):
+        """[[event]] 와 모든 warp 항목 검사: then 이 같은 장면의 이 모드 이벤트인지, 이벤트가 불리는지."""
+        msgs = []
+        if not isinstance(self.events, list):
+            return [('오류', '[[event]] 는 표 목록')]
+        evs = {}
+        for k, x in enumerate(self.events, 1):
+            who = '[[event]] %s' % (x.get('id') if isinstance(x, dict) else k)
+            if not isinstance(x, dict):
+                msgs.append(('오류', '%s: 표가 아님' % who))
+                continue
+            for key in x:
+                if key not in ('id', 'scene', 'pages', 'note'):
+                    msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
+            q = x.get('id')
+            if not isinstance(q, str) or not FLAG_NAME.match(q):
+                msgs.append(('오류', '%s: id 는 영문·숫자·_ 이름' % who))
+                continue
+            if q in evs:
+                msgs.append(('오류', '%s: 같은 id 가 두 번' % who))
+            try:
+                scene_key(x.get('scene'))
+            except ValueError as e:
+                msgs.append(('오류', '%s: %s' % (who, e)))
+                continue
+            evs[q] = x['scene']
+            pages = x.get('pages')
+            if not isinstance(pages, list) or not pages:
+                msgs.append(('오류', '%s: pages 가 없음' % who))
+                continue
+            pg_text = [pg for pg in pages if isinstance(pg, dict) and not set(pg) & {'label', 'walk', 'warp', 'battle'}]
+            msgs += [('경고', '%s: %s' % (who, w)) for w in self._warn(pg_text)]
+            try:
+                pgs, wks = talk_walks(talk_warps(pages))
+                for w in wks:
+                    walks_parts([w])
+                hook_body(pgs, extern={}, known={})
+            except (ValueError, UnicodeEncodeError) as e:
+                msgs.append(('오류', '%s: %s' % (who, e)))
+        warps = []
+        for n in self.talks if isinstance(self.talks, list) else []:
+            if isinstance(n, dict):
+                warps += [('대사 덧붙이기 %s %s번' % (n.get('scene'), n.get('obj')), w) for w in page_warps(n.get('pages'))]
+        for n in self.touches if isinstance(self.touches, list) else []:
+            if isinstance(n, dict):
+                warps += [('조사 자리 %s %s' % (n.get('scene'), n.get('pos')), w) for w in page_warps(n.get('pages'))]
+        for n in self.events:
+            if isinstance(n, dict):
+                warps += [('[[event]] %s' % n.get('id'), w) for w in page_warps(n.get('pages'))]
+        used = set()
+        for who, w in warps:
+            try:
+                _, _, _, _, _, _, then = warp_parts(w)
+            except ValueError as e:
+                msgs.append(('오류', '%s: %s' % (who, e)))
+                continue
+            if then is None:
+                continue
+            used.add(then)
+            if then not in evs:
+                msgs.append(('오류', '%s: warp.then "%s" 이 이 모드 [[event]] id 가 아님' % (who, then)))
+            elif evs[then] != w.get('scene'):
+                msgs.append(('오류', '%s: warp.then "%s" 은 %s 이벤트인데 옮겨 가는 곳은 %s' % (who, then, evs[then], w.get('scene'))))
+        for q, sc in evs.items():
+            if q not in used:
+                msgs.append(('경고', '[[event]] %s: 이 이벤트로 가는 warp(then) 이 없음 — 돌지 않음' % q))
+            else:
+                ev = next(x for x in self.events if isinstance(x, dict) and x.get('id') == q)
+                code = ' '.join(pg.lower() for pg in ev.get('pages', []) if isinstance(pg, str))
+                if not re.search(r'(^|\s)54\s+04(\s|$)', code) and not page_warps(ev.get('pages')):
+                    msgs.append(('경고', '[[event]] %s: 화면이 어두운 채로 시작하는데 54 04 19 (밝히기)가 안 보임 — 화면이 계속 어두울 수 있음' % q))
+        return msgs
+
     def validate(self):
         """빌드 전에 알 수 있는 문제: (등급, 메시지) 목록. 등급 = '오류' | '경고'"""
         msgs = []
-        known = {'id', 'name', 'version', 'author', 'game', 'requires', 'conflicts', 'npc', 'tile', 'talk', 'patch', 'text', 'place', 'obj_name', 'npc_pos', 'record', 'sprite', 'npc_sheet', 'page', 'touch', 'flags', 'hook', 'thread'}
+        known = {'id', 'name', 'version', 'author', 'game', 'requires', 'conflicts', 'npc', 'tile', 'talk', 'patch', 'text', 'place', 'obj_name', 'npc_pos', 'record', 'sprite', 'npc_sheet', 'page', 'touch', 'flags', 'hook', 'thread', 'quest', 'event', 'room_enter'}
         for k in self.t:
             if k not in known:
                 msgs.append(('경고', '알 수 없는 항목 "%s" (무시됨)' % k))
@@ -385,12 +562,13 @@ class Mod:
             if isinstance(x, dict) and touch_hooky(x.get('pages', [])):
                 labels.setdefault(x.get('scene'), {}).update((k, 0) for k in body_labels(x['pages']))
         for n, x in enumerate(self.threads, 1):
-            who = '장면 스레드 %s' % (x.get('scene', n) if isinstance(x, dict) else n)
+            kind = '방 들어올 때' if isinstance(x, dict) and x.get('_enter') else '장면 스레드'
+            who = '%s %s' % (kind, x.get('scene', n) if isinstance(x, dict) else n)
             if not isinstance(x, dict):
-                msgs.append(('오류', '%s: [[thread]] 표가 아님' % who))
+                msgs.append(('오류', '%s: [[thread]]·[[room_enter]] 표가 아님' % who))
                 continue
             for k in x:
-                if k not in ('scene', 'body', 'signals', 'note'):
+                if k not in ('scene', 'body', 'signals', 'note', '_enter'):
                     msgs.append(('경고', '%s: 알 수 없는 항목 "%s" (무시됨)' % (who, k)))
             if 'scene' not in x:
                 msgs.append(('오류', '%s: scene 없음' % who))
@@ -438,7 +616,12 @@ class Mod:
             msgs.append(('오류', 'flags 에 같은 이름이 두 번 있음'))
         elif len(fl) > len(MOD_FLAG_POOL):
             msgs.append(('오류', 'flags 가 너무 많음 (%d개, 최대 %d)' % (len(fl), len(MOD_FLAG_POOL))))
+        msgs += self.validate_quests()
+        msgs += self.validate_events()
         for x in sorted(self.flag_errors):
+            if x.startswith('quest:'):
+                msgs.append(('오류', '{%s' % x.replace(' (', '} (', 1)))
+                continue
             if x.startswith(('local:', 'npc:')):
                 msgs.append(('오류', '%s — local:·npc: 는 scene 이 있는 항목에만, npc: 는 이 모드 [[npc]] 의 id' % x))
                 continue
@@ -495,10 +678,20 @@ class Mod:
                 msgs.append(('오류', '대사 덧붙이기 %s: pages_repeat 는 mode = "replace" 와 함께만 씀' % who))
             if n.get('mode') == 'replace' and not n.get('when') and 'pages_repeat' not in n:     # 두 번째 대사까지 정했으면 일부러 짠 것
                 msgs.append(('경고', '대사 덧붙이기 %s: replace 에 조건이 없어 원래 대사가 늘 바뀜' % who))
+            hooky = talk_hooky(n.get('pages', []))        # 16진·라벨·walk 가 섞인 pages (hook body 규칙, replace 만)
+            if hooky and (n.get('mode') != 'replace' or 'pages_repeat' in n or 'obj' not in n):
+                msgs.append(('오류', '대사 덧붙이기 %s: 16진·label 이 든 pages 는 obj 가 있는 mode = "replace" 에만 (pages_repeat 없이)' % who))
+            pg_text = [pg for pg in n.get('pages', []) if isinstance(pg, dict) and not set(pg) & {'label', 'walk', 'warp', 'battle'}] if hooky else n.get('pages', [])
             msgs += [('경고', '대사 덧붙이기 %s: %s' % (who, w))
-                     for w in self._warn(n.get('pages', [])) + self._warn(n.get('pages_repeat', []))]
+                     for w in self._warn(pg_text) + self._warn(n.get('pages_repeat', []))]
             try:
-                enc_pages(talk_obj(n), n.get('pages', []))
+                if hooky:
+                    pgs, wks = talk_walks(talk_warps(n['pages']))
+                    for w in wks:
+                        walks_parts([w])
+                    hook_body(pgs, extern=labels.get(n.get('scene'), {}), known=labels.get(n.get('scene'), {}))
+                else:
+                    enc_pages(talk_obj(n), n.get('pages', []))
                 enc_pages(talk_obj(n), n.get('pages_repeat', []))
                 n.get('expect', '').encode('cp949')
             except (ValueError, UnicodeEncodeError) as e:
@@ -573,7 +766,7 @@ class Mod:
             if ('pages' in x) == ('code' in x):
                 msgs.append(('오류', '%s: pages 와 code 중 하나만' % who))
             for k in x:
-                if k not in ('scene', 'pos', 'z', 'size', 'flags', 'title', 'pages', 'code', 'when', 'note', 'walk', 'chain'):
+                if k not in ('scene', 'pos', 'z', 'size', 'flags', 'title', 'pages', 'code', 'when', 'note', 'walk', 'chain', 'room'):
                     msgs.append(('경고', '%s: 알 수 없는 항목 "%s" (무시됨)' % (who, k)))
             if x.get('chain') not in (None, False, True, 'instead'):
                 msgs.append(('오류', '%s: chain 은 true(대사 뒤 원본으로) 또는 "instead"(조건이 맞으면 원본 대신)' % who))
@@ -586,10 +779,12 @@ class Mod:
                 msgs.append(('오류', '%s: size 는 [너비, 높이] (0~255)' % who))
             if not ok8(x.get('z', 0)) or not ok8(x.get('flags', 0)):
                 msgs.append(('오류', '%s: z·flags 는 0~255' % who))
+            if 'room' in x and not (isinstance(x['room'], list) and len(x['room']) == 2 and all(map(ok8, x['room']))):
+                msgs.append(('오류', '%s: room 은 [방 x, 방 y] (ds:6·ds:7, 0x80 = 아무 방)' % who))
             msgs += self._cond_check(who, x)
             talky = any(isinstance(pg, dict) for pg in x.get('pages', []))   # 화자가 있는 대사 (책이 아님) = 한 쪽 3줄
             hooky = touch_hooky(x.get('pages', []))                       # 16진·라벨이 섞인 pages (hook body 규칙)
-            pg_text = [pg for pg in x.get('pages', []) if isinstance(pg, dict) and 'label' not in pg] if hooky else x.get('pages', [])
+            pg_text = [pg for pg in x.get('pages', []) if isinstance(pg, dict) and not set(pg) & {'label', 'warp', 'battle'}] if hooky else x.get('pages', [])
             msgs += [('경고', '%s: %s' % (who, w)) for w in self._warn(pg_text, 3 if talky else 4)]
             if hooky and x.get('walk') is not None:
                 msgs.append(('오류', '%s: 16진·label 이 든 pages 는 walk 와 같이 못 씀' % who))
@@ -614,7 +809,7 @@ class Mod:
                     msgs += [('경고', '%s 걸은 뒤: %s' % (who, w)) for w in self._warn(wk['pages'], 3)]
             try:
                 if hooky:
-                    hook_body(x['pages'], extern=labels.get(x.get('scene'), {}), known=labels.get(x.get('scene'), {}))
+                    hook_body(talk_warps(x['pages']), extern=labels.get(x.get('scene'), {}), known=labels.get(x.get('scene'), {}))
                 elif talky or wk:
                     touch_talk(x['pages'])
                 else:
@@ -768,8 +963,8 @@ def scene_layout(m):
     data.append((s.w(17), e))
     if s.w(15):
         slots.append(14 * 2)
-        data.append((s.w(14), s.w(14) + 8 * s.w(15)))
-        slots += [s.w(14) + 8 * k + 6 for k in range(s.w(15))]
+        data.append((s.w(14), s.w(14) + s.tsz * s.w(15)))
+        slots += [s.w(14) + s.tsz * k + s.tsz - 2 for k in range(s.w(15))]
     for o in s.entrances():
         slots += [o, o + 2]
         for q in struct.unpack_from('<2H', m, o):
@@ -1492,6 +1687,7 @@ class Build:
             fm, lc, _ = mod._binding
             mod.bind_flags(fm, lc, self.npc_ids[mod.id])
             self.drop_unbound(mod)
+        ok = self.prep_warps(mod) and ok
         ok = self.apply_npcpos(mod) and ok
         ok = self.apply_npcsheets(mod) and ok
         ok = self.apply_records(mod) and ok
@@ -1499,10 +1695,85 @@ class Build:
         ok = self.apply_touches(mod) and ok
         ok = self.apply_hooks(mod) and ok
         ok = self.apply_threads(mod) and ok
+        ok = self.apply_events(mod) and ok
         ok = self.apply_tiles(mod) and ok
         ok = self.apply_places(mod) and ok
         ok = self.apply_patches(mod) and ok
+        ok = self.apply_quests(mod) and ok
         return ok
+
+    def apply_quests(self, mod):
+        """[[quest]] 를 모아 둠 — 표(DATA12#9)는 모든 모드의 [[patch]] 뒤에 quest_table 이 한 번에 다시 씀."""
+        if not isinstance(mod.quests, list):
+            return True
+        for x in mod.quests:
+            q = mod.quest_map.get(x.get('id'))
+            if q is None or q == QUEST_ID_DUMMY and x.get('id') not in getattr(mod, 'quest_bound', ()):
+                self.note('오류', mod, '새 의뢰 %s: 번호를 못 받음' % x.get('id'))
+                return False
+            self.__dict__.setdefault('quest_new', []).append((mod, x, q))
+        return True
+
+    def quest_table(self):
+        """새 의뢰를 의뢰표에 넣고(머리를 늘리고 옛 글 위치를 밀어 줌), 0x80 이상 번호가 있으면 엔진 상태 읽기·쓰기를 고침."""
+        adds = getattr(self, 'quest_new', [])
+        if not adds:
+            return
+        f, i = QUEST_REC
+        d = bytes(self.record(f, i))
+        hdr = struct.unpack_from('<H', d, 0)[0]
+        if hdr % 8 or hdr < 8 or hdr > len(d):
+            self.note('오류', None, '의뢰표 %s#%d 머리를 못 읽음' % (f, i))
+            return
+        n0 = hdr // 8
+        ents = [list(struct.unpack_from('<4H', d, k * 8)) for k in range(n0)]
+        if any(not hdr <= v <= len(d) for e in ents for v in e[:3]):
+            self.note('오류', None, '의뢰표 %s#%d 머리 위치가 범위 밖' % (f, i))
+            return
+        used = {q: m for m, x, q in adds}
+        clash = [q for q in used if q < n0]
+        if clash:
+            self.note('오류', None, '의뢰표: 바닐라(또는 앞 DAT 모드)가 쓰는 번호 %s' % ', '.join('%#x' % q for q in clash))
+            return
+        n = max(n0, max(used) + 1)
+        delta = n * 8 - hdr
+        blank = [ents[0][0], ents[0][1], ents[0][2], 0]
+        head = [[v + delta for v in e[:3]] + [e[3]] for e in ents] + [list(blank) for _ in range(n - n0)]
+        for e in head[n0:]:
+            e[:3] = [v + delta for v in e[:3]]
+        body = bytearray(d[hdr:])
+        for m, x, q in sorted(adds, key=lambda a: a[2]):
+            desc = x.get('desc', [])
+            if isinstance(desc, str):
+                desc = [desc]
+            a = n * 8 + len(body)
+            t = x['title'].encode('cp949') + b'\0'
+            it = bytes(x.get('items', []))
+            body += t + it + x.get('subtitle', '').encode('cp949') + b'\0' + b'\x01'.join(ln.encode('cp949') for ln in desc) + b'\0'
+            head[q] = [a, a + len(t), a + len(t) + len(it), x.get('reward', 0)]
+            self.note('정보', m, '새 의뢰 %s = 번호 %#x "%s" 보수 %d%s' % (x['id'], q, x['title'], x.get('reward', 0),
+                      ', 아이템 %s' % ' '.join('%#x' % v for v in it) if it else ''))
+        new = b''.join(struct.pack('<4H', *e) for e in head) + bytes(body)
+        if len(new) > QUEST_MAX:
+            self.note('오류', None, '의뢰표 %d바이트 — 올라갈 자리(%d) 초과' % (len(new), QUEST_MAX))
+            return
+        self.work[(f, i)] = bytearray(new)
+        for m in {id(m): m for m, _, _ in adds}.values():
+            self.mark((f, i), m, '새 의뢰')
+        if max(used) >= 0x80:
+            ek = ('DATA11', 0)
+            e = self.record(*ek)
+            cur = bytes(e[QUEST_EXT_AT:QUEST_EXT_AT + len(QUEST_EXT_PATCH)])
+            if cur == QUEST_EXT_PATCH:
+                return
+            if cur != QUEST_EXT_EXPECT:
+                self.note('오류', None, '의뢰 번호 0x80 이상: 엔진 cs:%#x 가 바닐라가 아님 (다른 엔진 모드와 겹침)' % QUEST_EXT_AT)
+                return
+            e[QUEST_EXT_AT:QUEST_EXT_AT + len(QUEST_EXT_PATCH)] = QUEST_EXT_PATCH
+            for m in {id(m): m for m, x, q in adds if q >= 0x80}.values():
+                self.mark(ek, m, '의뢰 번호 확장(cs:%#x)' % QUEST_EXT_AT)
+            self.note('정보', None, '의뢰 번호 0x80 이상 사용: 엔진 의뢰 상태 읽기·쓰기(cs:%#x~%#x)를 고침 — 상태는 ds:0x600~0x60f'
+                      % (QUEST_EXT_AT, QUEST_EXT_AT + len(QUEST_EXT_PATCH) - 1))
 
     def apply_places(self, mod):
         """[[place]] 지명 바꾸기: 지명표를 다시 짬 (이름들을 번호 순으로 다시 쓰고 칸의 이름 위치를 고침). 같은 번호 두 모드 = 충돌."""
@@ -1579,6 +1850,17 @@ class Build:
                 return a
         return None
 
+    def free_talk_signal(self, key):
+        """대사 안 걷기용 연속 신호 2개: 원본·어느 모드(같은 모드 포함)도 안 쓰는 첫 값 (0x3c 부터)."""
+        van = self.__dict__.setdefault('van_signals', {})
+        if key not in van:
+            van[key] = scene_signals(self.record(*key))
+        own = self.__dict__.get('signal_owner', {}).get(key, {})
+        for a in list(range(0x3c, 0x5f)) + list(range(0x10, 0x3c)):
+            if not any(v in van[key] or v in own for v in (a, a + 1)):
+                return a
+        return None
+
     def apply_npcs(self, mod):
         by_scene = {}
         for n in mod.npcs:
@@ -1628,9 +1910,9 @@ class Build:
                     return False
                 it = dict(x=x, y=y, z=n['z'], frame=frame, bank=bank, flag=n.get('flag', 1),
                           name=n['name'], talk=enc_text(n['pages']) if 'pages' in n else None)
-                if 'pages' in n and n.get('id') and s.pager and any(
-                        t['scene'] == scene and t.get('obj') == pre.get((scene, n['id'])) for t in mod.talks):
-                    it['inline'] = True     # 대사 페이지 장면: [[talk]] obj="npc:id" 가 찾아 고치도록 자리 대사는 장면에
+                num = {s.nobj + 1 + len(items)} | ({pre.get((scene, n['id']))} if n.get('id') else set())
+                if 'pages' in n and s.pager and any(t['scene'] == scene and t.get('obj') in num for t in mod.talks):
+                    it['inline'] = True     # 대사 페이지 장면: [[talk]] (obj = 번호 또는 "npc:id")가 찾아 고치도록 자리 대사는 장면에
                 if n.get('thread'):
                     it['thread'] = hook_body(n['thread'], None, self.mod_labels(mod, key))
                     it['on_thread'] = lambda fn, key=key: self.export_labels(mod, key, fn.labels)
@@ -1698,6 +1980,10 @@ class Build:
                     start, nth = s.append_talk(obj, n['expect'].encode('cp949'), talk_code(talk_obj(n), n['pages'], cond))
                 elif mode == 'before':
                     start, nth = s.append_talk(obj, n['expect'].encode('cp949'), before=before_code(talk_obj(n), n['pages'], cond))
+                elif talk_hooky(n['pages']):
+                    # fn(놓일 위치) — 라벨 점프가 있어 블록은 장면에, 대사 덩어리만 대사 페이지로 (장면이 페이지를 쓸 때). 끝 처리는 모드가 (10 00 등)
+                    fn = self.hooky_fn(mod, key, s, n['pages'], where)
+                    start, nth = s.append_talk(obj, n['expect'].encode('cp949'), instead=(fn, cond))
                 else:
                     start, nth = s.append_talk(obj, n['expect'].encode('cp949'), instead=(enc_pages(obj, n['pages']), cond),
                                                repeat=(mode == 'repeat'),
@@ -1734,6 +2020,132 @@ class Build:
             if others:
                 self.note('경고', mod, '%s 대화 스크립트를 %s번도 같이 씀 — 그쪽에도 덧붙여짐' % (where, ','.join(map(str, others))))
             self.mark(key, mod, '대사 덧붙이기 %d번' % obj)
+        return ok
+
+    def hooky_fn(self, mod, key, s, pages, where):
+        """[[talk]] replace 갈래·[[event]] pages (hook body 규칙 + walk·warp) -> fn(놓일 위치).
+        걷기마다 신호 2개: S = 걷기 시작(대화는 10 00 으로 끝남), S+1 = 장면 스레드가 0e 로 이어 받음.
+        이어 받는 블록(04 c4 35 00 72 02 <라벨>)의 라벨 주소는 블록이 다 놓인 뒤 finish 에서."""
+        pages = talk_warps(pages)
+        pgs, wks = talk_walks(pages)
+        sigs, fix = [], []
+        for w in wks:
+            sig = w.get('signal') or self.free_talk_signal(key)
+            if sig is None or not self.claim_signals(mod, key, (sig, sig + 1), where + ' 걷기'):
+                raise LookupError('걷기에 쓸 빈 신호 값이 없거나 겹침')
+            conts = []
+            add_walks(s, [dict(w, signal=sig, pages=[{'code': '02 00 00'}])], conts)
+            sigs.append(sig)
+            fix.append(conts[0])
+        pgs, _ = talk_walks(pages, sigs)
+        fn = hook_body(pgs, s.page_call if s.pager else None, self.mod_labels(mod, key))
+        for k, at in enumerate(fix):
+            self.__dict__.setdefault('walk_fix', []).append((key, at, fn, '__walk%d' % k))
+        return fn
+
+    def prep_warps(self, mod):
+        """이 모드의 warp 항목마다 표시 번호(빌드 전체에서 1부터 하나씩)를 w['_k'] 에 매기고 도착 장면별로 모아 둠 (mod._arrivals)."""
+        mod._arrivals = {}
+        for attr in ('talks', 'touches', 'events'):
+            for n in getattr(mod, attr, None) or []:
+                if not isinstance(n, dict):
+                    continue
+                for w in page_warps(n.get('pages')):
+                    try:
+                        key, x, y, z, d, ent, then = warp_parts(w)
+                    except ValueError:
+                        continue        # 검사에서 보고
+                    k = self.__dict__.get('warp_next', 1)
+                    if k > 0xff:
+                        self.note('오류', mod, '장면 이동(warp)이 모든 모드 합쳐 255개를 넘음')
+                        return False
+                    self.warp_next = k + 1
+                    w['_k'] = k
+                    mod._arrivals.setdefault(key, []).append(dict(k=k, x=x, y=y, z=z, face=d, ent=ent, then=then, given='entrance' in w))
+        return True
+
+    def apply_events(self, mod):
+        """[[event]] 본문을 장면에 놓고, 이 모드 warp 의 도착 장면마다
+          초기화(w7) 앞: [표시 == k] 주인공 자리·높이·방향·카메라를 바꿈 (cs:c3fb 가 입구 기록으로 넣은 값 위에, cs:80ec·820b 전)
+          장면 스레드(w9) 앞: [표시 == k] 표시 지움, 방향(16 00 d 09), then 이 있으면 0e <이벤트> 00."""
+        ok = True
+        ev_at = {}
+        for x in mod.events if isinstance(mod.events, list) else []:
+            key = scene_key(x['scene'])
+            where = '[[event]] %s (%s)' % (x['id'], x['scene'])
+            s = self.edit(key)
+            if not s.scene:
+                self.note('오류', mod, '%s: 장면 레코드가 아님' % where)
+                ok = False
+                continue
+            try:
+                fn = self.hooky_fn(mod, key, s, x['pages'], where)
+                at = place_fn(s, fn)
+            except (LookupError, ValueError) as e:
+                self.note('오류', mod, '%s: %s' % (where, e))
+                ok = False
+                continue
+            ev_at[x['id']] = at
+            self.note('정보', mod, '%s: 이벤트 @%#x' % (where, at))
+            self.mark(key, mod, '이벤트 %s' % x['id'])
+        for key, lst in getattr(mod, '_arrivals', {}).items():
+            sc = '%s#%d' % key
+            s = self.edit(key)
+            if not s.scene:
+                self.note('오류', mod, '장면 이동 → %s: 장면 레코드가 아님' % sc)
+                ok = False
+                continue
+            ents = s.entrances()
+            big = s.w(1) == 0          # 입구 기록 14바이트 (카메라·범위가 기록에) / 12바이트 = 방 단위 장면 (카메라는 방 번호 [6] 으로 cs:820b)
+            inits, thrs = [], []
+            for a in lst:
+                where = '장면 이동 → %s (%d,%d)' % (sc, a['x'], a['y'])
+                if a['ent'] >= len(ents):
+                    self.note('오류', mod, '%s: 입구 %d 없음 (0~%d)' % (where, a['ent'], len(ents) - 1))
+                    ok = False
+                    continue
+                rec = bytes(s.d[ents[a['ent']]:ents[a['ent']] + (14 if big else 12)])
+                asg = mem_assign(0x2020, a['y'] << 8 | a['x']) + mem_assign(0x22, a['z'])
+                if a['face'] is not None:
+                    asg += mem_assign(0x24, a['face'])
+                if big:
+                    mnx, mxx, mny, mxy = rec[10] & 0x7f, rec[11], rec[12] & 0x7f, rec[13]
+                    cx = min(max(a['x'] - 15, mnx), mxx)
+                    cy = min(max(a['y'] - 11, mny), mxy)
+                    asg += mem_assign(0x2000, cy << 8 | cx) + mem_assign(0x2002, mxx << 8 | mnx) + mem_assign(0x2004, mxy << 8 | mny)
+                else:
+                    asg += mem_assign(0x2006, struct.unpack_from('<H', rec, 8)[0]) + mem_assign(0x2002, 0) + mem_assign(0x2004, 0)
+                    if not a['given']:
+                        self.note('경고', mod, '%s: 방 단위 장면이라 화면은 입구 %d 의 방을 보여 줌 — 도착 자리와 같은 방의 입구를 entrance 로 적어 주세요' % (where, a['ent']))
+                tail = b''
+                if a['then']:
+                    ev = ev_at.get(a['then'])
+                    if ev is None:
+                        self.note('오류', mod, '%s: 이벤트 %s 를 놓지 못함' % (where, a['then']))
+                        ok = False
+                        continue
+                    tail = b'\x0e' + struct.pack('<H', ev) + b'\x00'
+                body = (bytes([0x04]) + expr_val(WARP_MARK) + b'\x00\x72'
+                        + (bytes([0x16, 0x00, a['face'], 0x09]) if a['face'] is not None else b'') + tail)
+                inits.append((a['k'], asg))
+                thrs.append((a['k'], body))
+                self.note('정보', mod, '%s z%d 입구 %d: 표시 %d%s' % (where, a['z'], a['ent'], a['k'],
+                          ', 이어서 이벤트 %s' % a['then'] if a['then'] else ''))
+            if not inits:
+                continue
+
+            def chain(parts):
+                def fn(start):
+                    out, p = b'', start
+                    for k, body in parts:
+                        head = len(warp_check(k, 0))
+                        out += warp_check(k, p + head + len(body)) + body
+                        p = start + len(out)
+                    return out
+                return fn
+            s.prepend_init(chain(inits))
+            s.prepend_thread(chain(thrs))
+            self.mark(key, mod, '장면 이동 도착 %d곳' % len(inits))
         return ok
 
     UNBOUND_LOCAL = re.compile(r'local:[A-Za-z_]\w*')
@@ -1815,6 +2227,10 @@ class Build:
 
     def apply_threads(self, mod):
         """[[thread]] 장면 스레드(헤더 w9, 매 프레임 도는 신호 [0x435] 분기) 앞에 body 를 끼움 (끝은 원래 스레드로 이어짐).
+        [[room_enter]] (_enter) = 방 단위 장면(헤더 w1≠0)의 방에 들어올 때 스크립트(헤더 w18) 앞에. 엔진 cs:c4c4 가 방에 들어올 때
+        (방 넘어가기 cs:841f, 장면 불러오기 cs:c4bb, 전투에서 도망쳐 방 입구로 돌아올 때 cs:1a7f) 오브젝트 1번부터 모두 숨기고(+0xc |= 80)
+        w18 을 돌림, 끝난 뒤 [0x5fd4](op 26 예약)면 바로 전투(cs:842b). 원본 J#55 0x14f: 방 검사 → 26 00×8(예약 지움) 1f 01 7f(보이기)
+        52 01 00(주인공 보기) 04 c4 35 0a 72(신호) → 장면 스레드가 신호에서 0e 대사·전투.
         signals = 이 모드가 이 장면에서 쓰는 신호 값 — 원본 장면이 쓰거나 앞 모드가 신고한 값이면 오류·충돌."""
         if not mod.threads:
             return True
@@ -1824,26 +2240,32 @@ class Build:
             key = (file_key(f), int(i))
             sc = '%s#%d' % key
             s = self.edit(key)
+            enter = x.get('_enter')
+            kind, word = ('방 들어올 때', 18) if enter else ('장면 스레드', 9)
             if not s.scene:
-                self.note('오류', mod, '장면 스레드 %s: 장면 레코드가 아님' % sc)
+                self.note('오류', mod, '%s %s: 장면 레코드가 아님' % (kind, sc))
+                ok = False
+                continue
+            if enter and not s.w(1):
+                self.note('오류', mod, '방 들어올 때 %s: 방 단위 장면이 아님 (헤더 w1 = 0, 방에 들어올 때 스크립트가 안 돎)' % sc)
                 ok = False
                 continue
             sigs = x.get('signals', [])
-            if not self.claim_signals(mod, key, sigs, '장면 스레드 %s' % sc):
+            if not self.claim_signals(mod, key, sigs, '%s %s' % (kind, sc)):
                 ok = False
                 continue
             if not x.get('body'):
                 continue
             fn = hook_body(x['body'], None, self.mod_labels(mod, key))
             try:
-                s.prepend_thread(fn)
+                s.prepend_init(fn, word)
             except ValueError as e:
-                self.note('오류', mod, '장면 스레드 %s: %s' % (sc, e))
+                self.note('오류', mod, '%s %s: %s' % (kind, sc, e))
                 ok = False
                 continue
             self.export_labels(mod, key, fn.labels)
-            self.mark(key, mod, '장면 스레드')
-            self.note('정보', mod, '장면 스레드 %s 앞에 코드 @%#x (%d바이트)%s' % (sc, s.w(9), len(fn(s.w(9))),
+            self.mark(key, mod, kind)
+            self.note('정보', mod, '%s %s 앞에 코드 @%#x (%d바이트)%s' % (kind, sc, s.w(word), len(fn(s.w(word))),
                       ', 신호 %s' % ' '.join('%#x' % v for v in sigs) if sigs else ''))
         return ok
 
@@ -1864,13 +2286,22 @@ class Build:
                 self.note('오류', mod, '조사 자리 %s: 장면 레코드가 아님' % sc)
                 ok = False
                 continue
-            hit = lambda a, b: a[4] == b[4] and a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
-            vanilla = [(e[0], e[1], e[4], e[5], e[2]) for e in SceneEdit(self.record(*key)).touches()]
+            rm1 = lambda a, b: a & 0x80 or b & 0x80 or a == b
+            rmh = lambda a, b: rm1(a[0], b[0]) and rm1(a[1], b[1])
+            hit = lambda a, b: a[4] == b[4] and rmh(a[5], b[5]) and a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+            van = SceneEdit(self.record(*key))
+            vanilla = [(e[0], e[1], e[4], e[5], e[2], rm) for e, rm in zip(van.touches(), van.touch_rooms())]
+            rooms = s.tsz == 10
             items, bad = [], False
             for x in xs:
                 (px, py), (w, h) = x['pos'], x.get('size', [1, 1])
-                r = (px, py, w, h, x['z'])
+                room = tuple(x['room']) if rooms and 'room' in x else (0x80, 0x80)
+                r = (px, py, w, h, x['z'], room)
                 where = '조사 자리 %s (%d,%d)' % (sc, px, py)
+                if rooms and 'room' not in x:
+                    self.note('경고', mod, '%s: 방 단위 장면인데 room 이 없어 그 화면을 쓰는 모든 방에서 걸림 (room = [ds:6, ds:7])' % where)
+                elif 'room' in x and not rooms:
+                    self.note('경고', mod, '%s: 방 단위 장면이 아니라 room 은 무시됨' % where)
                 taken = [m for *q, m in own.get(key, []) if hit(r, q)]
                 if taken:
                     self.note('충돌', mod, '%s: 앞 모드(%s)가 더한 칸과 겹침' % (where, ', '.join(sorted(set(taken)))))
@@ -1879,8 +2310,8 @@ class Build:
                 chain = None
                 if x.get('chain'):
                     # 원본 칸 위에 얹기: 원본 표에서 이 칸(pos)을 먼저 잡는 항목의 스크립트로 이어 감 (엔진 cs:c782 = 표 앞에서 처음 맞는 항목만)
-                    under = [e for e in SceneEdit(self.record(*key)).touches()
-                             if (e[2] & 0x80 or e[2] == x['z'] or x['z'] & 0x80) and e[0] <= px < e[0] + e[4] and e[1] <= py < e[1] + e[5]]
+                    under = [e for e, rm in zip(van.touches(), van.touch_rooms()) if rmh(rm, room)
+                             and (e[2] & 0x80 or e[2] == x['z'] or x['z'] & 0x80) and e[0] <= px < e[0] + e[4] and e[1] <= py < e[1] + e[5]]
                     if not under:
                         self.note('오류', mod, '%s: chain 인데 그 칸에 원본 조사 항목이 없음' % where)
                         ok, bad = False, True
@@ -1916,14 +2347,14 @@ class Build:
                         sub += add_walks(s, x['walk']) if isinstance(x['walk'], list) else add_walk(s, x['walk'])
                 elif touch_hooky(x['pages']):
                     # fn(놓일 위치) — 절대 주소 점프가 있어 블록은 장면에, 대사 덩어리만 대사 페이지로 (장면이 페이지를 쓸 때)
-                    sub = hook_body(x['pages'], s.page_call if s.pager else None, self.mod_labels(mod, key))
+                    sub = hook_body(talk_warps(x['pages']), s.page_call if s.pager else None, self.mod_labels(mod, key))
                 elif 'walk' in x:
                     sub = touch_talk(x['pages']) + (add_walks(s, x['walk']) if isinstance(x['walk'], list) else add_walk(s, x['walk']))
                 elif any(isinstance(pg, dict) for pg in x['pages']):
                     sub = touch_talk(x['pages'])
                 else:
                     sub = bytes([0x16, 0x00, 0x02, 0x09, 0x15]) + str(x.get('title', '')).encode('cp949') + b'\0' + enc_text(x['pages'])
-                items.append(dict(x=px, y=py, z=x['z'], flags=x['flags'], w=w, h=h, sub=sub, chain=chain, instead=x.get('chain') == 'instead', nowin=nowin,
+                items.append(dict(x=px, y=py, z=x['z'], flags=x['flags'], w=w, h=h, room=room, sub=sub, chain=chain, instead=x.get('chain') == 'instead', nowin=nowin,
                                   cond=when_expr(x['when']) if x.get('when') else b''))
                 own.setdefault(key, []).append(r + (mod.name,))
             if bad or not items:
@@ -2004,6 +2435,10 @@ class Build:
 
     def finish(self):
         """바뀐 레코드를 압축해 DAT 별로 묶음 → {f: bytes}. 같은 레코드를 여러 모드가 건드리면 알림."""
+        for key, at, fn, lab in getattr(self, 'walk_fix', []):     # [[talk]] pages 걷기: 이어 받는 블록 → 대사 블록 안 라벨
+            d = self.scene[key].d
+            assert bytes(d[at:at + 6]) == bytes.fromhex('04 c4 35 00 72 02'), '걷기 이어 받기 블록 자리가 어긋남'
+            struct.pack_into('<H', d, at + 6, fn.labels[lab])
         for key, who in sorted(self.touch.items()):
             mods = sorted({m for m, _ in who})
             if len(mods) > 1:
@@ -2175,9 +2610,195 @@ def code_only(pages):
             and all(isinstance(pg, dict) and set(pg) == {'code'} for pg in pages))
 
 
+def talk_hooky(pages):
+    """[[talk]] pages 가 hook body 규칙인가: 16진 문자열·{ label }·{ walk } 가 하나라도."""
+    return touch_hooky(pages) or (isinstance(pages, list) and any(isinstance(pg, dict) and 'walk' in pg for pg in pages))
+
+
+def talk_walks(pages, sigs=None):
+    """[[talk]] pages 의 { walk = {...} } 항목 k 를 "04 c4 35 <S> 72 10 00"(신호 켜고 대화 끝) + { label = "__walk<k>" } 로 바꿈.
+    → (바꾼 pages, walk 표 목록). sigs 없으면(검사용) 신호 0x3c."""
+    from ed4scene import expr_val
+    out, wks = [], []
+    for pg in pages:
+        if isinstance(pg, dict) and 'walk' in pg:
+            if set(pg) != {'walk'} or not isinstance(pg['walk'], dict):
+                raise ValueError('walk 항목은 { walk = { npc = "npc:id", steps = [...], face = .., hide = true } } 만')
+            w = pg['walk']
+            if 'pages' in w:
+                raise ValueError('[[talk]] 안 walk 에는 pages 를 안 씀 — 걸은 뒤 대사는 다음 항목으로')
+            sig = sigs[len(wks)] if sigs else 0x3c
+            wks.append(w)
+            out += [(bytes([0x04, 0xc4, 0x35]) + expr_val(sig) + bytes([0x72, 0x10, 0x00])).hex(' '), {'label': '__walk%d' % (len(wks) - 1)}]
+        else:
+            out.append(pg)
+    return out, wks
+
+
 def touch_hooky(pages):
-    """[[touch]] pages 에 hook body 항목(16진 문자열, { label = .. })이 있는지."""
-    return isinstance(pages, list) and any(isinstance(pg, str) or (isinstance(pg, dict) and 'label' in pg) for pg in pages)
+    """[[touch]] pages 에 hook body 항목(16진 문자열, { label = .. }, { warp = .. })이 있는지."""
+    return isinstance(pages, list) and any(isinstance(pg, str) or (isinstance(pg, dict) and ('label' in pg or 'warp' in pg or 'battle' in pg)) for pg in pages)
+
+
+def scene_key(sc):
+    """"A#15" -> (파일 글자, 번호). 틀리면 ValueError."""
+    if not isinstance(sc, str) or sc.count('#') != 1:
+        raise ValueError('scene 은 "A#15" 꼴')
+    f, i = sc.split('#')
+    f = file_key(f)
+    if f not in FILES or not i.isdigit():
+        raise ValueError('scene 은 "A#15" 꼴: %s' % sc)
+    return f, int(i)
+
+
+def warp_parts(w):
+    """{ warp = { scene, pos = [x, y], z, face, entrance, then } } 검사 -> (장면 키, x, y, z, 방향|None, 입구, then|None)."""
+    if not isinstance(w, dict):
+        raise ValueError('warp 은 { scene = "A#15", pos = [x, y], z = 4, face = "아래", then = "이벤트 id" }')
+    for k in w:
+        if k not in ('scene', 'pos', 'z', 'face', 'entrance', 'then', 'code', 'note', '_k'):
+            raise ValueError('warp 에 알 수 없는 항목 "%s"' % k)
+    key = scene_key(w.get('scene'))
+    pos = w.get('pos')
+    if not (isinstance(pos, list) and len(pos) == 2 and all(isinstance(v, int) and 0 <= v <= 0xff for v in pos)):
+        raise ValueError('warp.pos 는 [x, y] (0~255)')
+    z = w.get('z')
+    if not isinstance(z, int) or not 0 <= z <= 0x7f:
+        raise ValueError('warp.z 는 0~127 (서 있을 높이)')
+    from ed4scene import FACE
+    face = w.get('face')
+    d = FACE.get(face, face) if face is not None else None
+    if d is not None and (not isinstance(d, int) or not 0 <= d <= 7):
+        raise ValueError('warp.face 는 위·아래·왼쪽·오른쪽 또는 0~7')
+    ent = w.get('entrance', 0)
+    if not isinstance(ent, int) or not 0 <= ent <= 0xff:
+        raise ValueError('warp.entrance 는 0~255 (그 장면 입구 번호)')
+    then = w.get('then')
+    if then is not None and (not isinstance(then, str) or not FLAG_NAME.match(then)):
+        raise ValueError('warp.then 은 이 모드 [[event]] 의 id')
+    if 'code' in w:
+        try:
+            bytes.fromhex(w['code'])
+        except (TypeError, ValueError):
+            raise ValueError('warp.code 는 16진 문자열 (창을 닫은 뒤·옮기기 전에 실행)')
+    return key, pos[0], pos[1], z, d, ent, then
+
+
+WARP_MARK = 0x4af       # 장면 이동 표시 바이트 (= 플래그 0x3f8~0x3ff 자리, MOD_FLAG_POOL 에서 뺌)
+
+
+def warp_code(w, after_text=True):
+    """warp 항목 -> 16진. 바로 앞이 대사 표면 after_text: 대사를 띄운 채 키를 기다려 창을 닫음(10).
+      then 있음: [55 04 10 18] 또는 [18 55 04] — 화면을 끈 채(55 04 = [0x14] 0x400, 매 프레임 cs:82d1 이 검게) 옮김.
+                 55 04 를 10 앞에 두면 10 이 창을 닫으며 다시 그릴 때 이미 검게 칠함 (대사 → 키 → 바로 암전).
+      then 없음: [10] 54 04 — 화면 끔을 풀고(앞 이벤트가 어둡게 왔을 때) op 14 가 보통 장면 이동처럼 어두워졌다가 도착 뒤 밝아짐.
+      뒤: [code] 04 c4 af k 72 (표시) 14 84 <장면 u16> <입구> 00 (장면 이동, 84 = 스냅숏 없이 페이드 4) 00.
+    k = w['_k'] (빌드 때 Build.prep_warps 가 매김, 검사 때는 1)."""
+    from ed4scene import expr_val
+    (f, i), x, y, z, d, ent, then = warp_parts(w)
+    sid = FILES.index(f) << 12 | i
+    if then:
+        out = bytes.fromhex('55 04 10 18') if after_text else bytes.fromhex('18 55 04')
+    else:
+        out = (b'' if after_text else b'') + b'T'
+    out += bytes.fromhex(w.get('code', ''))
+    out += bytes([0x04]) + expr_val(WARP_MARK) + expr_val(w.get('_k', 1)) + b'r'
+    out += bytes([0x14, 0x84]) + struct.pack('<H', sid) + bytes([ent, 0x00, 0x00])
+    return out.hex(' ')
+
+
+def battle_parts(b):
+    """{ battle = { enemies = [[마리, 몬스터 번호], ...], npc = "npc:id", escape = false, dark = false } } 검사 -> (짝 4개, obj, escape, dark)."""
+    if not isinstance(b, dict):
+        raise ValueError('battle 은 { enemies = [[3, 0x24]], escape = false }')
+    for k in b:
+        if k not in ('enemies', 'npc', 'escape', 'dark', 'note'):
+            raise ValueError('battle 에 알 수 없는 항목 "%s"' % k)
+    en = b.get('enemies')
+    if not (isinstance(en, list) and 1 <= len(en) <= 4 and all(isinstance(p, list) and len(p) == 2 and all(isinstance(v, int) and not isinstance(v, bool) for v in p) for p in en)):
+        raise ValueError('battle.enemies 는 [마리 수, 몬스터 번호] 1~4개 (적_무리_목록.md)')
+    if any(not 1 <= c <= 8 or not 0 <= m < MONSTER_N for c, m in en) or sum(c for c, _ in en) > 8:
+        raise ValueError('battle.enemies: 마리 수 1~8·합 8 이하, 몬스터 번호 0~0x%x' % (MONSTER_N - 1))
+    # op 30 obj: 적 하나마다 obj 부터 이어진 오브젝트 하나씩을 그 자리·플래그째 전투 유닛으로 옮기고 그 오브젝트를 숨김(cs:12f9).
+    # 그래서 적 수만큼 이어진 오브젝트가 있어야 함 (원본 J#114 박쥐 8 = 오브젝트 10~17). 주인공(0)이면 주인공이 숨은 채 남고,
+    # 숨은(+0xc 비트 80) 오브젝트면 전투 유닛도 숨어 전투가 안 끝남.
+    obj = b.get('npc')
+    if isinstance(obj, str) and obj.startswith('npc:'):
+        obj = 1        # 검사 때 (빌드 땐 bind_flags 가 번호로)
+    if not isinstance(obj, int) or isinstance(obj, bool) or not 1 <= obj <= 0xff:
+        raise ValueError('battle.npc 필요: 적 수만큼 이어진 오브젝트(보이는 상태)의 첫 번째 "npc:id"·번호 (주인공 0 은 못 씀)')
+    esc = b.get('escape', False)
+    if not (isinstance(esc, bool) or isinstance(esc, str) and FLAG_NAME.match(esc)):
+        raise ValueError('battle.escape 는 false(도망치면 다시 싸움)·true(도망쳐도 다음으로)·"라벨"(도망치면 그 라벨로)')
+    if not isinstance(b.get('dark', False), bool):
+        raise ValueError('battle.dark 는 true/false')
+    pairs = [tuple(p) for p in en] + [(0, 0)] * (4 - len(en))
+    return pairs, obj, esc, bool(b.get('dark'))
+
+
+MONSTER_N = 67          # DATA12 레코드 326~392 (64바이트, 이름 +46)
+
+
+def battle_items(b, k, after_text):
+    """battle 항목 -> hook body 항목들. 바닐라 꼴(J#55 @0x238, J#78 @0x90e): [10] 26 <마리·번호 ×4> 01 7b 30 <obj> 01 62 60 <아니면>.
+    op 26 = 적 4칸(ds:0x5fcc, 합 1~8 이면 전투 예약), 식 안 7b 30 obj = op 30 실행값: obj 자리에서 전투(cs:cb48 → 1669·16d3) 뒤
+    [0x1f] (1 이김, 2 짐 = 엔진이 게임 오버, 3 도망). dark = op 5b (끝난 뒤 밝히지 않음, [0x169c]=0).
+    escape: false = 도망치면 다시 같은 전투, true = 결과 상관없이 다음 항목, "라벨" = 도망치면 그 라벨로."""
+    pairs, obj, esc, dark = battle_parts(b)
+    op = 0x5b if dark else 0x30
+    lab = '__btl%d' % k
+    pre = ['10'] if after_text else []           # 대사 창 닫기 (다시 싸울 때는 건너뜀)
+    head = '26 ' + ' '.join('%02x %02x' % p for p in pairs)
+    if esc is True:
+        return pre + [head + ' %02x %02x' % (op, obj)]
+    tgt = lab if esc is False else esc
+    return pre + [{'label': lab}, head + ' 01 7b %02x %02x 01 62 60 {@%s}' % (op, obj, tgt)]
+
+
+def talk_warps(pages):
+    """pages 의 { warp = {...} }·{ battle = {...} } 항목을 16진(·라벨)으로 바꿈. 각 항목은 그 키만."""
+    out, nb = [], 0
+    for k, pg in enumerate(pages):
+        prev = pages[k - 1] if k else None
+        after_text = isinstance(prev, dict) and 'lines' in prev
+        if isinstance(pg, dict) and 'warp' in pg:
+            if set(pg) != {'warp'}:
+                raise ValueError('warp 항목은 { warp = { scene = .., pos = [x, y], z = .., face = .., then = .. } } 만')
+            out.append(warp_code(pg['warp'], after_text))
+        elif isinstance(pg, dict) and 'battle' in pg:
+            if set(pg) != {'battle'}:
+                raise ValueError('battle 항목은 { battle = { enemies = [[3, 0x24]], escape = false } } 만')
+            out += battle_items(pg['battle'], nb, after_text)
+            nb += 1
+        else:
+            out.append(pg)
+    return out
+
+
+def mem_assign(addr, val):
+    """op 04 식 「[addr] = val」 (addr 0x2000 비트 = 워드, 값은 e0 u16). 부스트 모드 워프와 같은 꼴."""
+    return b'\x04\xe0' + struct.pack('<H', addr) + b'\xe0' + struct.pack('<H', val) + b'\x72'
+
+
+def warp_check(k, skip):
+    """[표시 바이트] != k 이면 skip 으로: 01 84 af <k> 62 60 <skip>."""
+    from ed4scene import expr_val
+    return b'\x01' + mem_byte(WARP_MARK) + expr_val(k) + b'\x62\x60' + struct.pack('<H', skip)
+
+
+def place_fn(s, fn):
+    """fn(놓일 위치) -> 바이트 를 장면 빈 칸(작은 것부터) 또는 끝에 놓고 위치를 돌려줌."""
+    size = len(fn(0))
+    hole = next((h for h in sorted(s.holes, key=lambda h: h[1] - h[0]) if h[1] - h[0] >= size), None)
+    at = hole[0] if hole else len(s.d)
+    b = fn(at)
+    assert len(b) == size and s.alloc(b) == at
+    return at
+
+
+def page_warps(pages):
+    """pages 안 warp 표 목록 (검사·배정용)."""
+    return [pg['warp'] for pg in pages if isinstance(pg, dict) and 'warp' in pg] if isinstance(pages, list) else []
 
 
 def touch_talk(pages):
@@ -2266,7 +2887,7 @@ def walks_parts(wl):
         if not isinstance(w, dict) or 'steps' not in w:
             raise ValueError('walk %d번: { npc = "npc:id" | 번호 (생략 = 주인공), steps = [...], face = .., hide = true, pages = [...] }' % n)
         for k in w:
-            if k not in ('npc', 'steps', 'face', 'hide', 'pages', 'signal', 'note'):
+            if k not in ('npc', 'steps', 'face', 'hide', 'pages', 'signal', 'note', 'through'):
                 raise ValueError('walk %d번: 알 수 없는 항목 "%s"' % (n, k))
         if 'signal' in w and n > 1:
             raise ValueError('walk %d번: signal 은 첫 항목에만 (뒤 항목은 signal+2, +4 …)' % n)
@@ -2280,11 +2901,13 @@ def walks_parts(wl):
         if w.get('hide') and who == 0:
             raise ValueError('walk %d번: 주인공은 hide 못 함' % n)
         _, steps, face = walk_parts({'steps': w['steps'], 'face': w.get('face'), 'pages': w.get('pages', [])})
-        out.append((who, steps, face, bool(w.get('hide')), w.get('pages', [])))
+        if not isinstance(w.get('through', False), bool):
+            raise ValueError('walk %d번: through 는 true/false' % n)
+        out.append((who, steps, face, bool(w.get('hide')), w.get('pages', []), bool(w.get('through'))))
     return out, sig
 
 
-def add_walks(s, wl):
+def add_walks(s, wl, conts=None):
     """밟기·조사 칸 대사 뒤 차례로 걷기(주인공·NPC) + 각 걷기 뒤 대사. 반환 = 조사 스크립트 끝에 붙일 바이트(첫 신호 켜기).
     항목 i 신호 Si = signal + 2i. 걷기 블록(단계 03 0a 71 분기, 걸음 명령은 도착하면 [di+0xa]+1 — add_walk 와 같음)의 마지막 단계:
       [16 obj 방향 09] 05 0a 00 72 (단계 0) 04 c4 35 <다음> 72 [1d obj 80 09 = 숨김]. 다음 = 대사가 있으면 Si+1, 없으면 S(i+1) (끝이면 0).
@@ -2308,17 +2931,20 @@ def add_walks(s, wl):
     def chk(sg, a):     # [0x435] == sg 가 아니면 a 로
         return bytes([0x01, 0x84, 0x35]) + expr_val(sg) + bytes([0x62, 0x60]) + struct.pack('<H', a)
 
-    def stage_blk(obj, steps, face, hide, nxt):
-        """단계 분기 블록 fn(at) -> 바이트. 끝나면 블록 바로 뒤로 감."""
+    def stage_blk(obj, steps, face, hide, nxt, through=False):
+        """단계 분기 블록 fn(at) -> 바이트. 끝나면 블록 바로 뒤로 감.
+        through = 걷는 동안 오브젝트 구조체 +0xc 비트 0x10 (cs:b35f: 다른 오브젝트에 막혀도 지나감), 마지막 단계에서 끔."""
         n = len(steps)
+        pre = bytes([0x1d, obj, 0x10]) if through else b''
 
         def fn(at):
             tbl = at + 6 + 4 * (n + 1) + 2
             bodies, p = [], tbl
             for t2 in steps:
-                bodies.append((p, t2))
-                p += len(t2) + 3
-            last = ((bytes([0x16, obj, face, 0x09]) if face is not None else b'') + bytes([0x05, 0x0a, 0x00, 0x72]) + setsig(nxt)
+                bodies.append((p, pre + t2))
+                p += len(pre + t2) + 3
+            last = ((bytes([0x1f, obj, 0xef]) if through else b'')
+                    + (bytes([0x16, obj, face, 0x09]) if face is not None else b'') + bytes([0x05, 0x0a, 0x00, 0x72]) + setsig(nxt)
                     + (bytes([0x1d, obj, 0x80, 0x09]) if hide else b''))
             bodies.append((p, last))
             end = p + len(last) + 3
@@ -2337,9 +2963,9 @@ def add_walks(s, wl):
 
     thread = []          # (신호, op 21|0e, 주소)
     by_npc = {}
-    for i, (who, steps, face, hide, pages) in enumerate(parts):
+    for i, (who, steps, face, hide, pages, through) in enumerate(parts):
         nxt = S(i) + 1 if pages else (S(i + 1) if i < last_i else 0)
-        blk = stage_blk(who, steps, face, hide, nxt)
+        blk = stage_blk(who, steps, face, hide, nxt, through)
         if who == 0:
             at = put(lambda a, blk=blk: blk(a) + b'\x00')
             thread.append((S(i), 0x21, at))
@@ -2348,12 +2974,14 @@ def add_walks(s, wl):
         if pages:
             txt = walk_talk(pages)
             tail = (setsig(S(i + 1)) if i < last_i else b'') + b'\x10\x00'
-            if s.pager:
+            if s.pager and not code_only(pages):       # code 만이면 장면에 (점프가 있으면 페이지에선 틀림)
                 body = s.page_call(txt)
                 at = put(lambda a, body=body, tail=tail: setsig(0) + body + tail)
             else:
                 at = put(lambda a, txt=txt, tail=tail: setsig(0) + resolve_face(txt, a + len(setsig(0))) + tail)
             thread.append((S(i) + 1, 0x0e, at))
+            if conts is not None:
+                conts.append(at)
     for obj, lst in by_npc.items():
         if not 1 <= obj <= s.nobj:
             raise ValueError('walk: 오브젝트 %d 없음 (1~%d)' % (obj, s.nobj))
@@ -2388,6 +3016,42 @@ def add_walks(s, wl):
     return setsig(sig)
 
 
+def quest_registry(folder):
+    """설치기록.json 의 의뢰 번호 배정 {모드 id: {id: 번호}}."""
+    p = os.path.join(folder, '설치기록.json')
+    if os.path.exists(p):
+        try:
+            return json.load(open(p, encoding='utf-8')).get('quests', {})
+        except (ValueError, OSError):
+            pass
+    return {}
+
+
+def assign_quests(vanilla_dir, mods, b=None):
+    """새 의뢰 번호 배정: 설치기록에 있으면 그대로(세이브 호환), 새 id 는 QUEST_POOL 에서 아무도(꺼진 모드 포함) 안 쓴 앞 번호."""
+    reg = quest_registry(vanilla_dir)
+    taken = {n for mp in reg.values() for n in mp.values()}
+    for m in mods:
+        ids = [x.get('id') for x in m.quests if isinstance(x, dict) and isinstance(x.get('id'), str)] if isinstance(m.quests, list) else []
+        old = reg.get(m.id, {})
+        qmap = {}
+        for x in ids:
+            if x in old:
+                qmap[x] = old[x]
+                continue
+            n = next((n for n in QUEST_POOL if n not in taken), None)
+            if n is None:
+                if b:
+                    b.note('오류', m, '새 의뢰 번호가 모자람 (%d개까지)' % len(QUEST_POOL))
+                break
+            qmap[x] = n
+            taken.add(n)
+        m.quest_map = qmap
+        m.quest_bound = set(qmap)
+        if b and qmap:
+            b.note('정보', m, '의뢰 번호: %s' % ', '.join('%s=%#x' % (x, qmap[x]) for x in ids if x in qmap))
+
+
 def assign_flags(vanilla_dir, mods, b=None):
     """모드 영구 플래그 배정. 설치기록에 있는 번호는 그대로(세이브 호환), 새 이름은 MOD_FLAG_POOL 에서 아무도(꺼진 모드 포함)
     안 쓴 가장 작은 번호. 설치기록은 설치할 때만 갱신(Installer.install)."""
@@ -2407,7 +3071,7 @@ def assign_flags(vanilla_dir, mods, b=None):
                 n = next((n for n in MOD_FLAG_POOL if n not in taken), None)
                 if n is None:
                     if b:
-                        b.note('오류', m, '영구 플래그 칸(%#x~%#x)이 모자람' % (MOD_FLAG_POOL[0], MOD_FLAG_POOL[-1]))
+                        b.note('오류', m, '영구 플래그 칸(%d개)이 모자람' % len(MOD_FLAG_POOL))
                     break
                 fmap[x] = n
                 taken.add(n)
@@ -2450,6 +3114,7 @@ def _build(vanilla_dir, mods, page_scenes, text_choice=None, split=None):
     b.text_choice = dict(text_choice or {})
     b.mods_by_id = {m.id: m for m in mods}
     b.text_by, b.text_conflicts = {}, []
+    assign_quests(vanilla_dir, mods, b)
     assign_flags(vanilla_dir, mods, b)
     ids = {m.id for m in mods}
     for m in mods:
@@ -2463,10 +3128,13 @@ def _build(vanilla_dir, mods, page_scenes, text_choice=None, split=None):
     for m in good:              # 고친 DAT 통째(다른 사람 모드)를 가장 먼저: 그 위에 mod.toml 항목이 글귀로 찾아 붙음
         b.apply_dats(m)
     b.assign_sprites(good)
-    for m in good:              # 대사 바꾸기를 먼저: 덧붙이기는 바뀐 대사 위에 (expect 는 원래·바뀐 글귀 어느 쪽이든)
-        b.apply_texts(m)
-    for m in good:
-        b.apply(m)
+    for step in (b.apply_texts, b.apply):   # 대사 바꾸기를 먼저: 덧붙이기는 바뀐 대사 위에 (expect 는 원래·바뀐 글귀 어느 쪽이든)
+        for m in good:
+            try:
+                step(m)
+            except SpaceError as e:
+                b.note('오류', m, '%s — 매니저 문제라 설치하지 않음, 매니저 쪽에 알려 주세요' % e)
+    b.quest_table()
     dats = b.finish()
     ok = not any(lv in ('오류', '충돌') for lv, _, _ in b.report)
     return dats, b.report, ok, b
@@ -2540,6 +3208,10 @@ class Installer:
         for m in mods:
             if getattr(m, 'flag_map', None):
                 flags.setdefault(m.id, {}).update(m.flag_map)
+        quests = st.setdefault('quests', {})    # 의뢰 번호도 지우지 않음 (세이브 호환)
+        for m in mods:
+            if getattr(m, 'quest_bound', None):
+                quests.setdefault(m.id, {}).update({x: m.quest_map[x] for x in m.quest_bound})
         self.save_state(st)
 
     def restore(self):

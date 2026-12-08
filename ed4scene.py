@@ -109,6 +109,10 @@ def is_scene(d):
             and bytes(d[o + 2:o + 7]).isdigit())
 
 
+class SpaceError(Exception):
+    """장면 안 빈 칸 계산 오류 (매니저 버그) — 이대로 두면 표·블록이 지워진 장면이 나와 게임이 멈춤."""
+
+
 class SceneEdit:
     def __init__(self, data, scene=True, movable=None):
         self.d = bytearray(data)
@@ -230,6 +234,7 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
         """[a, b) 를 빈 칸으로. 레코드 끝이면 잘라 냄 (끝에 붙은 빈 칸도 같이)."""
         if b <= a:
             return
+        self._unclaim(a, b)
         if b >= len(self.d):
             del self.d[a:]
             while True:
@@ -247,15 +252,36 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
         self.holes = [h for h in self.holes if h[0] < h[1]]
         self.holes.append([a, b])
 
+    def _unclaim(self, a, b):
+        """free 전에: [a, b) 가 alloc 으로 놓은 것과 겹치면 그 안쪽을 비우는 경우만 허용 (다른 것이 들어온 자리를 또 비우면
+        그 표·블록이 0 으로 지워져 게임이 멈춤 — 예: 대사 페이지로 뺀 [[text]] 자리를 [[talk]] 가 다시 비울 때 들어와 있던 NPC 표)."""
+        keep = []
+        for r in getattr(self, 'claims', []):
+            if r[1] <= a or b <= r[0]:
+                keep.append(r)
+            elif r[0] <= a and b <= r[1]:      # 놓은 것의 일부(또는 전체)를 비움 — 예: [[npc]] 대사 안을 [[talk]] 가 고침
+                keep += [x for x in ((r[0], a), (b, r[1])) if x[0] < x[1]]
+            else:
+                raise SpaceError('장면 안 빈 칸 계산이 어긋남: [%#x, %#x) 를 비우려는데 [%#x, %#x) 에 이미 다른 것이 있음'
+                                     % (a, b, r[0], r[1]))
+        self.claims = keep
+
     def alloc(self, b):
         """옮기고 남은 옛 표 자리에 먼저 넣고, 안 맞으면 레코드 끝에 붙인다."""
+        off = None
         for h in sorted(self.holes, key=lambda h: h[1] - h[0]):
             if h[1] - h[0] >= len(b):
                 off = h[0]
                 self.d[off:off + len(b)] = b
                 h[0] += len(b)
-                return off
-        return self.append(b)
+                break
+        if off is None:
+            off = self.append(b)
+        if len(b):
+            if not hasattr(self, 'claims'):
+                self.claims = []
+            self.claims.append((off, off + len(b)))
+        return off
 
     # ---- NPC ----
     def place(self, fn):
@@ -319,12 +345,24 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
         return ks
 
     # ---- 조사표 ----
+    @property
+    def tsz(self):
+        """조사표 항목 크기: 방 단위 장면(헤더 w1≠0)은 앞에 방 x·방 y 2바이트(비트 80 = 아무 방)가 붙어 10바이트 (엔진 cs:c782, 방 = ds:6·ds:7)."""
+        return 10 if self.w(1) else 8
+
     def touches(self):
-        """조사표 항목 [(x, y, z, 플래그, 너비, 높이, 스크립트)]."""
-        t, n = self.w(14), self.w(15)
-        if not n or t + 8 * n > len(self.d):
+        """조사표 항목 [(x, y, z, 플래그, 너비, 높이, 스크립트)] (방 단위 장면도 방 2바이트 뒤 8바이트만, 방은 touch_rooms)."""
+        t, n, z = self.w(14), self.w(15), self.tsz
+        if not n or t + z * n > len(self.d):
             return []
-        return [struct.unpack_from('<6BH', self.d, t + 8 * k) for k in range(n)]
+        return [struct.unpack_from('<6BH', self.d, t + z * k + z - 8) for k in range(n)]
+
+    def touch_rooms(self):
+        """조사표 항목별 (방 x, 방 y) — 방 단위 장면이 아니면 (0x80, 0x80)."""
+        t, n, z = self.w(14), self.w(15), self.tsz
+        if not n or t + z * n > len(self.d):
+            return []
+        return [tuple(self.d[t + z * k:t + z * k + 2]) if z == 10 else (0x80, 0x80) for k in range(n)]
 
     def touch_scripts(self):
         return [e[6] for e in self.touches()]
@@ -334,9 +372,10 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
         스크립트 = [01 <cond> 60 <끝>] 0e <sub 자리> 28 00 <sub> 10 00  (원본 A#16 책장 0x2f3 → 0x1bc8 꼴. op 0e = 대화창 열고 그 자리로 점프).
         chain = 원본 항목 스크립트 V: 표 맨 앞에 넣고 [01 <cond> 60 V] 0e <sub 자리> 02 V <sub> 10 00 (대사 뒤 원본 동작, 예: 문 열기).
         대사 페이지면 sub 자리 = 5f <페이지> 10 00. 표는 늘려서 빈 칸·끝으로 옮기고 w14·w15 고침. → [(번호, 스크립트 위치)]."""
-        n = self.w(15)
-        old = bytes(self.d[self.w(14):self.w(14) + 8 * n]) if n else b''
+        n, tsz = self.w(15), self.tsz
+        old = bytes(self.d[self.w(14):self.w(14) + tsz * n]) if n else b''
         front, out = b'', []
+        pre = lambda it: bytes(it.get('room') or (0x80, 0x80)) if tsz == 10 else b''     # 방 단위 장면: 방 x·방 y (80 = 아무 방)
         for it in items:
             fn = it['sub'] if callable(it['sub']) else None     # fn(sub 위치) -> 바이트: 절대 주소가 든 블록 (hook body), 페이지로 안 뺌
             if fn is None and (not self.pager or it.get('nowin')) and FACE_HERO.search(bytes(it['sub'])):
@@ -356,7 +395,7 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
                 tail = (bytes([0x02]) + struct.pack('<H', chain)) if chain is not None and not it.get('instead') else bytes([0x00])
                 b = head + sub + tail
                 assert len(b) == size and self.alloc(b) == at
-                ent = struct.pack('<6BH', it['x'], it['y'], it['z'], it['flags'], it['w'], it['h'], at)
+                ent = pre(it) + struct.pack('<6BH', it['x'], it['y'], it['z'], it['flags'], it['w'], it['h'], at)
                 if chain is not None:
                     front += ent
                     out.append((-1, at))
@@ -383,17 +422,17 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
                 sub = fn(subat) if fn else sub
                 b = head + bytes([0x0e]) + struct.pack('<H', subat) + b'\x28\x00' + sub + b'\x10\x00'
             assert len(b) == size and self.alloc(b) == at
-            ent = struct.pack('<6BH', it['x'], it['y'], it['z'], it['flags'], it['w'], it['h'], at)
+            ent = pre(it) + struct.pack('<6BH', it['x'], it['y'], it['z'], it['flags'], it['w'], it['h'], at)
             if chain is not None:
                 front += ent
                 out.append((-1, at))
             else:
                 old += ent
                 out.append((n + len(out), at))
-        k, f = len(front) // 8, iter(range(len(front) // 8))
+        k, f = len(front) // tsz, iter(range(len(front) // tsz))
         out = [(next(f), a) if i < 0 else (i + k, a) for i, a in out]   # 앞에 넣은 항목 = 0번부터, 나머지는 뒤로 밀림
         if n:
-            self.free(self.w(14), self.w(14) + 8 * n)
+            self.free(self.w(14), self.w(14) + tsz * n)
         self.setw(14, self.alloc(front + old))
         self.setw(15, n + len(items))
         return out
@@ -474,8 +513,10 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
             if self.pager and e - s >= 6:
                 call = self.page_call(new)
                 self.d[s:s + 6] = call + bytes([0x02]) + struct.pack('<H', e)
+                self.d[s + 6:e] = bytes(e - s - 6)
                 self.free(s + 6, e)
-                self.text_changes[s] = {'orig': orig, 'cur': new, 'back': e, 'dead': (s + 3, e)}
+                # dead = 나중에 [[talk]] 가 이 자리를 블록 점프로 덮을 때 비울 곳. s+6~e 는 이미 비웠고 다른 것이 들어왔을 수 있음
+                self.text_changes[s] = {'orig': orig, 'cur': new, 'back': e, 'dead': (s + 3, s + 6), 'call': call}
                 return '대사 페이지로 뺌'
             cut = max((b for b in text_op_starts(new) if 0 < b <= e - s - 3), default=0) if self.movable else 0
             if cut:     # 화자 바꿔 끊은 대사: 앞부분은 제자리, 남는 뒷부분만 옮김 (점프 2개 = 6바이트만 더 듦)
@@ -485,7 +526,7 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
                 self.d[s + cut:s + cut + 3] = bytes([0x02]) + struct.pack('<H', at)
                 self.d[s + cut + 3:e] = bytes(e - s - cut - 3)
                 self.free(s + cut + 3, e)
-                self.text_changes[s] = {'orig': orig, 'cur': new, 'back': e, 'dead': (s + 3, e),
+                self.text_changes[s] = {'orig': orig, 'cur': new, 'back': e, 'dead': (s + 3, s + cut + 3),
                                         'dead_more': [(at, at + len(rest) + 3)]}
                 return '앞 %d바이트 제자리 + 뒤 옮김(+%d바이트)' % (cut, len(rest) + 3)
             if not self.movable:
@@ -637,7 +678,8 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
             self.talk_patches = {}
         key = None
         for s, tp in self.talk_patches.items():
-            names = flat(tp['orig']) + b'|' + flat(self.text_changes.get(s, {}).get('orig', b''))
+            tc = self.text_changes.get(s, {})
+            names = flat(tp['orig']) + b'|' + flat(tc.get('orig', b'')) + b'|' + flat(tc.get('cur', b''))
             if expect.replace(b'\n', b' ') in names and s in range(*self.region(obj)):
                 key = s
         if key is None:
@@ -651,6 +693,8 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
                 raise LookupError('대사가 너무 짧아 고칠 수 없음')
             body, back = self.text_body(s, e)
             tc = self.text_changes.get(s)
+            if tc and tc.get('call'):
+                body = tc['call']       # [[text]] 를 대사 페이지로 뺀 대사: 블록에도 페이지 호출만
             dead = tc['dead'] if tc else (s + 3, e)
             self.talk_patches[s] = {'orig': body, 'back': back, 'after': [], 'instead': [], 'flag': None, 'dead': dead,
                                     'dead_more': tc.get('dead_more') if tc else None}
@@ -681,7 +725,9 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
                     raise LookupError('이 대사의 "두 번째부터" 대사를 앞 모드가 이미 정함')
                 tp['flag'] = self.alloc_local_flag()
                 cond = bytes([tp['flag'], 0x61]) + ((cond + bytes([0x67])) if cond else b'')
-            tp['instead'].append((self.page_call(text) if self.pager else text, cond, 2 if repeat else 1))
+            if self.pager and not callable(text):
+                text = self.page_call(text)
+            tp['instead'].append((text, cond, 2 if repeat else 1))
         tp_dead = tp.get('dead')
         if tp.get('blk'):          # 같은 대사를 다시 고침: 앞 블록은 버리고(빈 칸으로) 새로 만듦
             self.free(*tp['blk'])
@@ -727,7 +773,11 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
         pre = tp.get('prefix', b'') if tp.get('before') else b''   # 점프가 앞 명령 자리에 있으면 대신 대사에도 앞 명령
         for text, cond, rank in sorted(tp['instead'], key=lambda e: e[2]):
             head = (bytes([0x01]) + cond + bytes([0x60])) if cond else b''
-            text = resolve_face(pre + text, at + len(block) + len(head) + (2 if cond else 0))
+            tat = at + len(block) + len(head) + (2 if cond else 0)
+            if callable(text):          # hook body 규칙 pages: fn(놓일 위치) -> 바이트 (라벨 주소가 위치에 따라 바뀜, 길이는 같음)
+                text = pre + text(tat + len(pre))
+            else:
+                text = resolve_face(pre + text, tat)
             if cond:
                 nxt = at + len(block) + len(head) + 2 + len(text) + 3
                 block += head + struct.pack('<H', nxt)
@@ -777,12 +827,13 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
         self.prepend_init(code_fn, 9)
 
     def prepend_init(self, code_fn, word=7):
-        """code_fn(시작 오프셋) -> 바이트. 끝에 원래 초기화로 점프를 붙인다."""
+        """code_fn(시작 오프셋) -> 바이트. 끝에 원래 초기화로 점프를 붙인다 (원래 스크립트가 없으면(0) 00 으로 끝)."""
         old = self.w(word)
-        size = len(code_fn(0)) + 3
+        tail = b'\x02' + struct.pack('<H', old) if old else b'\x00'
+        size = len(code_fn(0)) + len(tail)
         hole = next((h for h in sorted(self.holes, key=lambda h: h[1] - h[0]) if h[1] - h[0] >= size), None)
         start = hole[0] if hole else len(self.d)
-        b = code_fn(start) + b'\x02' + struct.pack('<H', old)
+        b = code_fn(start) + tail
         assert self.alloc(b) == start
         self.setw(word, start)
 

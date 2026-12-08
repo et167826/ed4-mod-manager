@@ -783,8 +783,8 @@ class Mod:
                 msgs.append(('오류', '%s: room 은 [방 x, 방 y] (ds:6·ds:7, 0x80 = 아무 방)' % who))
             msgs += self._cond_check(who, x)
             talky = any(isinstance(pg, dict) for pg in x.get('pages', []))   # 화자가 있는 대사 (책이 아님) = 한 쪽 3줄
-            hooky = touch_hooky(x.get('pages', []))                       # 16진·라벨이 섞인 pages (hook body 규칙)
-            pg_text = [pg for pg in x.get('pages', []) if isinstance(pg, dict) and not set(pg) & {'label', 'warp', 'battle'}] if hooky else x.get('pages', [])
+            hooky = touch_hooky(x.get('pages', []))                       # 16진·라벨이 섞인 pages (hook body 규칙, 걷기 항목도 [[talk]] replace 처럼)
+            pg_text = [pg for pg in x.get('pages', []) if isinstance(pg, dict) and not set(pg) & {'label', 'walk', 'warp', 'battle'}] if hooky else x.get('pages', [])
             msgs += [('경고', '%s: %s' % (who, w)) for w in self._warn(pg_text, 3 if talky else 4)]
             if hooky and x.get('walk') is not None:
                 msgs.append(('오류', '%s: 16진·label 이 든 pages 는 walk 와 같이 못 씀' % who))
@@ -809,7 +809,10 @@ class Mod:
                     msgs += [('경고', '%s 걸은 뒤: %s' % (who, w)) for w in self._warn(wk['pages'], 3)]
             try:
                 if hooky:
-                    hook_body(talk_warps(x['pages']), extern=labels.get(x.get('scene'), {}), known=labels.get(x.get('scene'), {}))
+                    pgs, wks = talk_walks(talk_warps(x['pages']))
+                    for w in wks:
+                        walks_parts([w])
+                    hook_body(pgs, extern=labels.get(x.get('scene'), {}), known=labels.get(x.get('scene'), {}))
                 elif talky or wk:
                     touch_talk(x['pages'])
                 else:
@@ -822,6 +825,15 @@ class Mod:
                 bytes.fromhex(x.get('code', ''))
             except (ValueError, UnicodeEncodeError, KeyError, TypeError) as e:
                 msgs.append(('오류', '%s: %s' % (who, e)))
+            # 걸은 뒤 주인공이 이 칸 안에 서 있으면 엔진 칸 처리(op 0d)가 매 프레임 주인공을 칸 방향으로 돌림 → 뒤 방향 명령과 번갈아 도리도리
+            hero_walks = [w for w in (talk_walks(talk_warps(x['pages']))[1] if hooky else (wk if isinstance(wk, list) else [wk] if isinstance(wk, dict) else []))
+                          if isinstance(w, dict) and w.get('npc', 0) in (0, '주인공')]
+            px, py = (x.get('pos') or [None, None])[:2]
+            sx, sy = (x.get('size') or [1, 1])[:2]
+            for w in hero_walks:
+                end = walk_end(w.get('steps', []))
+                if None not in end and isinstance(px, int) and px <= end[0] < px + sx and py <= end[1] < py + sy:
+                    msgs.append(('오류', '%s: 걷기가 끝나는 자리 (%d,%d)가 이 밟기 칸 안 — 엔진이 매 프레임 주인공을 칸 방향으로 돌려 뒤 방향 명령과 다툼. 칸 밖으로 걸리거나 칸을 줄일 것' % ((who,) + end)))
         for n, x in enumerate(self.records, 1):
             who = '새 레코드 %d' % n
             for k in ('file', 'index', 'data'):
@@ -1982,7 +1994,7 @@ class Build:
                     start, nth = s.append_talk(obj, n['expect'].encode('cp949'), before=before_code(talk_obj(n), n['pages'], cond))
                 elif talk_hooky(n['pages']):
                     # fn(놓일 위치) — 라벨 점프가 있어 블록은 장면에, 대사 덩어리만 대사 페이지로 (장면이 페이지를 쓸 때). 끝 처리는 모드가 (10 00 등)
-                    fn = self.hooky_fn(mod, key, s, n['pages'], where)
+                    fn = self.hooky_fn(mod, key, s, n['pages'], where, fresh=obj)
                     start, nth = s.append_talk(obj, n['expect'].encode('cp949'), instead=(fn, cond))
                 else:
                     start, nth = s.append_talk(obj, n['expect'].encode('cp949'), instead=(enc_pages(obj, n['pages']), cond),
@@ -2022,7 +2034,7 @@ class Build:
             self.mark(key, mod, '대사 덧붙이기 %d번' % obj)
         return ok
 
-    def hooky_fn(self, mod, key, s, pages, where):
+    def hooky_fn(self, mod, key, s, pages, where, fresh=None):
         """[[talk]] replace 갈래·[[event]] pages (hook body 규칙 + walk·warp) -> fn(놓일 위치).
         걷기마다 신호 2개: S = 걷기 시작(대화는 10 00 으로 끝남), S+1 = 장면 스레드가 0e 로 이어 받음.
         이어 받는 블록(04 c4 35 00 72 02 <라벨>)의 라벨 주소는 블록이 다 놓인 뒤 finish 에서."""
@@ -2038,7 +2050,7 @@ class Build:
             sigs.append(sig)
             fix.append(conts[0])
         pgs, _ = talk_walks(pages, sigs)
-        fn = hook_body(pgs, s.page_call if s.pager else None, self.mod_labels(mod, key))
+        fn = hook_body(pgs, s.page_call if s.pager else None, self.mod_labels(mod, key), fresh=fresh)
         for k, at in enumerate(fix):
             self.__dict__.setdefault('walk_fix', []).append((key, at, fn, '__walk%d' % k))
         return fn
@@ -2256,7 +2268,13 @@ class Build:
                 continue
             if not x.get('body'):
                 continue
-            fn = hook_body(x['body'], None, self.mod_labels(mod, key))
+            if enter and any(isinstance(it, str) and re.search(r'(?i)\b7b 53\b', it) for it in x['body']):
+                # 식 함수 7b 53(일행 검사, cs:ce4d)은 di 를 ds:0x660+자리 로 바꿔 놓고 안 돌려놓음. 엔진은 방을 넘을 때(cs:840b~842e)
+                # 오브젝트표 첫 사본 뒤 di 를 이어 받아 둘째 사본을 쓰므로, w18 이 di 를 바꾸면 오브젝트표가 ds:0x662~ 일행·대열 자리에 덮임.
+                self.note('오류', mod, '방 들어올 때 %s: 일행 검사(7b 53)는 못 씀 — 엔진이 방을 넘을 때 di 를 이어 써서 오브젝트표가 일행 자리를 덮음. 신호만 켜고 장면 스레드에서 검사' % sc)
+                ok = False
+                continue
+            fn = hook_body(x['body'], s.page_call if s.pager else None, self.mod_labels(mod, key))   # 대사는 0e 로 메인에서 돌므로 페이지로 빼도 됨
             try:
                 s.prepend_init(fn, word)
             except ValueError as e:
@@ -2347,7 +2365,7 @@ class Build:
                         sub += add_walks(s, x['walk']) if isinstance(x['walk'], list) else add_walk(s, x['walk'])
                 elif touch_hooky(x['pages']):
                     # fn(놓일 위치) — 절대 주소 점프가 있어 블록은 장면에, 대사 덩어리만 대사 페이지로 (장면이 페이지를 쓸 때)
-                    sub = hook_body(talk_warps(x['pages']), s.page_call if s.pager else None, self.mod_labels(mod, key))
+                    sub = self.hooky_fn(mod, key, s, x['pages'], where)
                 elif 'walk' in x:
                     sub = touch_talk(x['pages']) + (add_walks(s, x['walk']) if isinstance(x['walk'], list) else add_walk(s, x['walk']))
                 elif any(isinstance(pg, dict) for pg in x['pages']):
@@ -2808,6 +2826,23 @@ def touch_talk(pages):
     return speaker_op(first) + enc_pages(first, pages)
 
 
+def walk_end(steps):
+    """걸음 목록 -> 끝 자리 (x, y). 모르는 쪽은 None (79/7b = x, 7a/7c = y, 71·8b·8c = x y)."""
+    x = y = None
+    for t in steps:
+        try:
+            b = bytes.fromhex(t)
+        except (ValueError, TypeError):
+            continue
+        if len(b) == 2 and b[0] in (0x79, 0x7b):
+            x = b[1]
+        elif len(b) == 2 and b[0] in (0x7a, 0x7c):
+            y = b[1]
+        elif len(b) == 3 and b[0] in (0x71, 0x8b, 0x8c):
+            x, y = b[1], b[2]
+    return x, y
+
+
 def walk_parts(wk):
     """walk 검사·분해 -> (신호, 걸음 바이트 목록, 방향)."""
     sig = wk.get('signal', 0x3c)
@@ -3235,6 +3270,10 @@ class Installer:
 
 # ---------------------------------------------------------------- CLI
 def print_report(report):
+    try:
+        sys.stdout.reconfigure(errors='replace')     # cp949 콘솔에서 — 같은 글자 때문에 설치 보고가 멈추지 않게
+    except AttributeError:
+        pass
     for lv, m, msg in report:
         print('[%s] %s%s' % (lv, (m + ': ') if m else '', msg))
 

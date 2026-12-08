@@ -997,7 +997,7 @@ def enc_pages(obj, pages, head=False):
             if 'code' in pg:          # 엔진 스크립트 바이트 그대로 (그 자리에 실행). 텍스트를 끊고 넣음
                 flush()
                 out += bytes.fromhex(pg['code'])
-            spk = pg.get('speaker', obj if pg.get('lines') else cur)   # code·face 만 있는 쪽은 화자 그대로
+            spk = pg.get('speaker', cur)   # speaker 없는 쪽은 앞 화자 그대로
             if 'face' in pg:
                 flush()
                 f = pg['face']
@@ -1101,13 +1101,16 @@ def body_labels(items):
     return [it['label'] for it in items or [] if isinstance(it, dict) and set(it) == {'label'} and isinstance(it['label'], str)]
 
 
-def hook_body(items, pager=None, extern=None, known=None):
+def hook_body(items, pager=None, extern=None, known=None, fresh=None):
     """[[hook]] body -> fn(시작 오프셋) -> 바이트. 항목: 16진 문자열({@라벨} = 그 라벨 주소 u16, 레코드 기준),
     {label = "이름"}, 대사 표 {speaker, face, face_obj, lines, code} — 이어진 대사 표는 한 덩어리로 enc_pages 규칙
     (첫 화자 명령은 11 없이, 화자가 바뀌면 11 + 화자 명령, 같은 화자는 한 텍스트 안 쪽바꿈).
     pager = 장면의 page_call (장면이 한도를 넘어 대사 페이지를 쓸 때): 대사 덩어리만 5f <페이지> 로 뺌 (16진·라벨은 장면에 그대로).
     extern = 같은 모드·장면에서 먼저 놓인 블록의 라벨 {이름: 주소} (dict, 놓일 때 채워져 있으면 됨). 없는 라벨은 extern 에서 찾음.
     known = (검사용) 다른 블록 라벨 이름 모음 — 주면 여기에도 없는 라벨은 바로 오류.
+    fresh = 이미 화자로 정해진 오브젝트 번호([[talk]] 대신 대사: 원래 12 <obj> 뒤에 놓임). 아직 글이 안 나온 자리
+            (맨 앞 16진 뒤 첫 대사 덩어리, 첫 대사 전 16진에서만 뛰어오는 라벨 바로 뒤 덩어리)는 첫 화자가 그 오브젝트면
+            화자 명령을 다시 넣지 않음 — 12 를 또 쓰면 이름이 두 번 찍힘.
     fn.labels = 마지막으로 만든 위치 기준 이 body 의 라벨 주소."""
     parts = []      # ('hex', 문자열) | ('label', 이름) | ('talk', pages)
     for k, it in enumerate(items):
@@ -1137,16 +1140,36 @@ def hook_body(items, pager=None, extern=None, known=None):
                 if nm not in labels and (extern is None or (known is not None and nm not in known)):
                     raise ValueError('body 의 {@%s} 라벨이 없음' % nm)
 
-    def talk(pages):
+    fresh_k = set()
+    if fresh is not None:
+        first_t = next((k for k, (t, _) in enumerate(parts) if t == 'talk'), len(parts))
+        early, late = set(), set()
+        for k, (t, x) in enumerate(parts):
+            if t == 'hex':
+                (early if k < first_t else late).update(HOOK_LABEL.findall(x))
+        if first_t < len(parts) and not any(t == 'label' and x in late for t, x in parts[:first_t]):
+            fresh_k.add(first_t)
+        for k, (t, x) in enumerate(parts[:-1]):
+            if t != 'label' or x not in early or x in late or parts[k + 1][0] != 'talk':
+                continue
+            prev = parts[k - 1] if k else None
+            if prev is None or k <= first_t:
+                fresh_k.add(k + 1)
+            elif prev[0] == 'hex' and re.search(r'(^|\s)(10 00|00)\s*$|(^|\s)02 \{@[A-Za-z0-9_]+\}\s*$', prev[1].strip()):
+                fresh_k.add(k + 1)
+
+    def talk(pages, k=None):
         sp = pages[0]['speaker']
+        if k in fresh_k:
+            return enc_pages(fresh, pages)
         return speaker_op(sp) + enc_pages(sp, pages)
     calls = {}      # 대사 페이지: 덩어리마다 한 번만 뺌 (fn 은 크기 재기·놓기로 여러 번 불림)
 
     def talk_at(k, x, pos):
         if pager is None:
-            return resolve_face(talk(x), pos)
+            return resolve_face(talk(x, k), pos)
         if k not in calls:
-            calls[k] = pager(talk(x))
+            calls[k] = pager(talk(x, k))
         return calls[k]
 
     def fn(start, strict=True):

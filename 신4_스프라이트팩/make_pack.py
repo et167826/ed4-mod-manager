@@ -1,0 +1,186 @@
+"""Lantern 신4 스프라이트 팩 만들기.
+
+사용: python -X utf8 make_pack.py <결과 폴더(구4_대응_스프라이트)> <신4 LIB 폴더> <팩 출력 폴더>
+
+정한 것(mapping.tsv '사용' 열, recolor_variants.tsv, 사용자_결정.tsv)을 읽어 엔진이 읽는 팩을 만든다.
+팩 형식 (Lantern src/sprite_pack.h 와 같음):
+  sprites.tsv   sheet <구4 시트> <모델>            그 시트를 쓰는 곳 전부
+                obj   <장면> <오브젝트 번호> <모델>   그 오브젝트만 (sheet 보다 앞섬)
+  <모델>.png    칩 16x16, 한 줄 16칩, 투명 = 알파 0
+  <모델>.frames 한 줄에 프레임 하나 = 16진 u16 16개 (열 c 0..3 왼→오른, 칸 r 0 = 맨 아래, 순서 c*4+r, ffff 빈칸)
+모델 이름 = CHR_20, 색 대응표를 입힌 것은 CHR_65@sepia·CHR_115@blue.
+"""
+import sys, os, csv, json, re, struct
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, r'D:\영웅전설 관련\도구\ED4_도구')
+sys.path.insert(0, r'D:\영웅전설 관련\도구\구4_도구')
+import numpy as np
+from PIL import Image
+import ed4dec
+from ed4_extract import pal_brg
+
+RES, LIB, OUT = sys.argv[1:4]
+ARC = {'COMMON': 'COMMON.DAT', 'BATTLE': 'BATTLE.DAT', 'CHR': 'CHR.DAT'}
+CHIP = 832
+_arch = {}
+
+
+def res4(tag):
+    a, n = tag.split('#')
+    if a not in _arch:
+        d = open(os.path.join(LIB, ARC[a]), 'rb').read()
+        k = struct.unpack_from('<I', d, 8)[0]
+        _arch[a] = (d, struct.unpack_from('<%dI' % (k + 1), d, 16))
+    d, offs = _arch[a]
+    i = int(n)
+    if i + 1 >= len(offs) or offs[i + 1] <= offs[i]:
+        return None
+    return ed4dec.entry(d, offs[i])
+
+
+def chips_np(b):
+    """칩 832바이트 = 16행 x (u16 마스크, u16 행 플래그, u16 x16 RGB555) + 16x16 바이트 알파.
+    알파 바이트: 마스크로 보이는 픽셀만 0 아님, 255 = 불투명, 그 밖 = 반투명(그 행의 플래그 0x8000).
+    신4는 필드 오브젝트 칩을 이 알파로 섞어 그린다(ED4_WinJ.exe 436498 → 437010: 바탕 + (칩 - 바탕) x 알파 / 256,
+    알파 255 는 256). 반투명 검정 = 그림 안에 그린 그림자(섀넌 CHR#99 알파 146, 어빈 COMMON#52 칩 61~63)도
+    그대로 둔다. 엔진이 그 칩이 든 프레임에서는 제 그림자를 그리지 않는다."""
+    n = len(b) // CHIP
+    raw = np.frombuffer(b[:n * CHIP], dtype=np.uint8).reshape(n, CHIP)
+    a = raw[:, :16 * 18 * 2].view('<u2').reshape(n, 16, 18)
+    alpha = raw[:, 16 * 18 * 2:16 * 18 * 2 + 256].reshape(n, 16, 16)
+    m = a[:, :, 0]
+    px = a[:, :, 2:18].astype(np.int32)
+    bits = (m[:, :, None] >> (15 - np.arange(16))) & 1
+    out = np.zeros((n, 16, 16, 4), np.uint8)
+    out[..., 0] = ((px >> 10) & 31) * 255 // 31
+    out[..., 1] = ((px >> 5) & 31) * 255 // 31
+    out[..., 2] = (px & 31) * 255 // 31
+    out[..., 3] = np.where(bits == 1, 0, alpha)
+    return out
+
+
+PAL = np.array(list(pal_brg()[:36]), np.float32).reshape(12, 3)
+MAPS = {k: np.array([m[str(i)][0] for i in range(12)])
+        for k, m in json.load(open(os.path.join(RES, '..', '구4_대응_스프라이트', 'recolor_maps.json')
+                                   if not os.path.exists(os.path.join(RES, 'recolor_maps.json'))
+                                   else os.path.join(RES, 'recolor_maps.json'))).items()}
+
+
+def recolor(a, kind):
+    """신4 색 → 가장 가까운 구4 색 → 회상판 색 (decisions.py 와 같은 식)."""
+    out = a.copy()
+    d = ((a[..., :3].astype(np.float32)[..., None, :] - PAL) ** 2 * np.array([2, 4, 3])).sum(-1)
+    out[..., :3] = PAL[MAPS[kind][d.argmin(-1)]].astype(np.uint8)
+    return out
+
+
+def parse_use(s):
+    """'CHR#65 + 세피아 색 대응표 (사용자 결정)' -> ('CHR#65', 'sepia'); 구4 그림 -> None"""
+    m = re.match(r'((?:CHR|COMMON|BATTLE)#\d+)', s.strip())
+    if not m:
+        return None
+    v = 'sepia' if '세피아' in s else 'blue' if '파랑' in s else ''
+    return m.group(1), v
+
+
+def model_name(tag, v):
+    return tag.replace('#', '_') + ('@' + v if v else '')
+
+
+# ---- 시트 규칙
+sheet = {}
+for r in csv.DictReader(open(os.path.join(RES, 'mapping.tsv'), encoding='utf-8-sig'), delimiter='\t'):
+    u = parse_use(r['사용'])
+    if u:
+        sheet[r['구4 시트']] = u
+# 회상판: 신4 같은 회상판 모델이 있으면 그것, 없으면 일반 모델 + 색 대응표
+for r in csv.DictReader(open(os.path.join(RES, 'recolor_variants.tsv'), encoding='utf-8-sig'), delimiter='\t'):
+    k = r['구4 변형 시트']
+    if not re.match(r'^[A-J]#\d+$|^DATA1\d#\d+$', k or ''):
+        continue
+    kind = 'sepia' if r['색'] == '세피아' else 'blue'
+    if r['신4 같은 회상판 모델']:
+        sheet[k] = (r['신4 같은 회상판 모델'], '')
+    elif r['신4 일반 모델(원본의 대응)']:
+        sheet[k] = (r['신4 일반 모델(원본의 대응)'], kind)
+# 사용자 결정이 앞섬
+obj = {}
+for r in csv.DictReader(open(os.path.join(RES, '사용자_결정.tsv'), encoding='utf-8-sig'), delimiter='\t'):
+    unit, where, old, use = r['단위'], r['장면·오브젝트'], r['구4 시트'], r['쓸 그림']
+    u = parse_use(use)
+    if unit == '시트':
+        if u:
+            sheet[old] = u
+        else:
+            sheet.pop(old, None)
+    elif unit == '오브젝트':
+        hits = re.findall(r'([A-J]#\d+) obj([\d·]+)', where)
+        if hits:
+            for sc, ns in hits:
+                for n in ns.split('·'):
+                    obj[(sc, int(n))] = u
+        else:                                       # 'D#158·F#80 쓰는 선원 전부' = 시트 규칙
+            for sh in re.split(r'\s*/\s*', old):
+                sheet[sh] = u
+
+# ---- 모델 만들기
+os.makedirs(OUT, exist_ok=True)
+made = {}
+
+
+def frames_of(tag):
+    meta = os.path.join(RES, 'models', tag.replace('#', '_'), 'meta.json')
+    tabs = [('COMMON#70', 0)]
+    if os.path.exists(meta):
+        tabs = [(t['table'], t['chip_base']) for t in json.load(open(meta, encoding='utf-8'))['tables']] or tabs
+    seen, out = set(), []
+    for t, base in tabs:
+        if '#' not in t:            # old_X_N = 구4 표를 가운데 두 열에 넣은 것: 엔진이 구4 표로 바로 그림
+            continue
+        b = res4(t)
+        if not b:
+            continue
+        v = struct.unpack('<%dH' % (len(b) // 2), b)
+        for f in range(len(v) // 16):
+            fr = tuple(x if x == 0xffff else x + base for x in v[f * 16:(f + 1) * 16])
+            if fr not in seen and any(x != 0xffff for x in fr):
+                seen.add(fr)
+                out.append(fr)
+    return out
+
+
+def make(u):
+    tag, v = u
+    name = model_name(tag, v)
+    if name in made:
+        return name
+    b = res4(tag)
+    if not b:
+        print('없음', tag)
+        made[name] = None
+        return None
+    a = chips_np(b)
+    if v:
+        a = recolor(a, v)
+    n = len(a)
+    im = np.zeros((16 * ((n + 15) // 16), 256, 4), np.uint8)
+    for i in range(n):
+        im[(i // 16) * 16:(i // 16) * 16 + 16, (i % 16) * 16:(i % 16) * 16 + 16] = a[i]
+    Image.fromarray(im, 'RGBA').save(os.path.join(OUT, name + '.png'))
+    with open(os.path.join(OUT, name + '.frames'), 'w', newline='\n') as f:
+        for fr in frames_of(tag):
+            f.write(' '.join('%04x' % x for x in fr) + '\n')
+    made[name] = n
+    return name
+
+
+lines = ['# Lantern sprite pack: 구4 sheets drawn with 신4 models (made by make_pack.py)']
+for (sc, n), u in sorted(obj.items()):
+    if u and make(u):
+        lines.append('obj\t%s\t%d\t%s' % (sc, n, model_name(*u)))
+for sh, u in sorted(sheet.items()):
+    if u and make(u):
+        lines.append('sheet\t%s\t%s' % (sh, model_name(*u)))
+open(os.path.join(OUT, 'sprites.tsv'), 'w', encoding='utf-8', newline='\n').write('\n'.join(lines) + '\n')
+print('시트 %d, 오브젝트 %d, 모델 %d' % (sum(1 for l in lines if l.startswith('sheet')),
+                                    sum(1 for l in lines if l.startswith('obj')), sum(1 for x in made.values() if x)))

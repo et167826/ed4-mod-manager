@@ -598,7 +598,7 @@ class Mod:
             if any(k not in x for k in ('scene', 'at', 'expect', 'body')):
                 continue
             try:
-                if not isinstance(x['at'], int) or x['at'] < 0x2e:
+                if not isinstance(x['at'], int) or x['at'] < 0:
                     raise ValueError('at 은 원본 오프셋 정수 (예 0x1d70)')
                 if len(bytes.fromhex(x['expect'])) < 3:
                     raise ValueError('expect 는 3바이트 이상 (앞 3바이트를 02 <블록> 으로 덮음)')
@@ -1113,9 +1113,22 @@ class Build:
         return self.arch[f]
 
     def record(self, f, i):
+        """풀린 레코드 (고치는 버퍼). 바닐라 뒤 번호는 앞서 덧붙인 새 레코드([[record]]·고친 DAT 이 늘린 것)를 풀어서."""
         if (f, i) not in self.work:
-            self.work[(f, i)] = bytearray(unpack(f, i, self.archive(f)[1][i]))
+            recs = self.archive(f)[1]
+            if i >= len(recs):
+                x = self.extra.get(f, {}).get(i)
+                if x is None or x[1] is None:
+                    raise IndexError('%s#%d: 그런 레코드 없음' % (f, i))
+                self.work[(f, i)] = bytearray(decomp_record(x[1]))
+            else:
+                self.work[(f, i)] = bytearray(unpack(f, i, recs[i]))
         return self.work[(f, i)]
+
+    def has_record(self, f, i):
+        """바닐라 레코드거나 앞서 덧붙인 새 레코드."""
+        x = self.extra.get(f, {}).get(i)
+        return 0 <= i < len(self.archive(f)[1]) or (x is not None and x[1] is not None)
 
     def tilesets(self):
         """원본의 모든 타일셋 레코드 (f, i) — 한 번만 찾음."""
@@ -1159,7 +1172,8 @@ class Build:
             d = self.record(*key)
             sc = is_scene(d)
             subs = self.subscripts()
-            s = self.scene[key] = SceneEdit(d, scene=sc, movable=sc or key in subs)
+            added = key[1] >= len(self.archive(key[0])[1])     # 모드가 [[record]] 로 덧붙인 장면 아닌 레코드 = 모드가 5f 로 부르는 보조 스크립트로 봄
+            s = self.scene[key] = SceneEdit(d, scene=sc, movable=sc or key in subs or added)
             # 장면 임시 플래그는 보조 스크립트와 그것을 부르는 장면이 같이 씀 → 서로 피함
             s.peer_keys = sorted(self._callers.get(key, set()) | self._calls.get(key, set()))
             s.peer_edit = self.edit
@@ -1379,7 +1393,7 @@ class Build:
                 f, i = sc.split('#')
                 f, i = file_key(f), int(i)
                 where = '대사 고침 %s "%s"' % (sc, x['expect'])
-                if f not in ALL_FILES or not 0 <= i < len(self.archive(f)[1]):
+                if f not in ALL_FILES or not self.has_record(f, i):
                     self.note('오류', mod, '%s: 그런 레코드 없음' % where)
                     ok = False
                     continue
@@ -1691,7 +1705,8 @@ class Build:
         return ok
 
     def apply(self, mod):
-        ok = self.bind_locals(mod)
+        ok = self.apply_records(mod)      # 먼저: 이 모드의 다른 항목이 새 장면 레코드에도 걸 수 있게 (record() 가 extra 를 풂)
+        ok = self.bind_locals(mod) and ok
         ok = self.drop_unbound(mod, report=True) and ok
         ok = self.apply_objnames(mod) and ok
         ok = self.apply_npcs(mod) and ok
@@ -1702,7 +1717,6 @@ class Build:
         ok = self.prep_warps(mod) and ok
         ok = self.apply_npcpos(mod) and ok
         ok = self.apply_npcsheets(mod) and ok
-        ok = self.apply_records(mod) and ok
         ok = self.apply_talks(mod) and ok
         ok = self.apply_touches(mod) and ok
         ok = self.apply_hooks(mod) and ok
@@ -2204,6 +2218,8 @@ class Build:
 
     def apply_hooks(self, mod):
         """[[hook]] 원본 스크립트 아무 자리(at)에 새 블록: at 의 바이트가 expect 이면 앞 3바이트를 02 <블록> 으로 덮고 블록은 장면 안에.
+        보조 스크립트(op 5f 로 ds:0x93f8 에 불러 실행, 점프는 레코드 기준)도 같음 — 블록은 그 레코드 빈 칸·끝, 크기 한도 SUB_MAX.
+        보조 스크립트 안에서 5f 를 또 부르면 같은 버퍼를 덮어 돌아갈 자리가 깨지므로 대사 페이지로 빼지 않음(pager 없음).
         같은 장면에서 다른 모드의 hook 범위와 겹치면 충돌."""
         if not mod.hooks:
             return True
@@ -2215,8 +2231,12 @@ class Build:
             sc = '%s#%d' % key
             at, exp = x['at'], bytes.fromhex(x['expect'])
             s = self.edit(key)
-            if not s.scene:
-                self.note('오류', mod, '걸기 %s: 장면 레코드가 아님' % sc)
+            if not s.scene and not s.movable:
+                self.note('오류', mod, '걸기 %s: 장면도 보조 스크립트(op 5f 로 불리는 레코드)도 아님' % sc)
+                ok = False
+                continue
+            if s.scene and at < 0x2e:
+                self.note('오류', mod, '걸기 %s @%#x: 장면 헤더 자리' % (sc, at))
                 ok = False
                 continue
             hit = [o for o in own.get(key, []) if o[0] < at + len(exp) and at < o[1]]
@@ -2465,6 +2485,21 @@ class Build:
         out = {}
         changed = {}
         for (f, i) in self.touch:
+            if i >= len(self.archive(f)[1]):        # 덧붙인 새 레코드를 고친 것 → 다시 압축해 extra 로
+                d = bytes(self.scene[(f, i)].d if (f, i) in self.scene else self.work[(f, i)])
+                if (f, i) in self.scene and self.scene[(f, i)].scene and len(d) > SCENE_MAX:
+                    self.over.add((f, i))
+                    self.note('오류', None, '%s#%d 장면 크기 %d바이트 — 원본 최대(%d) 초과: 스택과 겹칠 수 있음'
+                              % (f, i, len(d), SCENE_MAX))
+                    continue
+                ed = self.scene.get((f, i))
+                if ed is not None and not ed.scene and len(d) > SUB_MAX and d != decomp_record(self.extra[f][i][1]):
+                    self.note('오류', None, '%s#%d 보조 스크립트 크기 %d바이트 — 원본 최대(%d) 초과' % (f, i, len(d), SUB_MAX))
+                    continue
+                x = self.extra[f][i]
+                if d != decomp_record(x[1]):
+                    self.extra[f][i] = (x[0], compress_mode0(d))
+                continue
             rep_ = self.replaced.get((f, i))
             if rep_ and (f, i) not in self.scene and ((f, i) not in self.work or self.work[(f, i)] == decomp_record(rep_[1])):
                 changed.setdefault(f, {})[i] = rep_[1]      # 다른 모드가 안 건드림: 그 모드의 레코드 그대로 (크기 검사도 그 모드 몫)
@@ -2635,9 +2670,11 @@ def talk_hooky(pages):
 
 def talk_walks(pages, sigs=None):
     """[[talk]] pages 의 { walk = {...} } 항목 k 를 "04 c4 35 <S> 72 10 00"(신호 켜고 대화 끝) + { label = "__walk<k>" } 로 바꿈.
+    10(창 닫기)은 그 앞(pages 처음 또는 앞 걷기의 이어 받기 라벨 뒤)에 대사 표가 있을 때만 — 없으면 10 이 빈 창을 띄우고 키를 기다림.
     → (바꾼 pages, walk 표 목록). sigs 없으면(검사용) 신호 0x3c."""
     from ed4scene import expr_val
     out, wks = [], []
+    texted = False
     for pg in pages:
         if isinstance(pg, dict) and 'walk' in pg:
             if set(pg) != {'walk'} or not isinstance(pg['walk'], dict):
@@ -2647,8 +2684,12 @@ def talk_walks(pages, sigs=None):
                 raise ValueError('[[talk]] 안 walk 에는 pages 를 안 씀 — 걸은 뒤 대사는 다음 항목으로')
             sig = sigs[len(wks)] if sigs else 0x3c
             wks.append(w)
-            out += [(bytes([0x04, 0xc4, 0x35]) + expr_val(sig) + bytes([0x72, 0x10, 0x00])).hex(' '), {'label': '__walk%d' % (len(wks) - 1)}]
+            out += [(bytes([0x04, 0xc4, 0x35]) + expr_val(sig) + bytes([0x72]) + (b'\x10' if texted else b'') + b'\x00').hex(' '),
+                    {'label': '__walk%d' % (len(wks) - 1)}]
+            texted = False
         else:
+            if isinstance(pg, (dict, list)) and not (isinstance(pg, dict) and set(pg) & {'label', 'warp', 'battle'}):
+                texted = True       # 대사 표 ({speaker, lines} / 줄 목록)
             out.append(pg)
     return out, wks
 
@@ -2718,7 +2759,7 @@ def warp_code(w, after_text=True):
     if then:
         out = bytes.fromhex('55 04 10 18') if after_text else bytes.fromhex('18 55 04')
     else:
-        out = (b'' if after_text else b'') + b'T'
+        out = (b'\x10' if after_text else b'') + b'\x54\x04'
     out += bytes.fromhex(w.get('code', ''))
     out += bytes([0x04]) + expr_val(WARP_MARK) + expr_val(w.get('_k', 1)) + b'r'
     out += bytes([0x14, 0x84]) + struct.pack('<H', sid) + bytes([ent, 0x00, 0x00])

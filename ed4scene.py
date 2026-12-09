@@ -168,6 +168,8 @@ class SceneEdit:
         dx = 12 if self.w(1) else 14
         out, o, lim = [], 0x2e, len(self.d)
         while o < lim:
+            if not all(0x2e <= p < len(self.d) for p in struct.unpack_from('<2H', self.d, o)):
+                break       # 목록이 입구 기록 바로 뒤에 있지 않은 장면(모드가 만든 새 장면): 포인터가 레코드 밖이면 입구 끝
             out.append(o)
             lim = min(lim, *struct.unpack_from('<2H', self.d, o))
             o += dx
@@ -698,6 +700,9 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
             dead = tc['dead'] if tc else (s + 3, e)
             self.talk_patches[s] = {'orig': body, 'back': back, 'after': [], 'instead': [], 'flag': None, 'dead': dead,
                                     'dead_more': tc.get('dead_more') if tc else None}
+            if self.pager and body[:1] == b'' and body.find(0) == len(body) - 1:
+                # 대사 페이지 장면: 블록에 옮겨 오는 원래 대사도 페이지로 (블록엔 5f <ID> 3바이트만). 'orig' 는 글귀 찾기용으로 그대로
+                self.talk_patches[s]['orig_call'] = self.page_call(body)
             key = s
         tp = self.talk_patches[key]
         tp['items'] = tp.get('items', 0) + 1
@@ -788,7 +793,7 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
             block += fn(at + len(block))
         if tp.get('before'):
             block += tp['prefix']
-        block += orig
+        block += tp.get('orig_call') or orig
         pos = at + len(block)
         for fn in tp['after']:
             c = fn(pos)

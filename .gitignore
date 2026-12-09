@@ -22,3 +22,6 @@
 !신4_전투애니/old4.py
 !신4_전투애니/seqdiff.py
 !신4_전투애니/diffpage.py
+!신4_맵팩/
+신4_맵팩/*
+!신4_맵팩/make_map_pack.py

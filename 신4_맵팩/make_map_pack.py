@@ -66,6 +66,9 @@ KEEP_BELOW = 0.5
 SIGN_SHAPE, SIGN_COVER = 0.85, 0.7
 DIFF_SHAPE, DIFF_COVER = 0.8, 0.5
 RARE = 12
+# 칸 그림의 풀(초록)·물(파랑) 픽셀 비율이 한쪽은 LOOK_PLANT·LOOK_WATER 이상, 다른 쪽은 그 1/3 미만이면
+# 다른 것으로 본다(looks). 구4 길·벽 무늬에도 어두운 청록 점이 섞여 있어 사이 값은 보지 않는다.
+LOOK_PLANT, LOOK_WATER = 0.25, 0.3
 
 # 구4 간판 타일(128바이트 sha1). 같은 그림이 여러 마을 타일셋에 들어 있어 sha1 로 찾는다.
 # 기준 타일셋 번호는 그림을 확인한 곳.
@@ -304,6 +307,7 @@ class TileMeaning:
     """구4 타일셋 ↔ 신4 타일셋, 같은 번호 타일이 같은 것을 그렸는지(위 SIGN_*, DIFF_*)."""
     def __init__(self, ts_old, old_t, new_t):
         self.sign = {}
+        self.old_t, self.new_t = old_t, new_t
         self.opaque = old_t[..., 3] > 128
         self.diff = np.zeros(256, bool)
         self.loose = np.zeros(256, bool)
@@ -349,13 +353,45 @@ def cell_tiles(v, cp_old, opaque):
     return out
 
 
+def drawn_floor(o, rec, table):
+    """엔진(Scene::pack_cell)이 칸마다 까는 신4 바닥: 그 자리 장식(칸 값이 같고 쓸 수 있을 때), 아니면 같은 값을
+    가진 첫 자리의 장식, 아니면 바닥 표. fffd = 구4 타일로 그림."""
+    key = np.where(o >= 0x8000, 0x8000 | ((o >> 6) & 0x1ff), (o >> 6) & 0xff)
+    out = np.vectorize(lambda k: table.get(int(k), 0xffff), otypes=[np.int64])(key)
+    if rec is None:
+        return out
+    rec = rec.astype(np.int64)
+    first = {}
+    for d in rec.reshape(-1, 4):
+        if d[2] != 0xfffe and int(d[0]) not in first:
+            first[int(d[0])] = d
+    for y in range(H):
+        for x in range(W):
+            d = rec[y, x]
+            if not (d[0] == o[y, x] and d[2] != 0xfffe):
+                d = first.get(int(o[y, x]))
+            if d is not None:
+                out[y, x] = 0xfffd if d[2] == 0xfffd else d[1]
+    return out
+
+
+def looks(c):
+    """칸 그림(16×16 RGB, 검정 바탕)의 풀(초록)·물(파랑) 픽셀 비율."""
+    r, g, b = (c[..., i].astype(np.int32) for i in range(3))
+    lit = (r + g + b) > 60
+    green = lit & (g > r + 20) & (g > b + 20)
+    blue = lit & (b > r + 40) & (b > g + 12) & ((b - r) * 100 > 45 * b)
+    return float(green.mean()), float(blue.mean())
+
+
 KEEP_WHY = {'간판': 'sign', '정면': 'facade', '기타': 'other'}
 
 
-def keep_cells(o, cp_old, tm, cp_new):
+def keep_cells(o, cp_old, tm, cp_new, floor_at):
     """구4 로 둘 칸: {(x, y): 이유}. 이유 = 간판(신4 에 없거나 다르게 그린 간판 타일) /
     정면(간판 칸에 붙은, 신4 가 다르게 그린 칸) / 기타(맵에서 드물게 쓰는 타일을 신4 가 다른 것으로 그림,
-    또는 신4 가 자홍색 자리표시만 둔 타일)."""
+    또는 신4 가 자홍색 자리표시만 둔 타일, 또는 엔진이 그릴 신4 칸 그림(바닥 포함)이 풀·물인데 구4 는 아니거나
+    그 반대: 다리 바닥을 신4 화단·풀로 그리는 경우 등. 신4 타일이 투명해져 밑의 원본 타일·바닥이 보이는 것도 이걸로 잡는다)."""
     cnt = Counter()
     vals, counts = np.unique(o, return_counts=True)
     tiles_of = {int(v): cell_tiles(int(v), cp_old, tm.opaque) for v in vals}
@@ -377,13 +413,44 @@ def keep_cells(o, cp_old, tm, cp_new):
             return False
         return any(t < len(tm.marker_all) and tm.marker_all[t] for t in st)
     marked = {int(v) for v in vals if new_marker(int(v))}
+    look_cache = {}
+
+    def look_differs(v, fl):
+        if (v, fl) in look_cache:
+            return look_cache[v, fl]
+        old = np.zeros((16, 16, 3), np.float32)
+        new = np.zeros((16, 16, 3), np.float32)
+        if v >= 0x8000:
+            k = (v >> 6) & 0x1ff
+            so = ([k] if k < 256 else []) + [int(t) for t in cp_old[k, :14] if t]
+            sn = ([k] if k < 256 else []) + ([int(t) for t in cp_new[k, :14] if t] if k < len(cp_new) else [])
+        else:
+            so = sn = [(v >> 6) & 0xff]
+        if fl not in (0xffff, 0xfffd):
+            sn = [fl] + sn
+        for c, st, ts in ((old, so, tm.old_t), (new, sn, tm.new_t)):
+            for t in st:
+                if t < len(ts):
+                    a = ts[t][..., 3:4].astype(np.float32) / 255
+                    c[:] = c * (1 - a) + ts[t][..., :3] * a
+        go, bo = looks(old)
+        gn, bn = looks(new)
+        def apart(a, b, t):
+            return (a >= t and b < t / 3) or (b >= t and a < t / 3)
+        r = apart(go, gn, LOOK_PLANT) or apart(bo, bn, LOOK_WATER)
+        look_cache[v, fl] = r
+        return r
     out = {}
     for y in range(H):
         for x in range(W):
             ts = tiles_of[int(o[y, x])]
+            v = int(o[y, x])
+            if 0x4000 <= v < 0x8000 or floor_at[y, x] == 0xfffd:
+                continue
             if any(tm.sign.get(t, ('', False))[1] for t in ts):
                 out[(x, y)] = '간판'
-            elif int(o[y, x]) in other_comp or int(o[y, x]) in marked or any(tm.marker[t] or (tm.diff[t] and cnt[t] <= RARE and t not in tm.sign) for t in ts):
+            elif v in other_comp or v in marked or look_differs(v, int(floor_at[y, x])) or \
+                    any(tm.marker[t] or (tm.diff[t] and cnt[t] <= RARE and t not in tm.sign) for t in ts):
                 out[(x, y)] = '기타'
     for (x, y), why in list(out.items()):
         if why != '간판':
@@ -476,7 +543,41 @@ def main(argv):
         best_layout[mt] = best
     print('구4 맵 %d 대조' % len(best_layout), flush=True)
 
+    # 기본 바닥: 같은 합성표를 쓰는 신4 배치들에서 칸 값별로 가장 흔한 바닥(0 = 없음은 빼고).
+    # 구4 칸 값(원본 256 + 합성 512)마다. 바닥 fffd = 이 값은 구4 타일로 그림.
+    stats, floors = {}, {}
+
+    def floor_table(ts, cp):
+        if (ts, cp) in floors:
+            return floors[ts, cp]
+        if cp not in stats:
+            cnt = defaultdict(Counter)
+            for lay, a in layouts.items():
+                if not any(c == cp for _, c in by_layout[lay]):
+                    continue
+                nh, nv, nc = new_cells(a)
+                key = np.where(nc, 0x8000 | nv, nv).ravel()
+                fl = (a[..., 8] | a[..., 9] << 8).ravel()
+                for k, f in zip(key.tolist(), fl.tolist()):
+                    if f not in (0, 0xffff):
+                        cnt[k][f] += 1
+            stats[cp] = cnt
+        cnt = stats[cp]
+        cov = Coverage(N.tiles(ts), comps[cp])
+        mk = marker_tiles(N.tiles(ts))
+        t = {}
+        for k in list(range(256)) + [0x8000 | i for i in range(512)]:
+            fl = cnt[k].most_common(1)[0][0] if cnt.get(k) else 0xffff
+            if fl < len(mk) and mk[fl]:
+                fl = 0xffff
+            if cov(fl, k, 0xffff) < KEEP_BELOW:
+                fl = 0xfffd
+            t[k] = fl
+        floors[ts, cp] = t
+        return t
+
     tiles_done, comp_done = set(), set()
+    deco_recs = {}
     deco_done = {}
     lines = []
     floor_need = set()
@@ -552,13 +653,15 @@ def main(argv):
                             main[y, x] = 0xfffd
                 rec = np.stack([o, floor, main, top], -1).astype('<u2')
                 rec.tofile(os.path.join(out, 'deco', deco + '.bin'))
+                deco_recs[deco] = rec
                 deco_done[deco] = int(ok.sum())
         mkey = (tt, ts)
         if mkey not in meaning_cache:
             meaning_cache[mkey] = TileMeaning(ts_old, old_t, N.tiles(ts))
         o = old_cells(O.rec(w[0]))[0]
         cp_arr = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16).astype(np.int32)
-        kc = keep_cells(o, cp_arr, meaning_cache[mkey], comps[cp])
+        floor_at = drawn_floor(o, deco_recs.get(deco), floor_table(ts, cp))
+        kc = keep_cells(o, cp_arr, meaning_cache[mkey], comps[cp], floor_at)
         keep = tag(rid).replace('#', '_')
         with open(os.path.join(out, 'keep', keep + '.txt'), 'w', encoding='ascii') as f:
             for (x, y), why in sorted(kc.items(), key=lambda e: (e[0][1], e[0][0])):
@@ -571,32 +674,9 @@ def main(argv):
                        '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-',
                        't%d c%d %s 합성표 일치 %.3f' % (ts, cp, deco, agree[cp])))
 
-    # 기본 바닥: 같은 합성표를 쓰는 신4 배치들에서 칸 값별로 가장 흔한 바닥(0 = 없음은 빼고).
-    # 구4 칸 값(원본 256 + 합성 512)마다 한 줄. 바닥 fffd = 이 값은 구4 타일로 그림.
-    stats = {}
     for ts, cp in sorted(floor_need):
-        if cp not in stats:
-            cnt = defaultdict(Counter)
-            for lay, a in layouts.items():
-                if not any(c == cp for _, c in by_layout[lay]):
-                    continue
-                nh, nv, nc = new_cells(a)
-                key = np.where(nc, 0x8000 | nv, nv).ravel()
-                fl = (a[..., 8] | a[..., 9] << 8).ravel()
-                for k, f in zip(key.tolist(), fl.tolist()):
-                    if f not in (0, 0xffff):
-                        cnt[k][f] += 1
-            stats[cp] = cnt
-        cnt = stats[cp]
-        cov = Coverage(N.tiles(ts), comps[cp])
-        mk = marker_tiles(N.tiles(ts))
         with open(os.path.join(out, 'floor', 't%03d_c%03d.txt' % (ts, cp)), 'w', encoding='ascii') as f:
-            for k in list(range(256)) + [0x8000 | i for i in range(512)]:
-                fl = cnt[k].most_common(1)[0][0] if cnt.get(k) else 0xffff
-                if fl < len(mk) and mk[fl]:
-                    fl = 0xffff
-                if cov(fl, k, 0xffff) < KEEP_BELOW:
-                    fl = 0xfffd
+            for k, fl in sorted(floor_table(ts, cp).items()):
                 if fl != 0xffff:
                     f.write('%x %x\n' % (k, fl))
 

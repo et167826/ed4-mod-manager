@@ -181,6 +181,23 @@ MOVE = {
     # 보른 부두 길가 큰 바위(2x2, 아랫줄이 막음) 자리에 신4 계선주(2x2, 아랫줄이 막음, 같은 발자국)
     'B#4': [((47, 39), (52, 33), 2, 2)],
 }
+# 신4 exe 가 물을 그리는 자리표시 원본 타일: 신4 타일셋 → 타일 번호. 신4 는 그 칸에 물 밑바닥(돌 바닥 레이어)과
+# 완전히 투명한 타일(bb)이나 반투명 검정 그림자 타일(ca)만 두고 물은 exe 가 따로 그린다. 바닥이 있어 Coverage 로는
+# 덮인 칸으로 보이므로, 이 타일을 칸 레이어로 둔 칸은 구4 타일(물)로 그린다. 바로아(타일셋 13, D#6): 구4 의 물길·바다
+# 자리가 모두 이 타일이고, 신4 그림으로 두면 물 없이 마른 돌 바닥만 남는다.
+WATER_TILES = {
+    13: {0xbb, 0xca},
+}
+# 신4 가 뺀 구4 물건을 신4 그림 위에 구4 타일로 얹는 자리: 구4 맵 → [(x0, y0, x1, y1), ...] (x1·y1 은 포함 안 함).
+# 칸마다 구4 합성의 바닥(원본 타일 칸의 밑 타일, 256 번 이상 합성은 첫 레이어)을 뺀 레이어를 얹고, 높이가 신4 와 다른
+# 원본 타일 칸은 타일 전체를 얹는다. 그 칸의 밑그림은 신4 가 그 자리에 그린 그대로.
+OLD_OBJECTS = {
+    'D#6': [
+        (47, 37, 49, 40),     # 가운데 섬 돌 탁자(구4 원본 타일 50, 높이 7): 신4 는 의자 둘만 두고 탁자를 뺌
+        (35, 60, 42, 70),     # 남쪽 마당 빨래 줄 세 줄(신4 는 빈 마당에 말뚝 둘)
+        (64, 53, 72, 57),     # 동쪽 물가 벽의 빨래(신4 는 맨 벽)
+    ],
+}
 # 장식 칸의 위 레이어 값에 붙여 두는 위 레이어 깊이(신4 칸 바이트 [1])의 자리
 TOP_SHIFT = 16
 # 물 판(water_sheet): 타일의 이 비율 이상이 반투명(불투명도 WATER_ALPHA 사이)이면 신4 의 물 판
@@ -987,7 +1004,7 @@ def main(argv):
                 best = max(by_tex.values())
                 # 가장 많은 무늬(같으면 가장 많은 타일이 든 무늬) 안에서 가장 많은 타일
                 fl = max(cnt[k].items(), key=lambda e: (by_tex[tex.get(e[0], e[0])] == best, e[1]))[0]
-            if cov(fl, k, 0xffff) < KEEP_BELOW:
+            if cov(fl, k, 0xffff) < KEEP_BELOW or k in WATER_TILES.get(ts, ()):
                 fl = 0xfffd
             t[k] = fl
         floors[ts, cp] = t
@@ -998,6 +1015,7 @@ def main(argv):
     deco_removed, deco_emblem, deco_floor, deco_stale, deco_fill, deco_nofloor = {}, {}, {}, {}, {}, {}
     deco_raised, deco_attached, deco_level, deco_water = {}, {}, {}, {}
     deco_nonblock, deco_cuttop, deco_moved, deco_oldarea = {}, {}, {}, {}
+    deco_objects = {}
     emblems, boards = Emblems(N), Emblems(N, BOARD_REFS)
     deco_done = {}
     lines = []
@@ -1175,6 +1193,9 @@ def main(argv):
                 on_water = (o >= 0x8000) & (ocomp[(o >> 6) & 0x1ff] != 0).any(-1) & ~((ov == nv) & (oc == nc))
                 water = water_sheet(new_main, comps[cp], N.tiles(ts)) & (main != 0xfffd) & ~oe
                 water &= (main == 0xfffe) | on_water
+                wt = list(WATER_TILES.get(ts, ()))
+                if wt:
+                    water |= ~nc & np.isin(nv, wt) & ~oe & (main != 0xfffd)
                 deco_water[deco] = list(zip(*np.nonzero(water)))
                 main = np.where(water, 0xfffd, main)
                 deco_fill[deco] = fill_placeholders(floor, main, top, key, floor_table(ts, cp))
@@ -1286,6 +1307,27 @@ def main(argv):
                 for (y, x), (f_, m_, t_) in pics.items():
                     floor[y, x], main[y, x], top[y, x] = f_, m_, t_
                 deco_nonblock[deco] += side
+                # OLD_OBJECTS: 신4 가 뺀 구4 물건은 그 칸의 신4 그림 위에 구4 타일로 얹는다(keep 파일의 sign 줄).
+                objs = {}
+                lay_top = a[..., 6] | a[..., 7] << 8
+                lay_top = np.where(lay_top == 0xffff, 0xffff, lay_top | a[..., 1] << TOP_SHIFT)
+                lay_floor = a[..., 8] | a[..., 9] << 8
+                for x0, y0, x1, y1 in OLD_OBJECTS.get(mt, ()):
+                    for y in range(y0, y1):
+                        for x in range(x0, x1):
+                            v = int(o[y, x])
+                            if v >= 0x8000:
+                                tl = [(int(t_), l) for l, t_ in enumerate(ocomp[(v >> 6) & 0x1ff]) if t_ and l >= 1]
+                            elif v < 0x4000 and oh[y, x] != nh[y, x]:
+                                tl = [((v >> 6) & 0xff, 0)]
+                            else:
+                                tl = []
+                            if not tl:
+                                continue
+                            objs[x, y] = tl
+                            floor[y, x] = 0xffff if lay_floor[y, x] == 0 else lay_floor[y, x]
+                            main[y, x], top[y, x] = new_main[y, x], lay_top[y, x]
+                deco_objects[deco] = objs
                 depth = np.where(top == 0xffff, 0xffff, top >> TOP_SHIFT)
                 rec = np.stack([o, floor, main, top & 0xffff, depth], -1).astype('<u2')
                 rec.tofile(os.path.join(out, 'deco', deco + '.bin'))
@@ -1294,6 +1336,8 @@ def main(argv):
         o = old_cells(O.rec(w[0]))[0]
         cp_arr = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16).astype(np.int32)
         so, names = sign_overlays(o, cp_arr, ts_old, old_t[..., 3] > 128)
+        for c, tl in deco_objects.get(deco, {}).items():
+            so[c] = so.get(c, []) + tl
         keep = tag(rid).replace('#', '_')
         with open(os.path.join(out, 'keep', keep + '.txt'), 'w', encoding='ascii') as f:
             for (x, y), tl in sorted(so.items(), key=lambda e: (e[0][1], e[0][0])):
@@ -1336,7 +1380,8 @@ def main(argv):
                             ('걷기를 막지 않는 구4 물건 칸은 신4 그림으로', deco_nonblock.get(deco, ())),
                             ('잘린 신4 위 레이어 물건을 뺌', deco_cuttop.get(deco, ())),
                             ('구4 막는 물건 자리에 신4 물건을 옮겨 그림', deco_moved.get(deco, ())),
-                            ('부서진 구4 구역은 구4 타일로', deco_oldarea.get(deco, ()))):
+                            ('부서진 구4 구역은 구4 타일로', deco_oldarea.get(deco, ())),
+                            ('신4 가 뺀 구4 물건을 얹음', [(y, x) for x, y in deco_objects.get(deco, {})])):
             for x, y, n in spots(cells):
                 change_report.append((tag(rid), kind, x, y, n))
         lines.append('scene\t%s\t%d\t%d\t%s\t%s' % (tag(rid), ts, cp, deco, keep))

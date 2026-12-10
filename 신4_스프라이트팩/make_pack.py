@@ -88,6 +88,8 @@ def parse_use(s):
 
 
 def model_name(tag, v):
+    if tag == '직접':                 # 스크립트가 만든 모델: v = 모델 이름
+        return v
     return tag.replace('#', '_') + ('@' + v if v else '')
 
 
@@ -189,6 +191,14 @@ def make(u):
     made[name] = n
     return name
 
+
+# ---- 신4 가 다시 그리지 않은 시트를 신4 그림으로 짜 맞춘 모델 (만드는 스크립트의 write(OUT) → 이름, 시트들)
+import sick_lutis_model
+for _m in (sick_lutis_model,):
+    _name, _sheets, _ = _m.write(OUT)
+    made[_name] = 1
+    for _sh in _sheets:
+        sheet[_sh] = ('직접', _name)
 
 lines = ['# Lantern sprite pack: 구4 sheets drawn with 신4 models (made by make_pack.py)']
 for (sc, n), u in sorted(obj.items()):

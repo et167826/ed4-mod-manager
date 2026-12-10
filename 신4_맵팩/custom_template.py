@@ -3,10 +3,10 @@
 사용: python -X utf8 custom_template.py <구4 게임 폴더> <신4 LIB 폴더> <만든 팩 폴더> <장면> <x0> <y0> <x1> <y1> [--force]
   (x1·y1 은 포함 안 함)
 
-만든 팩이 엔진에서 그리는 그대로 구역을 칸당 16×16 으로 그리고, 구4 가 신4 보다 높은 칸(구4 높이 8 이상, 신4 가 그
-자리를 낮게 다시 지은 칸 = 신4 그림이 없는 높은 턱)을 같은 장면 신4 낮은 돌담 조각으로 채운다:
-  위쪽 가장자리 칸(북쪽 칸이 높지 않음) = 돌담 석판, 그 아래 칸 = 벽돌 앞면(높이 차만큼 칸이 이어져 벽이 길어짐),
-  한 칸짜리(위·아래 다 가장자리) = 위 반 석판, 아래 반 앞면, 서쪽·동쪽 끝 = 돌담 끝 기둥 조각.
+만든 팩이 엔진에서 그리는 그대로 구역을 칸당 16×16 으로 그리고, SHORT_PILLARS 의 신4 돌기둥을 구4 높이에 맞게 줄인다:
+기둥 칸 세로 줄에서 구4 가 신4 보다 높은 칸(구4 높이 8 이상)의 가장 높은 높이와 그 줄의 가장 낮은 높이의 차가 단 수,
+한 단 = 16px. 기둥 = 기둥머리(맨 위 16px) + 기둥 몸 맨 아래 (단 수 × 16)px, 밑은 원래 기둥 밑 그대로. 비는 위 칸은
+신4 배치 그림(뒤의 바닥·돌 턱).
 쓰는 파일(custom/ 안, <맵> = 구4 맵 이름, 예 D_6):
   <맵>.png          칸당 16×16 그림(그림판으로 고치는 파일). 'cell' 칸만 팩에 들어간다
   <맵>.txt          origin(그림 왼쪽 위 칸)과 cell(쓰는 칸) 줄
@@ -23,10 +23,10 @@ from PIL import Image, ImageDraw
 
 import make_map_pack as M
 
-# 같은 장면의 신4 낮은 돌담(바로아 D#6 남서쪽 물길 남쪽 길가, x 9~16, y 50~51): 끝 기둥·석판·벽돌 앞면 칸
-LOW_WALL = {
-    'D#6': {'top': {'w': (9, 50), 'm': (12, 50), 'e': (16, 50)},
-            'face': {'w': (9, 51), 'm': (12, 51), 'e': (16, 51)}},
+# 구4 높이에 맞게 줄일 신4 돌기둥: 구4 맵 → [(x, 맨 위 y, 맨 아래 y), ...] (지금 팩 그림의 기둥 칸 세로 줄)
+SHORT_PILLARS = {
+    # 바로아 북동쪽 무기점 건물 왼쪽 두 칸(구4 는 높이 8·9 의 높은 턱, 신4 는 높이 7 바닥 위 건물 끝 기둥 그림)
+    'D#6': [(66, 26, 29), (67, 26, 29), (66, 31, 36), (67, 31, 34)],
 }
 RAISED_MIN = 8
 
@@ -109,38 +109,64 @@ def main(argv):
             blit(img, tiles[tp])
         return img
 
+    a = N.layout(int(deco.rsplit('_', 1)[1]))
+    nh, nv, nc = M.new_cells(a)
+
+    def lay_cell(x, y):
+        img = np.zeros((16, 16, 3), np.uint8)
+        fl, tp = int(a[y, x, 8] | a[y, x, 9] << 8), int(a[y, x, 6] | a[y, x, 7] << 8)
+        if fl not in (0, 0xffff):
+            blit(img, tiles[fl])
+        if nv[y, x] != 0xffff:
+            if nc[y, x]:
+                k = int(nv[y, x])
+                if k < 256 and fl in (0, 0xffff):
+                    blit(img, tiles[k])
+                for t in comp[k]:
+                    if t:
+                        blit(img, tiles[t])
+            else:
+                blit(img, tiles[int(nv[y, x])])
+        if tp != 0xffff:
+            blit(img, tiles[tp])
+        return img
+
     W, H = x1 - x0, y1 - y0
     pic = np.zeros((H * 16, W * 16, 3), np.uint8)
     for y in range(y0, y1):
         for x in range(x0, x1):
             pic[(y - y0) * 16:(y - y0) * 16 + 16, (x - x0) * 16:(x - x0) * 16 + 16] = cell(x, y)
-    a = N.layout(int(deco.rsplit('_', 1)[1]))
-    nh = M.new_cells(a)[0]
     raised = (oh >= RAISED_MIN) & (oh > nh) & ~oe
-    cells = [(x, y) for y in range(y0, y1) for x in range(x0, x1) if raised[y, x]]
+    cells, cuts = [], []
+    for x, ya, yb in SHORT_PILLARS.get(mt, ()):
+        col = np.concatenate([cell(x, y) for y in range(ya, yb + 1)])
+        hs = [int(oh[y, x]) for y in range(ya, yb + 1)]
+        up = [int(oh[y, x]) for y in range(ya, yb + 1) if raised[y, x]]
+        steps = (max(up) - min(hs)) if up else 0
+        keep = 16 + 16 * steps
+        new = np.concatenate([lay_cell(x, y) for y in range(ya, yb + 1)])
+        if keep < len(col):
+            new[len(col) - keep:len(col) - keep + 16] = col[:16]
+            new[len(col) - keep + 16:] = col[len(col) - 16 * steps:]
+        else:
+            new = col
+        cuts.append((x, ya, yb, len(col), keep, steps))
+        pic[(ya - y0) * 16:(yb - y0) * 16 + 16, (x - x0) * 16:(x - x0) * 16 + 16] = new
+        cells += [(x, y) for y in range(ya, yb + 1)]
     name = mt.replace('#', '_')
     os.makedirs(M.CUSTOM_DIR, exist_ok=True)
     png = os.path.join(M.CUSTOM_DIR, name + '.png')
     txt = os.path.join(M.CUSTOM_DIR, name + '.txt')
     if force or not os.path.exists(png):
-        wall = LOW_WALL[mt]
-        r = lambda x, y: bool(raised[y, x])
-        for x, y in cells:
-            end = 'w' if not r(x - 1, y) else 'e' if not r(x + 1, y) else 'm'
-            top, face = cell(*wall['top'][end]), cell(*wall['face'][end])
-            if not r(x, y - 1) and not r(x, y + 1):
-                chip = np.concatenate([top[:8], face[8:]])
-            elif not r(x, y - 1):
-                chip = top
-            else:
-                chip = face
-            pic[(y - y0) * 16:(y - y0) * 16 + 16, (x - x0) * 16:(x - x0) * 16 + 16] = chip
         Image.fromarray(pic).save(png)
     if force or not os.path.exists(txt):
         with open(txt, 'w', encoding='utf-8') as f:
             f.write('# %s 장면 %s 의 손으로 그린 칸 그림(%s.png, 칸당 16x16). make_map_pack.py 를 다시 돌리면 팩에 들어간다.\n'
                     % (mt, scene, name))
-            f.write('# origin = 그림 왼쪽 위 칸, cell = 그림을 쓰는 칸(구4 가 신4 보다 높은 턱 칸)\n')
+            f.write('# origin = 그림 왼쪽 위 칸, cell = 그림을 쓰는 칸\n')
+            for x, ya, yb, h0, h1, st in cuts:
+                f.write('# 기둥 x %d, %d~%d 줄: %d px -> %d px (기둥머리 16 + 몸 %d단 x 16, %d px 잘라 냄)\n'
+                        % (x, ya, yb, h0, h1, st, h0 - h1))
             f.write('origin %d %d\n' % (x0, y0))
             for x, y in cells:
                 f.write('cell %d %d\n' % (x, y))

@@ -33,6 +33,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   maps.tsv          anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>: 신4 타일 애니메이션(배치 효과표 종류 0,
                     시나리오 op 0c). 합성 c 칸은 c + 걸음×i 프레임으로 그린다(엔진 map_pack.h)
   water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
+  water/sea.png, water/sea_pal.png  신4 바다(효과 종류 24)의 빛 그림 256×256(값은 빨강)과 색 512×64(알파 = 불투명도)
   tiles/tNNN.png    타일셋, 16타일씩 한 줄, RGBA
   tiles/tNNN.mask   줄마다 '타일 비트'(16진, 비트 256개 = 64자리, 픽셀 0 이 첫 자리 맨 위 비트): 플래그 0x20 타일의
                     색 비트 15 픽셀(합성 겹치기에서 밑 레이어를 지우는 자리)
@@ -1098,6 +1099,50 @@ def water_slots(effects):
     return m
 
 
+# 신4 바다(엔진 src/map_sea.h): 효과표 종류 24(ED4_XP.exe 433640, 세타 항만 배치 388)는 텍스처 슬롯 0 에 반짝임을 그리고
+# (433c50, 어둡게 하지 않음) 물 칸 위에 빛을 얹는다(4337a0·4374f0). 빛 그림은 EFFECT.DAT 0x38(272×256 값, 뒤 16 열은
+# 앞 16 열의 되풀이), 색은 0x39(512색 × 64 줄 RGB555 와 0..32 불투명도 면, 불투명도는 모든 줄이 같다). 둘 다 8바이트
+# 머리(u32 너비, u32 높이) 뒤. 팩은 water/sea.png(256×256, 값은 빨강)와 water/sea_pal.png(512×64, 불투명도는
+# 0..32 를 ×255>>5 한 알파, 첫 줄 것)로 옮긴다.
+SEA_EFFECT = 24
+
+
+def sea_effect(N, lay):
+    """배치 lay 의 효과표에 종류 24(바다)가 있는가."""
+    b = N.map(lay)
+    off = 4 + 128000
+    if not b or len(b) < off + 4:
+        return False
+    n = struct.unpack_from('<I', b, off)[0]
+    if len(b) < off + 4 + n * 0x44:
+        return False
+    return any(struct.unpack_from('<i', b, off + 4 + k * 0x44)[0] == SEA_EFFECT for k in range(n))
+
+
+def engine_slots(N, lay):
+    """배치 lay 에서 엔진이 채우는 텍스처 슬롯 비트(물 텍스처, 바다는 슬롯 0)."""
+    return water_slots(water_effects(N, lay)) | (1 if sea_effect(N, lay) else 0)
+
+
+def sea_pictures(N):
+    """(256×256 값, 64×512 RGB555, 512 불투명도 0..32), 없으면 None."""
+    a, b = N.entry('EFFECT.DAT', 0x38), N.entry('EFFECT.DAT', 0x39)
+    if not a or not b:
+        return None
+    w, h = struct.unpack_from('<2I', a, 0)
+    pw, ph = struct.unpack_from('<2I', b, 0)
+    if (w, h) != (272, 256) or (pw, ph) != (512, 64) or len(a) < 8 + w * h or len(b) < 8 + pw * ph * 3:
+        return None
+    img = np.frombuffer(a, np.uint8, w * h, 8).reshape(h, w)
+    if not (img[:, 256:] == img[:, :16]).all():
+        return None
+    col = np.frombuffer(b, '<u2', pw * ph, 8).reshape(ph, pw)
+    alpha = np.frombuffer(b, np.uint8, pw * ph, 8 + pw * ph * 2).reshape(ph, pw)
+    if not (alpha == alpha[0]).all() or alpha.max() > 32:
+        return None
+    return img[:, :256].copy(), col.copy(), alpha[0].copy()
+
+
 def water_object(t):
     """구4 타일(16×16 RGBA)이 물 위 물건인가: 불투명 픽셀이 10%~OBJECT_OPAQUE 이고, 그 픽셀의 95% 이상이 상하좌우로
     다른 불투명 픽셀과 이어진 덩어리. 그늘·물결 점무늬(바둑판 점, 흩어진 점: 이어진 비율 0~0.6)와 칸을 거의 다 덮는
@@ -1416,7 +1461,7 @@ def main(argv):
         m = None
         for lay in layouts:
             if (ts, cp) in by_layout[lay]:
-                s_ = water_slots(water_effects(N, lay))
+                s_ = engine_slots(N, lay)
                 if not s_:
                     continue
                 m = s_ if m is None else m & s_
@@ -1434,6 +1479,18 @@ def main(argv):
             if (ts, cp) in by_layout[l2]:
                 return [(l2, k, e) for k, e in water_effects(N, l2) if slots >> e[0] & 1]
         return []
+
+    def scene_sea(ts, cp, lay):
+        """장면에 넣는 바다(종류 24)의 배치, 없으면 None. scene_water 와 같이 장면의 신4 배치, 아니면 짝을 쓰는 배치
+        모두가 슬롯 0 을 채울 때 그 가운데 바다가 있는 배치."""
+        if lay is not None and (ts, cp) in by_layout[lay]:
+            return lay if sea_effect(N, lay) else None
+        if not pair_slots(ts, cp) & 1:
+            return None
+        for l2 in layouts:
+            if (ts, cp) in by_layout[l2] and sea_effect(N, l2):
+                return l2
+        return None
 
     def scene_anims(ts, cp, lay):
         """장면에 넣는 타일 애니메이션: 장면의 신4 배치(lay, 그 배치가 이 짝을 쓰면)의 효과표 종류 0 과, 그 배치·짝을 쓰는
@@ -1685,6 +1742,8 @@ def main(argv):
                 main = np.where(stale, 0xfffd, main)
                 deco_stale[deco] = list(zip(*np.nonzero(stale)))
                 d_slots = water_slots([(k, e) for _, k, e in scene_water(ts, cp, lay)])
+                if scene_sea(ts, cp, lay) is not None:
+                    d_slots |= 1
                 d_anims = scene_anims(ts, cp, lay)
                 d_cov = Coverage(N.tiles(ts), comps[cp], engine_water(ts, cp), d_slots, d_anims)
                 # 장식을 안 쓰는 칸(높이·마스크가 신4 와 다름) 중 구4 가 막은 칸(마스크 있음)이고, 구4 칸 번호를 이 합성표의 신4
@@ -2048,6 +2107,22 @@ def main(argv):
                 water_done.add(name)
             lines.append('water\t%s\t%s\t%s%s' % (tag(rid), '\t'.join(str(v) for v in e[:9]), name,
                                                   '\t%d' % e[10] if e[10] else ''))
+        if scene_sea(ts, cp, bl[1] if bl else None) is not None:
+            if 'sea' not in water_done:
+                sp = sea_pictures(N)
+                if sp is not None:
+                    img, col, alpha = sp
+                    os.makedirs(os.path.join(out, 'water'), exist_ok=True)
+                    Image.fromarray(np.stack([img, img, img], -1), 'RGB').save(os.path.join(out, 'water', 'sea.png'))
+                    c = col.astype(np.int32)
+                    rgba = np.zeros((64, 512, 4), np.uint8)
+                    for i, sh in enumerate((10, 5, 0)):
+                        rgba[..., i] = (((c >> sh) & 31) * 255 + 15) // 31
+                    rgba[..., 3] = (alpha.astype(np.int32) * 255 >> 5)[None, :]
+                    Image.fromarray(rgba, 'RGBA').save(os.path.join(out, 'water', 'sea_pal.png'))
+                    water_done.add('sea')
+            if 'sea' in water_done:
+                lines.append('sea\t%s\tsea' % tag(rid))
         if ts not in flags_done:
             fl_ = tile_flags(N, ts)
             with open(os.path.join(out, 'tiles', 't%03d.flags' % ts), 'w', encoding='ascii') as f:
@@ -2099,6 +2174,7 @@ def main(argv):
         f.write('#   palette <구4 장면> <palette/ 의 색 파일>  (구4 타일 그대로, 색만 신4 쪽으로)\n')
         f.write('#   anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>  (신4 타일 애니메이션)\n')
         f.write('#   water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <water/ 의 원본>  (엔진이 그리는 신4 물)\n')
+        f.write('#   sea <구4 장면> <water/ 의 바다 그림>  (엔진이 그리는 신4 바다, 효과 종류 24)\n')
         f.write('\n'.join(lines) + '\n')
     with open(os.path.join(out, 'report.tsv'), 'w', encoding='utf-8-sig') as f:
         f.write('장면\t맵\t신4 배치\t높이+칸 일치\t높이 일치\t칸 일치\t짝\n')

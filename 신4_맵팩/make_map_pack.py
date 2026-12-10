@@ -222,6 +222,18 @@ OLD_OBJECTS = {
     ],
 }
 OBJECT_OPAQUE = 0.95
+# 신4 가 맨물(엔진 물이 칸의 WATER_BARE 이상)로 그린 자리에 구4 가 둔 물 위 물건을 얹는 구역: 구4 맵 → [(x0, y0, x1, y1)].
+# 걷기는 구4 그대로라 그 칸이 막혀 있는데 신4 그림에는 아무것도 없어 보이지 않는 벽이 된다. 얹는 타일은 water_object.
+WATER_OBJECTS = {
+    # 울트 마을 냇물·북쪽 못가: 갈대(ca·da), 연잎(2b), 말뚝(7a·f7), 그루터기(d9). 수초 칸은 op 24 로 돌지 않는다
+    # (울트의 op 24 는 물 f9·105 뿐).
+    'A#1': [(0, 0, 128, 80)],
+    'G#121': [(0, 0, 128, 80)],   # 울트 마을 엔딩(같은 배치 177)
+    # 가든힐 물속 돌무더기(f0·f1·07, 마스크 3). 다른 후보는 뺐다: 코르나 얼음굴 C#16 은 신4 가 제 고드름을 따로 두었고,
+    # 스코티아굴 E#44 는 그 슬롯이 빛나는 바닥, 동굴 B#43·키트 E#10·바로아 D#6 은 기슭 조각이다.
+    'B#21': [(0, 0, 128, 80)],
+}
+WATER_BARE = 0.97
 # 신4 배치 그림을 그대로 그리는 구역: 구4 맵 → [(x0, y0, x1, y1), ...]. 구4 와 신4 의 짜임이 달라 장식을 안 쓰는 칸이
 # 다른 자리 그림을 빌려 와 조각이 뒤섞이는 곳.
 NEW_AREA = {
@@ -1051,6 +1063,22 @@ def water_slots(effects):
     return m
 
 
+def water_object(t):
+    """구4 타일(16×16 RGBA)이 물 위 물건인가: 불투명 픽셀이 10%~OBJECT_OPAQUE 이고, 그 픽셀의 95% 이상이 상하좌우로
+    다른 불투명 픽셀과 이어진 덩어리. 그늘·물결 점무늬(바둑판 점, 흩어진 점: 이어진 비율 0~0.6)와 칸을 거의 다 덮는
+    물·기슭 바닥 타일을 뺀다."""
+    o = t[..., 3] > 128
+    n = int(o.sum())
+    if not 0.1 <= n / 256 < OBJECT_OPAQUE:
+        return False
+    nb = np.zeros_like(o)
+    nb[1:] |= o[:-1]
+    nb[:-1] |= o[1:]
+    nb[:, 1:] |= o[:, :-1]
+    nb[:, :-1] |= o[:, 1:]
+    return (o & nb).sum() >= 0.95 * n
+
+
 def tile_clear(N, ts):
     """타일마다 지우는 픽셀(16×16 bool): 플래그 0x20 타일의 색 u16 비트 15 픽셀. 합성 겹치기(4843b4)에서 그 픽셀은
     겹친 픽셀을 불투명도 0 으로 만든다(물가 밑 마른 땅 자리에서 칸의 물 레이어를 지움, 엔진 map_pack.h)."""
@@ -1774,6 +1802,20 @@ def main(argv):
                                 tl = [((v >> 6) & 0xff, 0)]
                             else:
                                 tl = []
+                            if tl:
+                                objs[x, y] = tl
+                # WATER_OBJECTS: 신4 가 맨물로 그린 칸에 구4 물 위 물건(수초·말뚝 등)을 얹는다(keep 파일의 sign 줄).
+                for x0, y0, x1, y1 in WATER_OBJECTS.get(mt, ()):
+                    for y in range(y0, y1):
+                        for x in range(x0, x1):
+                            v = int(o[y, x])
+                            if oe[y, x] or v < 0x8000 or om[y, x] == 0 or main[y, x] >= 0xfffd:
+                                continue
+                            wm = engine_water(ts, cp).mask(int(main[y, x]), d_slots) if d_slots else None
+                            if wm is None or float(np.mean(wm)) < WATER_BARE:
+                                continue
+                            tl = [(int(t_), l) for l, t_ in enumerate(ocomp[(v >> 6) & 0x1ff])
+                                  if t_ and l >= 1 and water_object(old_t[t_])]
                             if tl:
                                 objs[x, y] = tl
                 deco_objects[deco] = objs

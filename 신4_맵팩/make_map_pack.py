@@ -208,6 +208,13 @@ _BARROA_WATER = {0x69, 0x6d, 0x6e, 0x6f, 0x7d, 0x7e, 0x7f, 0x9b, 0xbb, 0xca, 0x8
 WATER_OLD = {
     'D#6': _BARROA_WATER,
 }
+# 구4 물 칸 번호 중 신4 합성표의 같은 번호가 물이 아닌 것: 구4 맵 → {칸 값}. 신4 배치가 그 자리에 엔진 물을 둔 칸은
+# 신4 배치 그림으로 그린다(아래 new_water). 번호를 이 합성표의 다른 신4 배치가 쓰고 있어 '쓰지 않는 번호' 규칙에 걸리지 않는다.
+NEW_WATER_OLD = {
+    # 필딘 도서관 해자: 구4 물 합성 12e(op 24 로 도는 물결). 신4 합성 12e 는 분홍 점이 박힌 검은 타일 c0 두 장이라
+    # 구4 번호로 그리면 해자가 검게 나오고, 엔진은 op 24 칸을 구4 타일로 돌린다. 신4 배치 180 은 그 자리에 물 1f5(슬롯 5).
+    'A#18': {0x812e},
+}
 # 신4 가 뺀 구4 물건을 신4 그림 위에 구4 타일로 얹는 자리: 구4 맵 → [(x0, y0, x1, y1, 얹는 것), ...] (x1·y1 은 포함
 # 안 함). 구역 안 칸은 신4 가 그 자리에 그린 그대로 그리고(장식을 안 쓰는 칸이 다른 자리 그림을 빌려 오지 않게), 그 위에
 # 구4 레이어를 keep 파일의 sign 줄로 얹는다. 얹는 것:
@@ -1628,8 +1635,9 @@ def main(argv):
                 d_slots = water_slots([(k, e) for _, k, e in scene_water(ts, cp, lay)])
                 d_anims = scene_anims(ts, cp, lay)
                 d_cov = Coverage(N.tiles(ts), comps[cp], engine_water(ts, cp), d_slots, d_anims)
-                # 장식을 안 쓰는 칸(높이·마스크가 신4 와 다름) 중 구4 가 막은 칸(마스크 있음)이고 구4 칸 번호를 이 합성표의 신4
-                # 배치가 쓰지 않으며, 신4 는 그 자리에 엔진이 그리는 물(KEEP_BELOW 이상)을 둔 칸은 신4 배치 그림으로 그린다.
+                # 장식을 안 쓰는 칸(높이·마스크가 신4 와 다름) 중 구4 가 막은 칸(마스크 있음)이고, 구4 칸 번호를 이 합성표의 신4
+                # 배치가 쓰지 않거나 NEW_WATER_OLD 의 번호이며, 신4 는 그 자리에 엔진이 그리는 물(KEEP_BELOW 이상)을 둔 칸은
+                # 신4 배치 그림으로 그린다.
                 # 쓰지 않는 번호의 신4 합성은 합성표에 남은 옛 조각이라 물 한가운데 풀·흙 네모로 나온다(울트 냇물: 구4 연잎
                 # 합성 bd 의 신4 합성 bd 는 풀 타일 2b). 구4 도 막은 물 칸이라 걷는 판정과 그림이 어긋나지 않는다.
                 # 구4 마스크가 낮은 칸(WATER_LOW_MASK 미만: 물 면·물풀)만: 엔진 물 슬롯은 빛나는 바닥에도 쓰여(스코티아굴
@@ -1640,8 +1648,11 @@ def main(argv):
                 lay_top_ = np.where(lay_top_ == 0xffff, 0xffff, lay_top_ | a[..., 1] << TOP_SHIFT)
                 new_water = np.zeros((H, W), bool)
                 if d_slots:
-                    for y, x in zip(*np.nonzero((main == 0xfffe) & unused & (om != 0) & (om < WATER_LOW_MASK) & ~oe & (new_main < 0xfffd))):
+                    for y, x in zip(*np.nonzero((main == 0xfffe) & (om != 0) & (om < WATER_LOW_MASK) & ~oe & (new_main < 0xfffd))):
                         v = int(new_main[y, x])
+                        k_ = int(key[y, x])
+                        if not unused[y, x] and k_ not in NEW_WATER_OLD.get(mt, ()):
+                            continue
                         if (engine_water(ts, cp).mask(v, d_slots) is not None
                                 and d_cov(lay_floor_[y, x], v, lay_top_[y, x]) >= KEEP_BELOW):
                             new_water[y, x] = True

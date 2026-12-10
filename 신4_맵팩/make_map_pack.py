@@ -227,6 +227,8 @@ NEW_AREA = {
 # 장식을 안 쓰는 칸이 다른 자리 그림을 빌려 와 홀로 튀는 칸을 신4 배치 그림으로: 구4 맵 → [(x, y), ...].
 # 아래 COPY_PICTURE 와 함께 다른 규칙을 다 적용한 뒤에 그리고, 이 칸들이 다른 칸이 빌려 가던 그림을 바꾸지 않게 한다.
 NEW_SPOT = {
+    # 바로아 북동쪽 돌 턱 밑 (67,38): 구4 는 화분 받침 밑동(합성 153), 신4 는 청록 바닥
+    'D#6': [(67, 38)],
 }
 # 신4 가 그린 칸 그림을 다른 칸에 옮겨 그림: 구4 맵 → [((원래 x, y), (옮길 x, y), 너비, 높이), ...]. 옮기는 그림은
 # 원래 칸이 엔진에서 그려지는 그대로(빌려 오는 칸이면 빌려 온 그림).
@@ -238,8 +240,17 @@ COPY_PICTURE = {
         ((68, 31), (66, 32), 1, 1), ((68, 31), (66, 33), 1, 1), ((68, 32), (66, 34), 1, 3),
         # 물길 오른쪽 청록 마당·그 동쪽 돌 턱 밑의 구4 의자(합성 120 또는 160 위에 153, 마스크 3): 신4 는 그 자리에
         # 의자를 두지 않아 빌려 온 벽돌 조각이 남는다. 가운데 섬 돌 탁자 옆 같은 값의 의자 (50, 37~38) 그림으로.
-        ((50, 37), (60, 32), 1, 2), ((50, 37), (67, 37), 1, 2),
+        ((50, 37), (60, 32), 1, 2),
+        # 그 동쪽 돌 턱 밑 구4 화분(x 67, 35~37 줄, 합성 140·150·160): 오른쪽 기둥 위 신4 화분(x 70, 합성 190·150·160)
+        # 그림으로. 화분 받침·밑동은 같은 값 칸 (70, 35~36) 그대로, 꽃 윗부분은 PUT_TILE 로.
+        ((70, 35), (67, 36), 1, 2),
     ],
+}
+# 칸 그림의 칸 레이어 자리에 신4 합성의 한 레이어 타일을 둠: 구4 맵 → [((놓을 x, y), (가져올 x, y), 레이어), ...].
+# 놓을 칸의 칸 레이어는 완전히 투명한 원본 타일이어야 한다(바닥은 그대로). COPY_PICTURE 뒤에 적용.
+PUT_TILE = {
+    # 바로아 북동쪽 화분(위 COPY_PICTURE)의 꽃 윗부분: (70,34) 합성 190 의 레이어 4(꽃), 뒤의 벽돌 레이어는 빼고
+    'D#6': [((67, 35), (70, 34), 4)],
 }
 # 장식 칸의 위 레이어 값에 붙여 두는 위 레이어 깊이(신4 칸 바이트 [1])의 자리
 TOP_SHIFT = 16
@@ -1408,7 +1419,7 @@ def main(argv):
                         return floor_table(ts, cp).get(k, 0xffff), k, 0xffff
                     return floor.flat[j], main.flat[j], top.flat[j]
                 spot_new, spot_copy = NEW_SPOT.get(mt, ()), COPY_PICTURE.get(mt, ())
-                if spot_new or spot_copy:
+                if spot_new or spot_copy or PUT_TILE.get(mt):
                     before = lenders()
                     pics = {}
                     for (sx, sy), (dx, dy), cw, ch in spot_copy:
@@ -1417,6 +1428,12 @@ def main(argv):
                                 pics[dy + j_, dx + i_] = drawn(sy + j_, sx + i_, before)
                     for x, y in spot_new:
                         pics[y, x] = (lay_floor[y, x], new_main[y, x], lay_top[y, x])
+                    for (x, y), (sx, sy), l_ in PUT_TILE.get(mt, ()):
+                        f_, m_, t_ = pics.get((y, x)) or drawn(y, x, before)
+                        sf, sm, st = drawn(sy, sx, before)
+                        tiles_ = N.tiles(ts)
+                        assert m_ < 0x8000 and tiles_[m_][..., 3].max() == 0 and sm & 0x8000 and sm < 0xfffd
+                        pics[y, x] = (f_, int(comps[cp][sm & 0x7fff][l_]), t_)
                     for (y, x), (f_, m_, t_) in pics.items():
                         floor[y, x], main[y, x], top[y, x] = f_, m_, t_
                     after = lenders()

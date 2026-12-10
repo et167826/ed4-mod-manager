@@ -252,6 +252,35 @@ PUT_TILE = {
     # 바로아 북동쪽 화분(위 COPY_PICTURE)의 꽃 윗부분: (70,34) 합성 190 의 레이어 4(꽃), 뒤의 벽돌 레이어는 빼고
     'D#6': [((67, 35), (70, 34), 4)],
 }
+# 손으로 그린 칸 그림: custom/<구4 맵>.png(칸당 16×16, 왼쪽 위가 origin 칸)와 custom/<구4 맵>.txt
+#   origin <x> <y>      그림 왼쪽 위 칸
+#   cell <x> <y>        이 칸은 그림의 그 자리 16×16 을 그대로 쓴다(나머지 칸은 그림이 있어도 안 씀)
+# 쓰는 칸 그림은 장면 타일셋 PNG 끝에 붙인 새 타일이 되고, 장식 칸은 그 원본 타일 하나(바닥 없음)로 그린다.
+# 신4 타일에 없는 그림(구4 의 높은 턱처럼 신4 가 다른 높이로 다시 지은 곳)을 넣는 자리. custom_template.py 가 밑그림을 만든다.
+CUSTOM_DIR = os.path.join(HERE, 'custom')
+
+
+def load_custom(mt):
+    base = os.path.join(CUSTOM_DIR, mt.replace('#', '_'))
+    if not os.path.exists(base + '.txt') or not os.path.exists(base + '.png'):
+        return None
+    ox = oy = 0
+    cells = []
+    for line in open(base + '.txt', encoding='utf-8-sig'):
+        q = line.split('#')[0].split()
+        if len(q) == 3 and q[0] == 'origin':
+            ox, oy = int(q[1]), int(q[2])
+        elif len(q) == 3 and q[0] == 'cell':
+            cells.append((int(q[1]), int(q[2])))
+    img = np.array(Image.open(base + '.png').convert('RGBA'))
+    chips = {}
+    for x, y in cells:
+        px, py = (x - ox) * 16, (y - oy) * 16
+        if 0 <= px and 0 <= py and px + 16 <= img.shape[1] and py + 16 <= img.shape[0]:
+            c = img[py:py + 16, px:px + 16].copy()
+            c[..., 3] = 255
+            chips[x, y] = c
+    return chips
 # 장식 칸의 위 레이어 값에 붙여 두는 위 레이어 깊이(신4 칸 바이트 [1])의 자리
 TOP_SHIFT = 16
 # 물 판(water_sheet): 타일의 이 비율 이상이 반투명(불투명도 WATER_ALPHA 사이)이면 신4 의 물 판
@@ -1088,6 +1117,7 @@ def main(argv):
     deco_raised, deco_attached, deco_level, deco_water = {}, {}, {}, {}
     deco_nonblock, deco_cuttop, deco_moved, deco_oldarea = {}, {}, {}, {}
     deco_objects, deco_newspot = {}, {}
+    extra_tiles = defaultdict(list)
     emblems, boards = Emblems(N), Emblems(N, BOARD_REFS)
     deco_done = {}
     lines = []
@@ -1419,7 +1449,8 @@ def main(argv):
                         return floor_table(ts, cp).get(k, 0xffff), k, 0xffff
                     return floor.flat[j], main.flat[j], top.flat[j]
                 spot_new, spot_copy = NEW_SPOT.get(mt, ()), COPY_PICTURE.get(mt, ())
-                if spot_new or spot_copy or PUT_TILE.get(mt):
+                custom = load_custom(mt)
+                if spot_new or spot_copy or PUT_TILE.get(mt) or custom:
                     before = lenders()
                     pics = {}
                     for (sx, sy), (dx, dy), cw, ch in spot_copy:
@@ -1434,6 +1465,11 @@ def main(argv):
                         tiles_ = N.tiles(ts)
                         assert m_ < 0x8000 and tiles_[m_][..., 3].max() == 0 and sm & 0x8000 and sm < 0xfffd
                         pics[y, x] = (f_, int(comps[cp][sm & 0x7fff][l_]), t_)
+                    if custom:
+                        first_extra = (len(N.tiles(ts)) + 15) // 16 * 16
+                        for (x, y), chip in custom.items():
+                            extra_tiles[ts].append(chip)
+                            pics[y, x] = (0xffff, first_extra + len(extra_tiles[ts]) - 1, 0xffff)
                     for (y, x), (f_, m_, t_) in pics.items():
                         floor[y, x], main[y, x], top[y, x] = f_, m_, t_
                     after = lenders()
@@ -1554,6 +1590,15 @@ def main(argv):
         f.write('장면\t맵\t구4 타일셋\t색 파일(- = 구4 색 그대로)\t방법 또는 뺀 까닭\n')
         for r in palette_report:
             f.write('\t'.join(map(str, r)) + '\n')
+    # 손으로 그린 칸 그림(CUSTOM_DIR)은 타일셋 PNG 끝에 붙인다
+    for ts, chips in extra_tiles.items():
+        pth = os.path.join(out, 'tiles', 't%03d.png' % ts)
+        img = np.array(Image.open(pth).convert('RGBA'))
+        rows = (len(chips) + 15) // 16
+        add = np.zeros((rows * 16, 256, 4), np.uint8)
+        for k, c in enumerate(chips):
+            add[(k // 16) * 16:(k // 16) * 16 + 16, (k % 16) * 16:(k % 16) * 16 + 16] = c
+        Image.fromarray(np.concatenate([img, add]), 'RGBA').save(pth)
     with open(os.path.join(out, 'keep.tsv'), 'w', encoding='utf-8-sig') as f:
         f.write('장면\t맵\t구4 타일셋\t신4 타일셋\t구4 간판 칸\t자리표시라 구4 로 그리는 칸\t그중 신4 가 아무것도 그리지 않는 칸(맵 바깥)'
                 '\t신4 문장을 옆 벽으로 덮은 칸\t신4 가 비운 구4 물건 칸(구4 번호로 그림)\t구4 배치에 맞춘 신4 바닥 무늬 칸\n')

@@ -1,0 +1,10 @@
+# D#6 장면 D#0 의 손으로 그린 칸 그림(D_6.png, 칸당 16x16). make_map_pack.py 를 다시 돌리면 팩에 들어간다.
+# origin = 그림 왼쪽 위 칸, cell = 그림을 쓰는 칸(구4 가 신4 보다 높은 턱 칸)
+origin 62 24
+cell 66 28
+cell 66 29
+cell 67 29
+cell 66 34
+cell 67 34
+cell 66 35
+cell 66 36

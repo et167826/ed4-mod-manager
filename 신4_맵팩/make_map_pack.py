@@ -1102,6 +1102,15 @@ def script_anims(b, ncomp):
                 chain.append((c, f, per, pa))
                 q += 9
             if chain and (q >= len(b) or b[q] in (0x00, 0x01, 0x02, 0x0c, 0x0d, 0x16, 0x38, 0x3c, 0x5e)):
+                # 줄 첫 0c 의 앞 바이트가 op 00 끝이 아닐 수 있다(TN54000: 62 6d 0c 9a…, 첫 항목 앞이 다른 op).
+                # 9바이트 앞에도 맞는 0c 항목이 이어 붙어 있으면 그 항목도 같은 줄이다.
+                r = p - 9
+                while r >= 0 and b[r] == 0x0c:
+                    c, f, per, pa = struct.unpack_from('<4H', b, r + 1)
+                    if not (c < ncomp and 1 <= f <= 64 and 1 <= per <= 600 and pa <= 600):
+                        break
+                    chain.insert(0, (c, f, per, pa))
+                    r -= 9
                 out += chain
                 p = q
                 continue
@@ -1893,8 +1902,20 @@ def main(argv):
             for x, y, n in spots(cells):
                 change_report.append((tag(rid), kind, x, y, n))
         lines.append('scene\t%s\t%d\t%d\t%s\t%s' % (tag(rid), ts, cp, deco, keep))
-        if deco != '-':
-            for c, (f, st, per, pa) in sorted(scene_anims(ts, cp, bl[1]).items()):
+        # 장식 없는 장면도 칸 번호의 신4 합성으로 그리므로, 신4 가 그 합성을 돌리면(457290 은 그 합성인 칸을 모두 돌림)
+        # 같은 애니메이션을 넣는다(바로아 성 앞 D#14 배수구 물줄기 1ce·1de·1ee: 시나리오 TN34000 의 op 0c).
+        # 장식 없는 장면의 짝(ts, cp)을 그 배치가 쓰지 않으면(세타 D#2: 배치 388 은 이벤트 TS00005 만 쓰고, 짝 466·93 은
+        # 본 맵 TN37000 의 배치 196), 같은 짝을 쓰는 신4 배치들의 애니메이션을 쓴다. 칸 번호를 그 짝의 합성으로 그리므로
+        # 그 짝을 쓰는 신4 장면이 돌리는 합성이 같은 그림이다. 배치마다 다르면 많은 쪽.
+        anims_ = scene_anims(ts, cp, bl[1]) if bl else {}
+        if bl and deco == '-' and not anims_:
+            votes = defaultdict(Counter)
+            for l2 in sorted(layouts):
+                for c, a_ in scene_anims(ts, cp, l2).items():
+                    votes[c][a_] += 1
+            anims_ = {c: n.most_common(1)[0][0] for c, n in votes.items()}
+        if bl:
+            for c, (f, st, per, pa) in sorted(anims_.items()):
                 lines.append('anim\t%s\t%d\t%d\t%d\t%d\t%d' % (tag(rid), c, f, st, per, pa))
         for l2, k, e in scene_water(ts, cp, bl[1] if bl else None):
             name = '%d_%d' % (l2, k)

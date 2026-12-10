@@ -142,6 +142,13 @@ BOARD_REFS = [
     (8, 0x224), (8, 0x225), (8, 0x234), (8, 0x235),            # 같은 원판 다른 판 (B#0 보른 마법 길드 방 벽)
 ]
 EMBLEM_MASK, EMBLEM_CORR = 0.75, 0.9
+# 기본 바닥(floor_table)을 타일 하나가 아니라 무늬(floor_textures)로 세어 고르는 신4 합성표. 신4 바닥은 여러 타일이
+# 되풀이되는 무늬라 무늬 안의 타일 하나하나는 드물고, 타일 하나로 세면 다른 무늬의 몇 칸이 이긴다. 합성표 102(기아
+# 술집·하숙, 배치 210): 원본 타일 28 밑은 흙 바닥 무늬가 41칸인데 타일 하나로는 푸른 돌 바닥 15c(6칸)가 가장 많아,
+# 술집 카운터 왼쪽 계단 옆 칸과 카운터 둘레 길이 푸른 돌로, 방바닥(fa)이 신4 에 없는 판자로 그려졌다.
+# 모든 합성표에 쓰면 같은 칸 값을 방마다 다른 바닥으로 깐 맵(브리작 창고 F#14: 합성표 97)에서 다른 방의 바닥이 이겨
+# 오히려 어긋나므로, 확인한 합성표만.
+FLOOR_BY_TEXTURE = {102}
 # 신4 가 치우거나 옮긴 구4 물건 덩어리로 보는 최대 칸 수(장식 맵, removed)
 OBJECT_MOST = 100
 # 구4 간판에서 이만큼(가로 칸) 안의 문장 칸은 간판이 붙은 벽으로 덮는다(emblem_cover)
@@ -952,21 +959,34 @@ def main(argv):
             return floors[ts, cp]
         if cp not in stats:
             cnt = defaultdict(Counter)
+            grids = []
             for lay, a in layouts.items():
                 if not any(c == cp for _, c in by_layout[lay]):
                     continue
                 nh, nv, nc = new_cells(a)
                 key = np.where(nc, 0x8000 | nv, nv).ravel()
-                fl = (a[..., 8] | a[..., 9] << 8).ravel()
-                for k, f in zip(key.tolist(), fl.tolist()):
+                fl = a[..., 8] | a[..., 9] << 8
+                grids += [fl, np.zeros((1, W), fl.dtype)]
+                for k, f in zip(key.tolist(), fl.ravel().tolist()):
                     if f not in (0, 0xffff):
                         cnt[k][f] += 1
-            stats[cp] = cnt
-        cnt = stats[cp]
+            tex = {}
+            if cp in FLOOR_BY_TEXTURE and grids:
+                surf = np.concatenate(grids)
+                tex = floor_textures(surf, (surf != 0) & (surf != 0xffff))
+            stats[cp] = (cnt, tex)
+        cnt, tex = stats[cp]
         cov = Coverage(N.tiles(ts), comps[cp])
         t = {}
         for k in list(range(256)) + [0x8000 | i for i in range(512)]:
             fl = cnt[k].most_common(1)[0][0] if cnt.get(k) else 0xffff
+            if cnt.get(k) and cp in FLOOR_BY_TEXTURE:
+                by_tex = Counter()
+                for f, n in cnt[k].items():
+                    by_tex[tex.get(f, f)] += n
+                best = max(by_tex.values())
+                # 가장 많은 무늬(같으면 가장 많은 타일이 든 무늬) 안에서 가장 많은 타일
+                fl = max(cnt[k].items(), key=lambda e: (by_tex[tex.get(e[0], e[0])] == best, e[1]))[0]
             if cov(fl, k, 0xffff) < KEEP_BELOW:
                 fl = 0xfffd
             t[k] = fl

@@ -1359,11 +1359,14 @@ def main(argv):
         return waters[ts, cp]
 
     def pair_slots(ts, cp):
-        """짝 (ts, cp) 를 쓰는 신4 배치 모두가 엔진 물로 채우는 슬롯 비트."""
+        """짝 (ts, cp) 를 쓰는 신4 배치 모두가 엔진 물로 채우는 슬롯 비트. 물 효과가 하나도 없는 배치는 물 칸도 없는
+        배치(세타 본 맵 TN37000 의 배치 196 과 짝 466·93 을 같이 쓰는 배치 217 은 물 칸 0)라 빼고 본다."""
         m = None
         for lay in layouts:
             if (ts, cp) in by_layout[lay]:
                 s_ = water_slots(water_effects(N, lay))
+                if not s_:
+                    continue
                 m = s_ if m is None else m & s_
         return m or 0
 

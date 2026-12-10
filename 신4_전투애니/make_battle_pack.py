@@ -4,7 +4,7 @@
 팩 형식은 Lantern 의 src/battle_pack.h 참고:
 
   battle.tsv      anim <DATA13 태그> <출처> <anim 파일 | -> <시트 모델 | -> <메모>
-  <모델>.png      칩 16x16, 한 줄 16개, 알파 0 = 투명 (신4 칩은 RGB555 직접 색)
+  <모델>.png      칩 16x16, 한 줄 16개, 알파 0 = 투명, 255 = 불투명, 그 사이 = 반투명 (신4 칩은 RGB555 직접 색 + 픽셀 알파)
   <이름>.anim     sheet / frame / script 줄 (아래 write_anim)
 
 신4 레이아웃 = u16 격자 6144 (32 프레임 x 6줄 x 32칸, ffff 빈칸) + 4 x u16 항목
@@ -204,6 +204,10 @@ def clean_chip(px):
 
 
 def sheet_png(ns, path):
+    """칩 832바이트 = 16행 x (u16 마스크, u16 행 플래그, u16 x16 RGB555) + 16x16 바이트 알파.
+    알파 255 = 불투명, 그 밖 = 반투명 (신4_스프라이트팩/make_pack.py chips_np 와 같은 형식).
+    엘렉트로 큐브(#187, 시트 #177)의 화면 가득 파란 칩(알파 61·128·189)과 번개 둘레 빛(알파 8~)이
+    이 알파로 섞여 그려진다. PNG 알파에 그대로 옮기고, Lantern 은 1~254 를 반투명으로 섞는다."""
     b = lib4.entry('BATTLE.DAT', ns)
     n = len(b) // eg.CHIP
     rows = (n + 15) // 16
@@ -211,19 +215,20 @@ def sheet_png(ns, path):
     removed = 0
     for c in range(n):
         px = [[None] * 16 for _ in range(16)]
+        al = b[c * eg.CHIP + 576:c * eg.CHIP + 832]
         for r in range(16):
             p = c * eg.CHIP + r * 36
             m = struct.unpack_from('<H', b, p)[0]
             v = struct.unpack_from('<16H', b, p + 4)
             for i in range(16):
-                if not (m >> (15 - i)) & 1:
+                if not (m >> (15 - i)) & 1 and al[r * 16 + i]:
                     px[r][i] = eg.rgb(v[i])[:3]
         if ns in CLEAN_SHEETS:
             removed += clean_chip(px)
         for r in range(16):
             for i in range(16):
                 if px[r][i] is not None:
-                    im.putpixel(((c % 16) * 16 + i, (c // 16) * 16 + r), px[r][i] + (255,))
+                    im.putpixel(((c % 16) * 16 + i, (c // 16) * 16 + r), px[r][i] + (al[r * 16 + i],))
     im.save(path)
     return n, removed
 

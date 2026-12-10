@@ -32,9 +32,13 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   comp/cNNN.txt     합성표 1024줄, 줄마다 레이어 14개(16진 u16)
   floor/tNNN_cNNN.txt  칸 값 → 기본 바닥 타일(신4 배치 통계): 줄마다 '키 바닥'(16진, 키 = 합성이면 0x8000|번호,
                     원본이면 번호), 바닥 fffd = 그 값은 구4 타일로 그림
-  deco/<맵>_<배치>.bin  128×80 칸 × u16 4개(구4 원래 칸 값, 바닥, 칸, 위): 칸 = 0x8000|합성 번호 / 원본 타일 번호,
-                    ffff = 없음, 칸 fffe = 이 칸은 장식 안 씀(높이가 다름), fffd = 구4 타일로 그림(신4 가 거의 투명:
-                    물·폭포는 신4 exe 가 따로 그린다). 신4 바닥 0 은 없음으로 바꿈.
+  deco/<맵>_<배치>.bin  128×80 칸 × u16 5개(구4 원래 칸 값, 바닥, 칸, 위, 위 레이어 깊이): 칸 = 0x8000|합성 번호 /
+                    원본 타일 번호, ffff = 없음, 칸 fffe = 이 칸은 장식 안 씀(높이가 다름), fffd = 구4 타일로 그림(신4 가
+                    거의 투명: 물·폭포는 신4 exe 가 따로 그린다). 신4 바닥 0 은 없음으로 바꿈.
+                    위 레이어 깊이 = 신4 칸 바이트 [1](위 레이어가 있는 칸에서만 뜻이 있음, ffff = 위 레이어 없음): 그 깊이
+                    이하의 인물 조각을 위 레이어가 가린다. 0 은 그림자처럼 인물 밑, 0x4d 는 나무 윗부분처럼 늘 위.
+                    구4 합성 레이어 깊이(칸 높이 + 레이어)와 같은 눈금이다(구4 물건을 신4 가 위 레이어로 옮긴 칸에서
+                    가장 흔한 차이가 0).
   keep/<장면>.txt   간판 칸: 줄마다 'x y sign 타일:깊이 …' = 그 칸의 신4 그림 위에 얹을 구4 타일과 합성 레이어
                     깊이(원본 타일은 0). 타일이 없는 줄은 칸 전체를 구4 로 그림
   report.tsv        구4 맵마다 짝 지은 배치와 일치율, 뺀 맵
@@ -132,6 +136,11 @@ EMBLEM_REFS = [
     (427, 0x2a5), (427, 0x2a6), (427, 0x2b5), (427, 0x2b6),    # 저울 2×2 다른 틀 (A#14 필딘 MAGIC 옆)
     (467, 0x234), (427, 0x2d6),                                # 십자 (MAGIC 양옆)
 ]
+# 신4 가 벽에 건 판(위 레이어) 중 구4 에 없는 것: 위 레이어만 빼서 밑 벽이 보이게 한다(emblem_cover).
+BOARD_REFS = [
+    (8, 0x220), (8, 0x221), (8, 0x230), (8, 0x231),            # 화살 꽂힌 원판 2×2 (B#0 보른 SWORD 옆 벽)
+    (8, 0x224), (8, 0x225), (8, 0x234), (8, 0x235),            # 같은 원판 다른 판 (B#0 보른 마법 길드 방 벽)
+]
 EMBLEM_MASK, EMBLEM_CORR = 0.75, 0.9
 # 신4 가 치우거나 옮긴 구4 물건 덩어리로 보는 최대 칸 수(장식 맵, removed)
 OBJECT_MOST = 100
@@ -148,6 +157,29 @@ FLOOR_PIECE_MOST, FLOOR_PLAIN = 300, 0.7
 STALE_MIN = 8
 # 자리표시·바닥 없는 칸 채우기(fill_placeholders, fill_floor): 그림을 찾는 거리
 FILL_NEAR = 4
+# 신4 그림으로 바꾸지 않고 구4 물건을 그대로 두는 자리: 구4 맵 → [(x, y), ...]
+HOLD = {
+    'B#4': [(119, 67), (120, 67), (119, 68), (120, 68)],     # 보른 화단의 큰 바위
+}
+# 구4 그대로(구4 타일) 그리는 구역: 구4 맵 → [(x0, y0, x1, y1), ...] (x1·y1 은 포함 안 함). 구4 맵 자체가 부서진
+# 모습인데 신4 는 같은 배치를 멀쩡하게 다시 지었고 신4 에 부서진 판 배치가 없는 곳.
+OLD_AREA = {
+    # 베네키아 수도원 종탑 꼭대기: 구4 는 무너진 지붕·돌무더기·뚫린 바닥(이 장면 대사도 부서진 종탑을 말함), 신4 배치
+    # 189 는 멀쩡한 종탑이고 이 구역과 맞는 다른 신4 배치가 없다(값 일치 0.52, 다른 배치는 0.01 이하)
+    'B#11': [(0, 0, 24, 16)],
+    'G#97': [(0, 0, 24, 16)],
+}
+# 신4 그림을 옮겨 그리는 자리: 구4 맵 → [((원래 x, y), (옮길 x, y), 너비, 높이), ...]
+MOVE = {
+    # 보른 부두 길가 큰 바위(2x2, 아랫줄이 막음) 자리에 신4 계선주(2x2, 아랫줄이 막음, 같은 발자국)
+    'B#4': [((47, 39), (52, 33), 2, 2)],
+}
+# 장식 칸의 위 레이어 값에 붙여 두는 위 레이어 깊이(신4 칸 바이트 [1])의 자리
+TOP_SHIFT = 16
+# 물 판(water_sheet): 타일의 이 비율 이상이 반투명(불투명도 WATER_ALPHA 사이)이면 신4 의 물 판
+WATER_SHEET, WATER_ALPHA = 0.9, (32, 230)
+# 물 칸으로 보는, 물 판이 아닌 레이어가 덮는 비율 상한
+WATER_OTHER = 0.25
 
 # 구4 그림으로 남기는 간판 타일(128바이트 sha1): 소드 길드·마법 길드·알선소. 그 밖의 칸은 모두 신4 그림.
 # 같은 그림이 여러 마을 타일셋에 들어 있어 sha1 로 찾는다. 기준 타일셋 번호는 그림을 확인한 곳.
@@ -410,9 +442,9 @@ def sign_overlays(o, cp_old, ts_old, opaque):
 class Emblems:
     """타일셋마다 EMBLEM_REFS 와 같은 그림인 타일 번호. 타일셋마다 색조가 달라(금빛 교차검이 주황·노랑) 불투명 자리가
     EMBLEM_MASK 이상 같고, 둘 다 불투명한 픽셀의 밝기 상관이 EMBLEM_CORR 보다 큰 타일을 같은 그림으로 본다."""
-    def __init__(self, new):
+    def __init__(self, new, refs=EMBLEM_REFS):
         self.new, self.cache = new, {}
-        self.refs = [new.tiles(ts)[k] for ts, k in EMBLEM_REFS]
+        self.refs = [new.tiles(ts)[k] for ts, k in refs]
 
     def __call__(self, ts):
         if ts not in self.cache:
@@ -457,8 +489,70 @@ def grow(region, seed, most):
     return out
 
 
+def blobs(region, diag=False):
+    """region 의 연결 덩어리마다 [(y, x), ...]. diag 이면 8방향, 아니면 4방향으로 잇는다."""
+    out, seen = [], np.zeros_like(region)
+    steps = [(-1, 0), (1, 0), (0, -1), (0, 1)] + ([(-1, -1), (-1, 1), (1, -1), (1, 1)] if diag else [])
+    for sy, sx in zip(*np.nonzero(region)):
+        if seen[sy, sx]:
+            continue
+        comp, stack = [], [(sy, sx)]
+        seen[sy, sx] = True
+        while stack:
+            y, x = stack.pop()
+            comp.append((y, x))
+            for dy, dx in steps:
+                yy, xx = y + dy, x + dx
+                if 0 <= yy < H and 0 <= xx < W and region[yy, xx] and not seen[yy, xx]:
+                    seen[yy, xx] = True
+                    stack.append((yy, xx))
+        out.append(comp)
+    return out
+
+
+def blocks(o, om):
+    """구4 칸이 둘레 땅에 선 인물을 막는가. 둘레(4방향) 칸 중 합성 마스크 없는 칸(땅)의 가장 낮은 높이 G 를 땅으로 보고
+    (여러 칸짜리 물건의 옆 칸은 땅이 아니므로; 땅 칸이 없으면 제 높이), 인물은 그 위(z = G + 1)에 선다. 칸 높이 L 과 합성
+    마스크 비트 d 로 높이 L + d 가 막힌다(Scene::solid, cs:bd7a). 막힌 높이가 G + 1 이상이면 막는다."""
+    L = o & 63
+    pad = np.pad(np.where(om == 0, L, 99), 1, constant_values=99)
+    G = np.minimum.reduce([pad[:-2, 1:-1], pad[2:, 1:-1], pad[1:-1, :-2], pad[1:-1, 2:]])
+    G = np.where(G == 99, L, G)
+    top_bit = np.zeros_like(L)
+    for d in range(14):
+        top_bit = np.where((om >> d) & 1, d, top_bit)
+    return (L >= G + 1) | ((om != 0) & (L + top_bit >= G + 1))
+
+
+def water_sheet(main, comp, tiles):
+    """신4 칸 레이어(바닥·위 레이어 빼고)에 칸 전체를 덮는 반투명 물빛 판(신4 의 물: 울트 냇물 타일은 불투명도 162 로
+    고르다)이 있는 칸. 신4 는 그 밑을 바닥이나 exe 가 그리는 물로 채운다. 검은 반투명 판은 그림자라 뺀다."""
+    a = tiles[..., 3].astype(np.int32)
+    sheet = (((a >= WATER_ALPHA[0]) & (a <= WATER_ALPHA[1])).mean((1, 2)) >= WATER_SHEET)
+    # 그림자 판(검정)은 빼고 물빛(파랑이 빨강보다 진함)만
+    rgb = (tiles[..., :3].astype(np.float32) * (a[..., None] > 0)).sum((1, 2)) / np.maximum((a > 0).sum((1, 2)), 1)[:, None]
+    sheet &= (rgb.max(1) >= 16) & (rgb[:, 2] > rgb[:, 0])
+    out = np.zeros(main.shape, bool)
+    for v in np.unique(main).tolist():
+        if v >= 0xfffd:
+            continue
+        ts = [int(t) for t in comp[v & 0x7fff][:14] if t] if v & 0x8000 and (v & 0x7fff) < len(comp) else [v]
+        ts = [t for t in ts if t < len(sheet)]
+        if not any(sheet[t] for t in ts):
+            continue
+        # 물 판 말고 다른 레이어(난간·말뚝 등)가 칸을 WATER_OTHER 이상 덮으면 물 칸이 아니다(갈대 정도만 허용)
+        clear = np.ones((16, 16), np.float32)
+        for t in ts:
+            if not sheet[t]:
+                clear *= 1 - a[t] / 255
+        if ((1 - clear) >= 0.95).mean() < WATER_OTHER:
+            out |= main == v
+    return out
+
+
 def cell_tiles(floor, main, top, comp):
     """장식 칸 하나의 신4 타일들(바닥, 칸, 위 레이어)."""
+    top = top & 0xffff if top != 0xffff else top
     ts = []
     if floor != 0xffff:
         ts.append(int(floor))
@@ -493,13 +587,14 @@ def spots(cells):
     return sorted(out, key=lambda e: (e[1], e[0]))
 
 
-def emblem_cover(floor, main, top, comp, emblem, oh, o, ft, signs):
+def emblem_cover(floor, main, top, comp, emblem, oh, o, ft, signs, boards=frozenset()):
     """신4 문장 타일이 보이는 칸을 옆 벽 그림으로 덮는다. 바꾼 칸 목록.
     구4 간판(signs) 가까이(가로 EMBLEM_NEAR 칸, 세로 2칸 안)의 문장 칸은 간판이 붙은 벽을 그대로 잇는다: 간판 줄에서 간판
     바로 왼쪽(없으면 오른쪽)의 문장 없는 칸을 찾아 그 세로줄의 같은 줄 칸 그림을 쓴다(윗줄은 윗줄, 아랫줄은 아랫줄).
     그 밖의 문장 칸은 같은 줄의 가장 가까운 칸(구4 높이가 같고 문장이 없는 칸) 그림을 쓴다.
     장식을 쓰지 않는 칸(fffe: 구4 칸 번호의 신4 합성과 기본 바닥 ft 로 그림)도 그 그림에 문장이 있으면 바꾸고, 그런 칸도
-    옆 칸 그림으로 쓴다."""
+    옆 칸 그림으로 쓴다. 벽에 건 판(boards)이 위 레이어에만 있는 칸은 위 레이어만 뺀다."""
+    emblem = emblem | boards
     def picture(y, x):
         """(바닥, 칸, 위) 또는 None(구4 타일로 그리는 칸)."""
         if main[y, x] == 0xfffd:
@@ -552,6 +647,10 @@ def emblem_cover(floor, main, top, comp, emblem, oh, o, ft, signs):
                     break
             if (y, x) in src:
                 break
+    only_top = {k for k in has if main[k] < 0xfffd and pic[k] and int(top[k]) & 0xffff in boards
+                and not emblem.intersection(cell_tiles(pic[k][0], pic[k][1], 0xffff, comp))}
+    for k in only_top:
+        src[k] = (int(floor[k]), int(main[k]), 0xffff)
     for (y, x), (f, m, t) in src.items():
         floor[y, x], main[y, x], top[y, x] = f, m, t
     return list(src)
@@ -752,7 +851,8 @@ class Coverage:
 
     def __call__(self, floor, main, top, seen=False):
         """seen: 덮는 비율 대신 조금이라도 보이는 픽셀(불투명도 5% 이상)의 비율."""
-        key = (int(floor), int(main), int(top), seen)
+        top = int(top) & 0xffff
+        key = (int(floor), int(main), top, seen)
         if key in self.cache:
             return self.cache[key]
         ts = []
@@ -876,7 +976,9 @@ def main(argv):
     tiles_done, comp_done = set(), set()
     deco_recs, deco_blank, deco_clash = {}, {}, {}
     deco_removed, deco_emblem, deco_floor, deco_stale, deco_fill, deco_nofloor = {}, {}, {}, {}, {}, {}
-    emblems = Emblems(N)
+    deco_raised, deco_attached, deco_level, deco_water = {}, {}, {}, {}
+    deco_nonblock, deco_cuttop, deco_moved, deco_oldarea = {}, {}, {}, {}
+    emblems, boards = Emblems(N), Emblems(N, BOARD_REFS)
     deco_done = {}
     lines = []
     swaps = defaultdict(list)
@@ -945,10 +1047,13 @@ def main(argv):
                 o, oh, ov, oc, oe = old_cells(O.rec(w[0]))
                 a = layouts[lay]
                 nh, nv, nc = new_cells(a)
+                # 위 레이어는 타일 번호에 신4 칸 바이트 [1](위 레이어 깊이, TOP_SHIFT)을 붙여 들고 다닌다
                 top = a[..., 6] | a[..., 7] << 8
+                top = np.where(top == 0xffff, 0xffff, top | a[..., 1] << TOP_SHIFT)
                 floor = a[..., 8] | a[..., 9] << 8
                 main = np.where(nc, 0x8000 | nv, nv)
                 main = np.where(nv == 0xffff, 0xffff, main)
+                new_main = main.copy()
                 # 높이가 같은 칸은 신4 가 그 자리에 그린 그대로(칸·위 레이어·바닥). 높이가 다르면 장식을 쓰지 않는다.
                 # 걷는 판정은 구4 그대로(칸 값·높이·합성 마스크)이므로, 신4 가 그 자리에 그린 물건의 높이
                 # 마스크(합성표 15번째 u16)가 구4 칸의 마스크와 다르면 그 칸은 장식을 쓰지 않고, 구4 칸 값과
@@ -956,6 +1061,27 @@ def main(argv):
                 om, nm = old_mask(o, cp_old), new_mask(nv, nc, comps[cp])
                 ok = (oh == nh) & ~oe
                 clash = ok & (om != nm)
+                # 구4 물건이 마스크는 있어도 둘레 땅에 선 인물을 막지 않는 칸(보른 화단의 작은 자갈: 높이 5, 마스크 3 = 높이 5·6
+                # 만 막혀 땅 높이 6 위로는 지나감)에 신4 가 아무것도 두지 않았으면 신4 그림을 쓴다(구4 물건만 남기면 신4 바닥
+                # 사이에 구4 번호 그림이 네모로 남는다). HOLD 자리는 구4 물건을 그대로 둔다.
+                # 물건 단위(4방향으로 이어진 그런 칸 덩어리)로 본다: 바위 윗줄처럼 그 칸만은 지나가도 아랫줄이 막으면 물건 전체를 둔다.
+                # 높이가 한 층 다른 칸도 신4 가 그 자리에 원본 타일(땅)만 두었으면 같다(보른 부두 길 자갈: 구4 높이 5, 신4 땅 6).
+                # 신4 에만 있는 원본 타일(256 번 이상) 칸은 신4 가 그 구역을 다른 짜임으로 다시 깐 것이라 넣지 않는다(울트 양배추밭:
+                # 구4 양배추는 땅보다 낮아 지나가지만, 신4 는 양배추를 다른 칸에 둠).
+                cand = (clash | ((oh != nh) & ~oe & (np.abs(nh - oh) <= 1) & ~nc & (nv != 0xffff))) & (nm == 0) & (om != 0)
+                cand &= nc | (nv < 256)
+                stop = blocks(o, om)
+                hold = np.zeros((H, W), bool)
+                for hx, hy in HOLD.get(mt, ()):
+                    hold[hy, hx] = True
+                stop |= hold
+                nonblock = np.zeros((H, W), bool)
+                for comp_ in blobs(cand):
+                    ys, xs = map(np.array, zip(*comp_))
+                    if not stop[ys, xs].any():
+                        nonblock[ys, xs] = True
+                clash &= ~nonblock
+                deco_nonblock[deco] = list(zip(*np.nonzero(nonblock)))
                 deco_clash[deco] = (clash & (nm & ~om != 0), clash & (om & ~nm != 0))
                 ok &= ~clash
                 # 신4 가 구4 물건을 치우거나 옮긴 자리(세타 창고의 술통·상자 등): 높이 마스크가 다른 칸만 구4 번호로 그리면
@@ -969,26 +1095,105 @@ def main(argv):
                 removed = grow(differ, clash, OBJECT_MOST) & ok
                 deco_removed[deco] = int(removed.sum())
                 ok &= ~removed
+                key = np.where(o >= 0x8000, 0x8000 | ((o >> 6) & 0x1ff), (o >> 6) & 0xff)
+                unused = ~np.isin(key, list(used_keys(cp)))
+                # 높이가 다른 구4 물건 칸(마스크 있음)인데 신4 가 그 자리를 두 층 이상 높게 다시 지은 칸(필딘 작은 분수의 벽돌
+                # 턱): 둘 다 막힌 물건이라 신4 그림을 쓴다. 구4 번호의 신4 합성은 신4 가 다른 자리(큰 분수)에 쓰는 흰 돌 턱이라
+                # 벽돌 사이에 베이지 줄로 보인다.
+                raised = (oh != nh) & ~oe & (om != 0) & ~unused & (nh - oh >= 2)
+                # 그 턱에 붙은, 높이는 같고 마스크만 다른 칸(턱 윗줄)도 같은 신4 벽돌이다
+                raised = grow(raised | clash, raised, OBJECT_MOST)
+                clash &= ~raised
+                ok |= raised
+                deco_raised[deco] = list(zip(*np.nonzero(raised)))
+                # 구4 번호로 그리는 물건에 붙은 칸 중 신4 가 다른 원본 타일을 둔 칸도 구4 번호로 그린다.
+                # 물건 = 높이 마스크가 다른 칸, 위 덩어리, 높이가 한 층 다르고 신4 가 쓰지 않는 번호의 마스크 칸. 잇는 칸:
+                # - 구4 번호를 신4 가 이 합성표에서 안 쓰는 원본 타일 칸: 구4 물건의 나머지 조각이다(뉴보른 부두 계선주: 윗부분만
+                #   구4 번호로 그리면 밑동이 신4 땅으로 지워짐).
+                # - 신4 에만 있는 원본 타일(256 번 이상) 칸: 신4 가 그 구역을 다른 짜임으로 다시 깐 것이라 섞으면 신4 물건이
+                #   반쪽 난다(울트 양배추밭: 신4 는 두 칸짜리 양배추를 다른 칸에 둠, 보른 화단: 신4 는 두 화단을 큰 화단 하나로).
+                # 신4 합성 물건 칸은 잇지 않는다(그 물건이 반쪽 난다).
+                low = (oh != nh) & ~oe & (om != 0) & unused & (np.abs(nh - oh) <= 1) & ~nonblock
+                # HOLD 물건은 그 칸만 구4 로 남기고 둘레 신4 그림(보른 화단의 풀밭·나무)은 그대로 둔다
+                seed = (clash | removed | low) & ~hold
+                differ_raw = (oh == nh) & ~oe & ~((ov == nv) & (oc == nc)) & ~nc & (nv != 0xffff)
+                attached = grow((differ_raw & (unused | (nv >= 256))) | seed, seed, OBJECT_MOST) & ok & ~seed
+                ok &= ~attached
+                ok |= nonblock
+                deco_attached[deco] = list(zip(*np.nonzero(attached)))
                 main = np.where(ok, main, 0xfffe)
                 floor = np.where(floor == 0, 0xffff, floor)
                 # 장식을 쓰지 않는 칸(fffe)은 구4 칸 값과 같은 번호의 신4 합성·타일로 그리는데, 신4 가 그 자리를 구4 보다
                 # 높게(절벽 등) 다시 그렸고 이 합성표의 신4 배치가 그 번호를 쓰지 않으면, 합성표에 남은 번호의 그림이 구4 와
                 # 맞지 않아 구4 에서 지나가는 자리가 막혀 보인다(현자의 관 북쪽 동굴 입구). 그런 칸은 구4 타일로 그린다.
-                key = np.where(o >= 0x8000, 0x8000 | ((o >> 6) & 0x1ff), (o >> 6) & 0xff)
-                stale = (main == 0xfffe) & ~((o >= 0x4000) & (o < 0x8000)) & ~np.isin(key, list(used_keys(cp))) & (nh > oh)
+                stale = (main == 0xfffe) & ~((o >= 0x4000) & (o < 0x8000)) & unused & (nh > oh)
                 # 한두 칸짜리는 두고 지나가는 자리 크기(STALE_MIN 칸 이상)이면서 신4 가 두 층 이상 높게 그린 칸이 있는
                 # 덩어리만(한 층 차이는 밭·덤불처럼 신4 가 땅을 조금 돋운 것)
                 stale &= ~grow(stale, stale, STALE_MIN - 1)
                 stale = grow(stale, stale & (nh - oh >= 2), H * W)
+                # 덩어리 안에서 구4 높이도 한 가지, 신4 높이도 한 가지이고 신4 칸이 모두 원본 타일(합성 물건 없음)이면 땅 높이만
+                # 옮긴 평지다(뉴보른 부두 위 광장: 구4 의 낮은 흙길을 신4 는 광장 높이의 모래로 깜). 구4 타일로 그리면 둘레 신4
+                # 모래 사이에 구4 흙과 자갈 테두리가 띠로 남으므로, 같은 높이 짝의 장식 안 쓰는 칸까지 신4 그림으로 그린다.
+                level = np.zeros((H, W), bool)
+                for comp_ in blobs(stale):
+                    ys, xs = zip(*comp_)
+                    ys, xs = np.array(ys), np.array(xs)
+                    if len(set(oh[ys, xs].tolist())) == 1 and len(set(nh[ys, xs].tolist())) == 1 and not nc[ys, xs].any():
+                        pair = (main == 0xfffe) & ~oe & (oh == oh[ys[0], xs[0]]) & (nh == nh[ys[0], xs[0]])
+                        level |= grow(pair, np.isin(np.arange(H * W).reshape(H, W), ys * W + xs), H * W)
+                stale &= ~level
+                main = np.where(level, new_main, main)
+                deco_level[deco] = list(zip(*np.nonzero(level)))
                 main = np.where(stale, 0xfffd, main)
                 deco_stale[deco] = list(zip(*np.nonzero(stale)))
+                # 신4 가 그 자리에 반투명 물 판(WATER_SHEET)만 깐 물 칸 중 다음 칸은 구4 타일로 그린다(신4 바닥이 없는 물 칸이
+                # Coverage 로 구4 타일인 것과 같게).
+                # - 장식을 안 쓰는 칸: 구4 번호로 그리면 신4 가 그 번호에 둔 흙 타일이 물 한가운데 네모로 나온다.
+                # - 구4 는 물 위에 물건(합성 레이어: 연잎·갈대)을 둔 칸인데 신4 는 다른 칸 값으로 맨물만 둔 칸: 신4 물에는 그 수초
+                #   그림이 없어 신4 그림으로 두면 빠진다(울트 냇물·남쪽 물가).
+                ocomp = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16)[:, :14]
+                on_water = (o >= 0x8000) & (ocomp[(o >> 6) & 0x1ff] != 0).any(-1) & ~((ov == nv) & (oc == nc))
+                water = water_sheet(new_main, comps[cp], N.tiles(ts)) & (main != 0xfffd) & ~oe
+                water &= (main == 0xfffe) | on_water
+                deco_water[deco] = list(zip(*np.nonzero(water)))
+                main = np.where(water, 0xfffd, main)
                 deco_fill[deco] = fill_placeholders(floor, main, top, key, floor_table(ts, cp))
                 deco_nofloor[deco] = fill_floor(floor, main, top, key, floor_table(ts, cp))
                 deco_floor[deco] = floor_fragments(floor, main, top, o, N.tiles(ts))
                 cpa = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16).astype(np.int32)
                 signs = sign_overlays(o, cpa, ts_old, old_t[..., 3] > 128)[0]
                 deco_emblem[deco] = emblem_cover(floor, main, top, comps[cp], emblems(ts), oh, o, floor_table(ts, cp),
-                                                 signs)
+                                                 signs, boards(ts))
+                # 신4 위 레이어 물건(나무 등, 8방향으로 이어진 위 레이어 칸)의 칸 중 절반 이상이 신4 장식을 쓰지 않으면(구4 번호·구4
+                # 타일로 그림) 그 칸들에서는 위 레이어가 빠져 물건 가장자리 조각만 남는다(보른 화단 양옆 나뭇잎 조각: 신4 의 큰 화단
+                # 나무 두 그루 자리에 구4 화단 둘). 그런 물건은 위 레이어를 통째로 뺀다. 빠진 칸이 적으면(벽 윗단 몇 칸 등) 물건이
+                # 거의 온전하므로 둔다. 그림자(위 레이어 깊이 0)는 물건으로 치지 않는다.
+                has_top = (a[..., 6] | a[..., 7] << 8) != 0xffff
+                cut = np.zeros((H, W), bool)
+                for comp_ in blobs(has_top & (a[..., 1] != 0), True):
+                    ys, xs = map(np.array, zip(*comp_))
+                    if (main[ys, xs] >= 0xfffd).sum() * 2 >= len(ys):
+                        cut[ys, xs] = True
+                cut &= (top != 0xffff) & (main < 0xfffd) & ((top >> TOP_SHIFT) != 0)
+                deco_cuttop[deco] = list(zip(*np.nonzero(cut)))
+                top = np.where(cut, 0xffff, top)
+                # MOVE: 신4 그림 한 덩어리를 다른 자리에도 그린다(신4 에 없는 구4 막는 물건 자리에, 같은 발자국의 신4 물건).
+                # 원본 타일 칸은 구4 칸 높이로 깊이가 정해지므로, 옮긴 자리 칸이 원래 자리보다 낮으면 그 타일을 원래 자리 높이
+                # 깊이의 위 레이어로 올리고 밑은 옮긴 자리의 신4 바닥 타일로 깐다(인물 가림이 원래 자리와 같게).
+                moved = []
+                for (sx, sy), (tx, ty), mw, mh in MOVE.get(mt, ()):
+                    for dy in range(mh):
+                        for dx in range(mw):
+                            s_, t_ = (sy + dy, sx + dx), (ty + dy, tx + dx)
+                            base = main[t_]
+                            floor[t_], main[t_], top[t_] = floor[s_], main[s_], top[s_]
+                            if main[t_] < 0xfffd and not main[t_] & 0x8000 and oh[s_] > oh[t_] and top[t_] == 0xffff:
+                                top[t_] = main[t_] | oh[s_] << TOP_SHIFT
+                                main[t_] = 0xffff
+                                if floor[t_] == 0xffff and base < 0xfffd and not base & 0x8000:
+                                    floor[t_] = base
+                            moved.append(t_)
+                deco_moved[deco] = moved
                 cov = Coverage(N.tiles(ts), comps[cp])
                 blank = np.zeros((H, W), bool)   # 신4 가 거의 아무것도 그리지 않는 칸(맵 바깥)
                 for y in range(H):
@@ -997,7 +1202,72 @@ def main(argv):
                             blank[y, x] = cov(floor[y, x], main[y, x], top[y, x], True) < 0.05
                             main[y, x] = 0xfffd
                 deco_blank[deco] = blank
-                rec = np.stack([o, floor, main, top], -1).astype('<u2')
+                # OLD_AREA 구역은 구4 타일로 그린다.
+                # 엔진은 장식을 쓰지 않는 칸(fffe)을 같은 구4 칸 값의 첫 장식 칸(행 우선) 그림으로 그린다(Scene::pack_cell).
+                # 걷기를 막지 않는 물건·옮긴 물건·위 레이어를 뺀 칸·OLD_AREA 칸이 그 첫 칸이 되면 다른 fffe 칸이 그 그림을 빌려
+                # 간다(보른 화단 위 흰 벽에 길바닥 구멍). 그런 값의 fffe 칸에는 그 칸들을 빼고 본 첫 장식 칸 그림(없으면 구4 번호
+                # 그대로)을 적는다.
+                old_area = np.zeros((H, W), bool)
+                for x0, y0, x1, y1 in OLD_AREA.get(mt, ()):
+                    old_area[y0:y1, x0:x1] = True
+                old_area &= ~oe
+                main = np.where(old_area, 0xfffd, main)
+                deco_oldarea[deco] = list(zip(*np.nonzero(old_area)))
+                newrule = nonblock | cut | old_area
+                for t_ in moved:
+                    newrule[t_] = True
+                ft_ = floor_table(ts, cp)
+                first_any, first_old = {}, {}
+                for i in np.nonzero(main.ravel() != 0xfffe)[0].tolist():
+                    v = int(o.flat[i])
+                    first_any.setdefault(v, i)
+                    if not newrule.flat[i]:
+                        first_old.setdefault(v, i)
+                def shown(yy, xx):
+                    """엔진이 (yy, xx) 칸에 그릴 그림(바닥, 칸, 위). fffe 는 같은 값의 첫 장식 칸 그림을 빌린다."""
+                    if main[yy, xx] != 0xfffe:
+                        return floor[yy, xx], main[yy, xx], top[yy, xx]
+                    i_ = first_any.get(int(o[yy, xx]))
+                    if i_ is not None and newrule.flat[i_]:
+                        i_ = first_old.get(int(o[yy, xx]))
+                    if i_ is not None:
+                        return floor.flat[i_], main.flat[i_], top.flat[i_]
+                    k_ = int(key[yy, xx])
+                    return ft_.get(k_, 0xffff), k_, 0xffff
+
+                # 빌려 갈 첫 칸이 걷기를 막지 않아 신4 그림으로 바꾼 같은 물건(보른 길가 자갈)이면, 이 칸도 걷기를 막지 않는 같은
+                # 물건이다. 신4 가 그 칸을 다른 짜임(256 번 이상 타일)으로 깔아 신4 그림을 못 쓰므로, 옆(4방향) 땅 칸(구4 마스크
+                # 없음, 높이 같음) 중 가장 많은 구4 칸 값의 칸에 그려지는 그림으로 그린다(보른 화단 옆 자갈).
+                loose = (om != 0) & ~blocks(o, om) & (nm == 0) & ~oe & (np.abs(nh - oh) <= 1) & ~hold
+                side, todo = [], []
+                for y, x in zip(*np.nonzero(main == 0xfffe)):
+                    i = first_any.get(int(o[y, x]))
+                    if i is not None and newrule.flat[i]:
+                        todo.append((y, x, nonblock.flat[i] and loose[y, x]))
+                pics = {}
+                for y, x, lo in todo:
+                    if lo:
+                        near = [(yy, xx) for yy, xx in ((y, x - 1), (y, x + 1), (y - 1, x), (y + 1, x))
+                                if 0 <= yy < H and 0 <= xx < W and om[yy, xx] == 0 and oh[yy, xx] == nh[y, x]]
+                        if near:
+                            vals = [int(o[c]) for c in near]
+                            best = max(near, key=lambda c: vals.count(int(o[c])))
+                            f_, m_, _ = shown(*best)
+                            if m_ < 0xfffd:
+                                pics[y, x] = (f_, m_, 0xffff)
+                                side.append((y, x))
+                                continue
+                    j = first_old.get(int(o[y, x]))
+                    if j is not None:
+                        pics[y, x] = (floor.flat[j], main.flat[j], top.flat[j])
+                    else:
+                        k = int(key[y, x])
+                        pics[y, x] = (ft_.get(k, 0xffff), k, 0xffff)
+                for (y, x), (f_, m_, t_) in pics.items():
+                    floor[y, x], main[y, x], top[y, x] = f_, m_, t_
+                deco_nonblock[deco] += side
+                depth = np.where(top == 0xffff, 0xffff, top >> TOP_SHIFT)
+                rec = np.stack([o, floor, main, top & 0xffff, depth], -1).astype('<u2')
                 rec.tofile(os.path.join(out, 'deco', deco + '.bin'))
                 deco_recs[deco] = rec
                 deco_done[deco] = int(ok.sum())
@@ -1038,7 +1308,15 @@ def main(argv):
         for kind, cells in (('문장 덮음', deco_emblem.get(deco, ())), ('바닥 무늬 맞춤', deco_floor.get(deco, ())),
                             ('신4 가 안 쓰는 번호라 구4 로', deco_stale.get(deco, ())),
                             ('자리표시 칸을 옆 장식으로', deco_fill.get(deco, ())),
-                            ('바닥 없는 칸에 옆 바닥', deco_nofloor.get(deco, ()))):
+                            ('바닥 없는 칸에 옆 바닥', deco_nofloor.get(deco, ())),
+                            ('신4 가 높이 다시 지은 구4 물건 칸을 신4 그림으로', deco_raised.get(deco, ())),
+                            ('구4 번호 물건에 붙은 칸도 구4 번호로', deco_attached.get(deco, ())),
+                            ('땅 높이만 옮긴 평지는 신4 그림으로', deco_level.get(deco, ())),
+                            ('신4 물 판 칸은 구4 타일로', deco_water.get(deco, ())),
+                            ('걷기를 막지 않는 구4 물건 칸은 신4 그림으로', deco_nonblock.get(deco, ())),
+                            ('잘린 신4 위 레이어 물건을 뺌', deco_cuttop.get(deco, ())),
+                            ('구4 막는 물건 자리에 신4 물건을 옮겨 그림', deco_moved.get(deco, ())),
+                            ('부서진 구4 구역은 구4 타일로', deco_oldarea.get(deco, ()))):
             for x, y, n in spots(cells):
                 change_report.append((tag(rid), kind, x, y, n))
         lines.append('scene\t%s\t%d\t%d\t%s\t%s' % (tag(rid), ts, cp, deco, keep))

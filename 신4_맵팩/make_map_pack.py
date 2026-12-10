@@ -9,6 +9,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 칸마다 뽑는다. 충돌·높이·칸 값은 구4 그대로(엔진이 구4 맵을 쓰고 그림만 바꾼다).
 그림은 모두 신4 로 하고, 소드 길드·마법 길드·알선소 간판(SIGNS)만 구4 그림을 그 칸의 신4 그림 위에 얹는다
 (sign_overlays). 신4 exe 가 따로 그리는 자리(거의 투명한 물·폭포, 바닥 없는 그림자)만 구4 타일로 둔다(Coverage).
+다만 신4 물(배치 효과표의 물 텍스처, WATER_EFFECT)은 엔진이 그리므로, 그 물로 덮이는 칸은 신4 그림 그대로 둔다(EngineWater).
 신4 는 합성 칸 밑에 원본 타일(번호 < 256)을 깔지 않고 바닥 레이어를 깐다. 그래서 바닥이 있는 칸은 원본 타일을
 그리지 않는다(엔진 Scene::pack_cell 도 같음).
 신4 가 그 자리에 그린 물건의 높이 마스크(합성표 15번째 u16)가 구4 칸과 다른 칸은 장식 대신 구4 칸 값과 같은 번호의
@@ -28,7 +29,10 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 
 출력(엔진 src/map_pack.h 가 읽는 형식):
   maps.tsv          scene <구4 장면> <신4 타일셋 번호> <신4 합성표 번호> <장식 파일 이름 또는 -> <남김 파일 이름>
+  maps.tsv          water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <원본 이름>: 엔진이 그리는 신4 물 텍스처
+  water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
   tiles/tNNN.png    타일셋, 16타일씩 한 줄, RGBA
+  tiles/tNNN.flags  줄마다 '타일 플래그'(16진): 타일 첫 u16 낮은 바이트의 물 비트 0x66(없는 타일은 줄 없음)
   comp/cNNN.txt     합성표 1024줄, 줄마다 레이어 14개(16진 u16)
   floor/tNNN_cNNN.txt  칸 값 → 기본 바닥 타일(신4 배치 통계): 줄마다 '키 바닥'(16진, 키 = 합성이면 0x8000|번호,
                     원본이면 번호), 바닥 fffd = 그 값은 구4 타일로 그림
@@ -188,7 +192,7 @@ MOVE = {
 # 레이어로는 완전히 투명한 타일(bb)이나 반투명 그림자·물가 타일(ca·9b·ab 검정, 55·8e 푸른빛)만 둔다. 물은 exe 가 따로
 # 그린다. 바닥이 있어 Coverage 로는 덮인 칸으로 보이므로, 칸 레이어가 모두 이 타일이고 위 레이어가 없는 칸은 구4
 # 타일(물)로 그린다. 바로아(타일셋 13, D#6): 구4 의 물길·바다 자리가 모두 그런 칸(신4 높이 0)이고, 신4 그림으로 두면 물
-# 없이 마른 돌 바닥이나 그림자 진 돌 바닥만 남는다.
+# 없이 마른 돌 바닥이나 그림자 진 돌 바닥만 남는다. 엔진이 신4 물(EngineWater)로 덮는 칸은 빼고.
 WATER_TILES = {
     13: {0xbb, 0xca, 0x9b, 0xab, 0x55, 0x8e},
 }
@@ -1008,13 +1012,121 @@ def floor_fragments(floor, main, top, o, tiles):
     return out
 
 
+# 신4 물(엔진 src/map_pack.h 가 그림): 신4 배치 끝 효과표(128000 칸 바이트 뒤 u32 개수, 0x44바이트 항목: i32 종류,
+# 인자 …)의 종류 2 항목이 64×64 물 텍스처를 텍스처 슬롯(인자 0)에 채우고 흐르게 한다(ED4_XP.exe 4660a0·466160).
+# 텍스처 원본은 배치의 80..83 줄(맵 밖), 인자 9 ×4 열부터 4×4 칸의 타일(466320). 플래그(타일 첫 u16 의 낮은 바이트)
+# 0x02·0x04 가 있는 타일의 반투명 픽셀(불투명도 q/32)은 슬롯 q 의 텍스처(없으면 슬롯 0)를 비춘다(4850e0).
+# 같은 슬롯을 다른 효과(종류 5: 두 원본을 번갈아 섞는 물)도 쓰면 그 슬롯은 엔진이 그리지 않는다.
+WATER_EFFECT = 2
+
+
+def water_effects(N, lay):
+    """배치 lay 의 엔진 물: [(번호, (슬롯, xs, ys, xa, ya, xf, yf, xp, yp, 원본 열))]."""
+    b = N.map(lay)
+    off = 4 + 128000
+    if not b or len(b) < off + 4:
+        return []
+    n = struct.unpack_from('<I', b, off)[0]
+    if len(b) < off + 4 + n * 0x44:
+        return []
+    ent = [struct.unpack_from('<17i', b, off + 4 + k * 0x44) for k in range(n)]
+    other = {e[1] for e in ent if e[0] != WATER_EFFECT and e[0] in (5, 25)}
+    return [(k, e[1:11]) for k, e in enumerate(ent)
+            if e[0] == WATER_EFFECT and 0 <= e[1] < 32 and e[1] not in other and 0 <= e[10] < 32]
+
+
+def water_slots(effects):
+    m = 0
+    for _, e in effects:
+        m |= 1 << e[0]
+    return m
+
+
+def tile_flags(N, ts):
+    """타일마다 플래그 바이트(첫 u16 의 낮은 바이트) 중 물 비트 0x66."""
+    b = N.map(ts)
+    n = len(b) // 772
+    return np.frombuffer(b[:n * 772], np.uint8).reshape(n, 772)[:, 0] & 0x66
+
+
+def water_source(N, lay, tiles, comp, col):
+    """물 텍스처 원본 64×64 RGB: 배치 lay 의 80..83 줄, col*4.. 열 칸의 타일(합성이면 레이어를 겹친 것)."""
+    b = N.map(lay)
+    a = np.frombuffer(b[4:4 + 128000], np.uint8).reshape(100, 128, 10).astype(np.int32)
+    img = np.zeros((64, 64, 3), np.uint8)
+    for j in range(4):
+        for i in range(4):
+            c = a[80 + j, col * 4 + i]
+            v = int(c[4] | c[5] << 8)
+            ts_ = [int(t) for t in comp[v][:14] if t] if c[2] & 2 and v < len(comp) else [v]
+            px = np.zeros((16, 16, 3), np.float32)
+            for t in ts_:
+                if t < len(tiles):
+                    al = tiles[t][..., 3:4].astype(np.float32) / 255
+                    px = px * (1 - al) + tiles[t][..., :3] * al if al.min() < 1 else tiles[t][..., :3].astype(np.float32)
+            img[j * 16:j * 16 + 16, i * 16:i * 16 + 16] = np.round(px).astype(np.uint8)
+    return img
+
+
+class EngineWater:
+    """칸 값마다 엔진이 신4 물을 그리는 픽셀(엔진 MapPackSet::water_cell, Scene::pack_water 와 같은 규칙): 레이어를
+    0..32 불투명도로 겹치고(4843b4), 플래그 OR 의 텍스처 비트가 있고 겹친 불투명도가 고르지 않으면(4848f0·4846d4) 불투명도
+    q < 32 픽셀이 물(슬롯 q 가 채워졌으면 그것, 아니면 바닥 위 종류가 아닐 때 슬롯 0)."""
+    def __init__(self, tiles, flags, comp):
+        self.q = (tiles[..., 3].astype(np.int32) * 32) // 255
+        self.rgb = tiles[..., :3].astype(np.int32) * 31 // 255
+        self.flags, self.comp, self.cache = flags, comp, {}
+
+    def kind(self, v):
+        if v in self.cache:
+            return self.cache[v]
+        if v & 0x8000:
+            k = v & 0x7fff
+            ls = [int(t) for t in self.comp[k][:14] if t and t < len(self.q)] if k < len(self.comp) else []
+        else:
+            ls = [v] if v < len(self.q) else []
+        q = np.zeros((16, 16), np.int32)
+        pix = np.zeros((16, 16, 3), np.int32)
+        bits = 0
+        for t in ls:
+            bits |= int(self.flags[t]) if t < len(self.flags) else 0
+            bl, c = self.q[t], self.rgb[t]
+            full, empty = bl == 32, (q == 0) & (bl < 32)
+            mix = ~full & ~empty & (bl > 0)
+            pix = np.where((full | empty)[..., None], c, np.where(mix[..., None], (pix * (32 - bl[..., None]) >> 5) + (c * bl[..., None] >> 5), pix))
+            q = np.where(full, 32, np.where(empty, bl, np.where(mix, 32 - ((32 - q) * (32 - bl) >> 5), q)))
+        r = None
+        if bits & 0x06 and (q != 32).any():
+            varies = (q != q.flat[0]).any()
+            pv = (pix != pix[0, 0]).any()
+            b = (0x02 if varies else 0x10 if pv else 0x04) | ((0x40 if varies else 0x20) if bits & 0x60 else 0)
+            kind = (8 if b & 0x02 else 0) if b & 0x60 else 5
+            if kind:
+                r = (kind == 8, q)
+        self.cache[v] = r
+        return r
+
+    def mask(self, v, slots):
+        """16×16 bool: 칸 값 v 에서 엔진이 물을 그리는 픽셀(slots = 채워진 슬롯 비트), 없으면 None."""
+        if not slots or v >= 0xfffd or v == 0xffff:
+            return None
+        r = self.kind(int(v))
+        if r is None:
+            return None
+        over_floor, q = r
+        m = (q < 32) & (((q > 0) & ((slots >> np.minimum(q, 31)) & 1).astype(bool)) | (not over_floor and bool(slots & 1)))
+        return m if m.any() else None
+
+
 class Coverage:
     """신4 칸 그림이 덮는 비율(바닥·칸·위 레이어를 겹친 불투명도 95% 이상인 픽셀). 신4 의 물·폭포 칸은
     거의 투명한 자리표시 타일이고 그림은 exe 가 따로 그리므로, 덮는 비율이 낮은 칸은 구4 타일로 둔다.
-    반투명한 그림자 타일만 있고 밑에 바닥이 없는 칸(물 위 다리 그림자 등)도 덮지 못한 것으로 센다."""
-    def __init__(self, tiles, comp):
+    반투명한 그림자 타일만 있고 밑에 바닥이 없는 칸(물 위 다리 그림자 등)도 덮지 못한 것으로 센다.
+    water(EngineWater)·slots 를 주면 엔진이 신4 물을 그리는 픽셀은 덮인 것으로 센다."""
+    def __init__(self, tiles, comp, water=None, slots=0):
         self.a = tiles[..., 3].astype(np.float32) / 255
         self.comp, self.cache = comp, {}
+        self.water, self.slots = water, slots
 
     def __call__(self, floor, main, top, seen=False):
         """seen: 덮는 비율 대신 조금이라도 보이는 픽셀(불투명도 5% 이상)의 비율."""
@@ -1039,7 +1151,11 @@ class Coverage:
         for t in ts:
             if t < len(self.a):
                 clear *= 1 - self.a[t]
-        r = float(((1 - clear) >= (0.05 if seen else 0.95)).mean())
+        cover = (1 - clear) >= (0.05 if seen else 0.95)
+        wm = self.water.mask(main, self.slots) if self.water is not None else None
+        if wm is not None:
+            cover |= wm
+        r = float(cover.mean())
         self.cache[key] = r
         return r
 
@@ -1114,6 +1230,37 @@ def main(argv):
             used[cp] = k
         return used[cp]
 
+    waters, flags_of = {}, {}
+
+    def engine_water(ts, cp):
+        if (ts, cp) not in waters:
+            if ts not in flags_of:
+                flags_of[ts] = tile_flags(N, ts)
+            waters[ts, cp] = EngineWater(N.tiles(ts), flags_of[ts], comps[cp])
+        return waters[ts, cp]
+
+    def pair_slots(ts, cp):
+        """짝 (ts, cp) 를 쓰는 신4 배치 모두가 엔진 물로 채우는 슬롯 비트."""
+        m = None
+        for lay in layouts:
+            if (ts, cp) in by_layout[lay]:
+                s_ = water_slots(water_effects(N, lay))
+                m = s_ if m is None else m & s_
+        return m or 0
+
+    def scene_water(ts, cp, lay):
+        """장면에 넣는 물: 장면의 신4 배치(lay, 그 배치가 이 짝을 쓰면)의 물 전부, 아니면 짝을 쓰는 배치 하나에서
+        pair_slots 의 슬롯만. [(배치, 번호, 인자)]."""
+        if lay is not None and (ts, cp) in by_layout[lay]:
+            return [(lay, k, e) for k, e in water_effects(N, lay)]
+        slots = pair_slots(ts, cp)
+        if not slots:
+            return []
+        for l2 in layouts:
+            if (ts, cp) in by_layout[l2]:
+                return [(l2, k, e) for k, e in water_effects(N, l2) if slots >> e[0] & 1]
+        return []
+
     def floor_table(ts, cp):
         if (ts, cp) in floors:
             return floors[ts, cp]
@@ -1136,7 +1283,10 @@ def main(argv):
                 tex = floor_textures(surf, (surf != 0) & (surf != 0xffff))
             stats[cp] = (cnt, tex)
         cnt, tex = stats[cp]
-        cov = Coverage(N.tiles(ts), comps[cp])
+        # 엔진 물: 이 짝을 쓰는 신4 배치 모두가 채우는 슬롯만(어느 장면에도 그 물이 들어간다, scene_water)
+        slots = pair_slots(ts, cp)
+        ew = engine_water(ts, cp)
+        cov = Coverage(N.tiles(ts), comps[cp], ew, slots)
         t = {}
         for k in list(range(256)) + [0x8000 | i for i in range(512)]:
             fl = cnt[k].most_common(1)[0][0] if cnt.get(k) else 0xffff
@@ -1147,13 +1297,14 @@ def main(argv):
                 best = max(by_tex.values())
                 # 가장 많은 무늬(같으면 가장 많은 타일이 든 무늬) 안에서 가장 많은 타일
                 fl = max(cnt[k].items(), key=lambda e: (by_tex[tex.get(e[0], e[0])] == best, e[1]))[0]
-            if cov(fl, k, 0xffff) < KEEP_BELOW or water_cells(np.array([k]), comps[cp], WATER_TILES.get(ts)).any():
+            wet = ew.mask(k, slots) is not None
+            if cov(fl, k, 0xffff) < KEEP_BELOW or (not wet and water_cells(np.array([k]), comps[cp], WATER_TILES.get(ts)).any()):
                 fl = 0xfffd
             t[k] = fl
         floors[ts, cp] = t
         return t
 
-    tiles_done, comp_done = set(), set()
+    tiles_done, comp_done, water_done, flags_done = set(), set(), set(), set()
     deco_recs, deco_blank, deco_clash = {}, {}, {}
     deco_removed, deco_emblem, deco_floor, deco_stale, deco_fill, deco_nofloor = {}, {}, {}, {}, {}, {}
     deco_raised, deco_attached, deco_level, deco_water = {}, {}, {}, {}
@@ -1339,6 +1490,14 @@ def main(argv):
                 water &= (main == 0xfffe) | on_water
                 water |= water_cells(new_main, comps[cp], WATER_TILES.get(ts)) & (top == 0xffff) & ~oe & (main != 0xfffd)
                 water |= (oh <= 1) & np.isin(np.where(oc, 0x8000 | ov, ov), list(WATER_OLD.get(mt, ()))) & ~oe & (main != 0xfffd)
+                # 엔진이 신4 물을 그리는 칸(신4 칸 그림과 물이 칸을 KEEP_BELOW 이상 덮는 칸)은 신4 그림 그대로
+                d_slots = water_slots([(k, e) for _, k, e in scene_water(ts, cp, lay)])
+                d_cov = Coverage(N.tiles(ts), comps[cp], engine_water(ts, cp), d_slots)
+                if d_slots:
+                    for y, x in zip(*np.nonzero(water)):
+                        if (engine_water(ts, cp).mask(int(new_main[y, x]), d_slots) is not None
+                                and d_cov(floor[y, x], new_main[y, x], top[y, x]) >= KEEP_BELOW):
+                            water[y, x] = False
                 deco_water[deco] = list(zip(*np.nonzero(water)))
                 main = np.where(water, 0xfffd, main)
                 deco_fill[deco] = fill_placeholders(floor, main, top, key, floor_table(ts, cp))
@@ -1378,7 +1537,7 @@ def main(argv):
                                     floor[t_] = base
                             moved.append(t_)
                 deco_moved[deco] = moved
-                cov = Coverage(N.tiles(ts), comps[cp])
+                cov = d_cov
                 blank = np.zeros((H, W), bool)   # 신4 가 거의 아무것도 그리지 않는 칸(맵 바깥)
                 for y in range(H):
                     for x in range(W):
@@ -1601,6 +1760,20 @@ def main(argv):
             for x, y, n in spots(cells):
                 change_report.append((tag(rid), kind, x, y, n))
         lines.append('scene\t%s\t%d\t%d\t%s\t%s' % (tag(rid), ts, cp, deco, keep))
+        for l2, k, e in scene_water(ts, cp, bl[1] if bl else None):
+            name = '%d_%d' % (l2, k)
+            if name not in water_done:
+                os.makedirs(os.path.join(out, 'water'), exist_ok=True)
+                Image.fromarray(water_source(N, l2, N.tiles(ts), comps[cp], e[9]), 'RGB').save(
+                    os.path.join(out, 'water', name + '.png'))
+                water_done.add(name)
+            lines.append('water\t%s\t%s\t%s' % (tag(rid), '\t'.join(str(v) for v in e[:9]), name))
+        if ts not in flags_done:
+            fl_ = tile_flags(N, ts)
+            with open(os.path.join(out, 'tiles', 't%03d.flags' % ts), 'w', encoding='ascii') as f:
+                for k in np.nonzero(fl_)[0].tolist():
+                    f.write('%x %x\n' % (k, int(fl_[k])))
+            flags_done.add(ts)
         report.append((tag(rid), mt, bl[1] if bl else '-', '%.4f' % bl[0] if bl else '-',
                        '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-',
                        't%d c%d %s 합성표 일치 %.3f' % (ts, cp, deco, agree[cp])))
@@ -1640,6 +1813,7 @@ def main(argv):
     with open(os.path.join(out, 'maps.tsv'), 'w', encoding='utf-8') as f:
         f.write('# Lantern 신4 맵 팩 (make_map_pack.py): scene <구4 장면> <신4 타일셋> <신4 합성표> <장식> <남김>\n')
         f.write('#   palette <구4 장면> <palette/ 의 색 파일>  (구4 타일 그대로, 색만 신4 쪽으로)\n')
+        f.write('#   water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <water/ 의 원본>  (엔진이 그리는 신4 물)\n')
         f.write('\n'.join(lines) + '\n')
     with open(os.path.join(out, 'report.tsv'), 'w', encoding='utf-8-sig') as f:
         f.write('장면\t맵\t신4 배치\t높이+칸 일치\t높이 일치\t칸 일치\t짝\n')

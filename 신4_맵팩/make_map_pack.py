@@ -34,6 +34,8 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
                     시나리오 op 0c). 합성 c 칸은 c + 걸음×i 프레임으로 그린다(엔진 map_pack.h)
   water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
   tiles/tNNN.png    타일셋, 16타일씩 한 줄, RGBA
+  tiles/tNNN.mask   줄마다 '타일 비트'(16진, 비트 256개 = 64자리, 픽셀 0 이 첫 자리 맨 위 비트): 플래그 0x20 타일의
+                    색 비트 15 픽셀(합성 겹치기에서 밑 레이어를 지우는 자리)
   tiles/tNNN.flags  줄마다 '타일 플래그'(16진): 타일 첫 u16 낮은 바이트의 물 비트 0x66(없는 타일은 줄 없음)
   comp/cNNN.txt     합성표 1024줄, 줄마다 레이어 14개(16진 u16)
   floor/tNNN_cNNN.txt  칸 값 → 기본 바닥 타일(신4 배치 통계): 줄마다 '키 바닥'(16진, 키 = 합성이면 0x8000|번호,
@@ -90,6 +92,8 @@ PALETTE_SKIP = {
 }
 # 신4 에 같은 그림이 없는 장면: C#8 은 C#2 마을의 눈 덮인 판인데 신4 배치(211)에는 여름 타일셋만 있다
 NO_NEW4_LOOK = {'C#8'}
+# 구4 물 칸의 높이 마스크가 이 값보다 작으면 물 면·물풀(울트 냇물 1·5·9·d·1d), 크면 서 있는 물건(등잔 받침 81·101)
+WATER_LOW_MASK = 0x20
 # 신4 칸 그림이 이 비율보다 덜 덮으면 구4 타일로 그린다(물·폭포 자리표시)
 KEEP_BELOW = 0.5
 
@@ -203,11 +207,9 @@ WATER_TILES = {
 # 벽돌 벽·돌 바닥으로 다시 그린 곳이 있어, 신4 그림으로 두면 물 대신 벽과 돌이 보인다. 물에 닿은 벽 밑동(59·49 등)은
 # 신4 벽 그대로.
 # 장식 파일이 없는 장면(신4 배치가 달라 칸 번호로만 그리는 장면)은 keep 파일에 이 칸을 통째로 구4 로 그리는 줄을 넣는다.
-# 바로아 성 앞 시가(D#15)는 신4 가 물길을 메워 광장으로 만들어, 같은 번호의 신4 합성이 마른 돌 바닥이다.
 _BARROA_WATER = {0x69, 0x6d, 0x6e, 0x6f, 0x7d, 0x7e, 0x7f, 0x9b, 0xbb, 0xca, 0x81ea, 0x81ec, 0x81ee}
 WATER_OLD = {
     'D#6': _BARROA_WATER,
-    'D#15': _BARROA_WATER,
 }
 # 신4 가 뺀 구4 물건을 신4 그림 위에 구4 타일로 얹는 자리: 구4 맵 → [(x0, y0, x1, y1, 얹는 것), ...] (x1·y1 은 포함
 # 안 함). 구역 안 칸은 신4 가 그 자리에 그린 그대로 그리고(장식을 안 쓰는 칸이 다른 자리 그림을 빌려 오지 않게), 그 위에
@@ -226,6 +228,10 @@ OBJECT_OPAQUE = 0.95
 # 신4 배치 그림을 그대로 그리는 구역: 구4 맵 → [(x0, y0, x1, y1), ...]. 구4 와 신4 의 짜임이 달라 장식을 안 쓰는 칸이
 # 다른 자리 그림을 빌려 와 조각이 뒤섞이는 곳.
 NEW_AREA = {
+    # 울트 마을 북쪽 동굴 못: 신4 는 못 바닥을 높이 5 로 낮춰 다시 깔아(원본 타일 256 번 이상) 장식을 못 쓰고, 구4 번호로
+    # 그리면 신4 타일셋에 남은 옛 조각(검은 동굴 안·물방울·물결)과 신4 물이 칸마다 섞인다. 구4·신4 모두 벼랑과 막힌 물
+    # 칸(마스크 있음)에 둘러싸인 못이다.
+    'A#1': [(33, 6, 42, 17)],
     # 바로아 북동쪽 무기점 건물 왼쪽 줄: 구4 는 야자 화분을 둔 돌 턱 계단, 신4 는 청록 돌길과 건물 기둥이라 갈색 바닥
     # 조각·벽돌·화분이 섞여 그려졌다
     'D#6': [(66, 25, 69, 38)],
@@ -1046,6 +1052,16 @@ def water_slots(effects):
     return m
 
 
+def tile_clear(N, ts):
+    """타일마다 지우는 픽셀(16×16 bool): 플래그 0x20 타일의 색 u16 비트 15 픽셀. 합성 겹치기(4843b4)에서 그 픽셀은
+    겹친 픽셀을 불투명도 0 으로 만든다(물가 밑 마른 땅 자리에서 칸의 물 레이어를 지움, 엔진 map_pack.h)."""
+    b = N.map(ts)
+    n = len(b) // 772
+    a = np.frombuffer(b[:n * 772], np.uint8).reshape(n, 772)
+    px = a[:, 4:516].copy().view('<u2').reshape(n, 16, 16)
+    return ((px & 0x8000) != 0) & ((a[:, 0] & 0x20) != 0)[:, None, None]
+
+
 def tile_flags(N, ts):
     """타일마다 플래그 바이트(첫 u16 의 낮은 바이트) 중 물 비트 0x66."""
     b = N.map(ts)
@@ -1127,7 +1143,8 @@ class EngineWater:
     """칸 값마다 엔진이 신4 물을 그리는 픽셀(엔진 MapPackSet::water_cell, Scene::pack_water 와 같은 규칙): 레이어를
     0..32 불투명도로 겹치고(4843b4), 플래그 OR 의 텍스처 비트가 있고 겹친 불투명도가 고르지 않으면(4848f0·4846d4) 불투명도
     q < 32 픽셀이 물(슬롯 q 가 채워졌으면 그것, 아니면 바닥 위 종류가 아닐 때 슬롯 0)."""
-    def __init__(self, tiles, flags, comp):
+    def __init__(self, tiles, flags, comp, clear=None):
+        self.clear = clear
         self.q = (tiles[..., 3].astype(np.int32) * 32) // 255
         self.rgb = tiles[..., :3].astype(np.int32) * 31 // 255
         self.flags, self.comp, self.cache = flags, comp, {}
@@ -1150,6 +1167,8 @@ class EngineWater:
             mix = ~full & ~empty & (bl > 0)
             pix = np.where((full | empty)[..., None], c, np.where(mix[..., None], (pix * (32 - bl[..., None]) >> 5) + (c * bl[..., None] >> 5), pix))
             q = np.where(full, 32, np.where(empty, bl, np.where(mix, 32 - ((32 - q) * (32 - bl) >> 5), q)))
+            if self.clear is not None and t < len(self.clear):
+                q = np.where(self.clear[t], 0, q)
         r = None
         if bits & 0x06 and (q != 32).any():
             varies = (q != q.flat[0]).any()
@@ -1300,7 +1319,7 @@ def main(argv):
         if (ts, cp) not in waters:
             if ts not in flags_of:
                 flags_of[ts] = tile_flags(N, ts)
-            waters[ts, cp] = EngineWater(N.tiles(ts), flags_of[ts], comps[cp])
+            waters[ts, cp] = EngineWater(N.tiles(ts), flags_of[ts], comps[cp], tile_clear(N, ts))
         return waters[ts, cp]
 
     def pair_slots(ts, cp):
@@ -1396,6 +1415,7 @@ def main(argv):
     deco_removed, deco_emblem, deco_floor, deco_stale, deco_fill, deco_nofloor = {}, {}, {}, {}, {}, {}
     deco_raised, deco_attached, deco_level, deco_water = {}, {}, {}, {}
     deco_nonblock, deco_cuttop, deco_moved, deco_oldarea = {}, {}, {}, {}
+    deco_newwater = {}
     deco_objects, deco_newspot = {}, {}
     extra_tiles = defaultdict(list)
     emblems, boards = Emblems(N), Emblems(N, BOARD_REFS)
@@ -1566,6 +1586,30 @@ def main(argv):
                 deco_level[deco] = list(zip(*np.nonzero(level)))
                 main = np.where(stale, 0xfffd, main)
                 deco_stale[deco] = list(zip(*np.nonzero(stale)))
+                d_slots = water_slots([(k, e) for _, k, e in scene_water(ts, cp, lay)])
+                d_anims = scene_anims(ts, cp, lay)
+                d_cov = Coverage(N.tiles(ts), comps[cp], engine_water(ts, cp), d_slots, d_anims)
+                # 장식을 안 쓰는 칸(높이·마스크가 신4 와 다름) 중 구4 가 막은 칸(마스크 있음)이고 구4 칸 번호를 이 합성표의 신4
+                # 배치가 쓰지 않으며, 신4 는 그 자리에 엔진이 그리는 물(KEEP_BELOW 이상)을 둔 칸은 신4 배치 그림으로 그린다.
+                # 쓰지 않는 번호의 신4 합성은 합성표에 남은 옛 조각이라 물 한가운데 풀·흙 네모로 나온다(울트 냇물: 구4 연잎
+                # 합성 bd 의 신4 합성 bd 는 풀 타일 2b). 구4 도 막은 물 칸이라 걷는 판정과 그림이 어긋나지 않는다.
+                # 구4 마스크가 낮은 칸(WATER_LOW_MASK 미만: 물 면·물풀)만: 엔진 물 슬롯은 빛나는 바닥에도 쓰여(스코티아굴
+                # E#43), 높이 마스크가 높은 구4 물건(등잔 받침 101·81)을 신4 바닥으로 지우면 막힌 자리가 빈 바닥으로 보인다.
+                lay_floor_ = a[..., 8] | a[..., 9] << 8
+                lay_floor_ = np.where(lay_floor_ == 0, 0xffff, lay_floor_)
+                lay_top_ = a[..., 6] | a[..., 7] << 8
+                lay_top_ = np.where(lay_top_ == 0xffff, 0xffff, lay_top_ | a[..., 1] << TOP_SHIFT)
+                new_water = np.zeros((H, W), bool)
+                if d_slots:
+                    for y, x in zip(*np.nonzero((main == 0xfffe) & unused & (om != 0) & (om < WATER_LOW_MASK) & ~oe & (new_main < 0xfffd))):
+                        v = int(new_main[y, x])
+                        if (engine_water(ts, cp).mask(v, d_slots) is not None
+                                and d_cov(lay_floor_[y, x], v, lay_top_[y, x]) >= KEEP_BELOW):
+                            new_water[y, x] = True
+                floor = np.where(new_water, lay_floor_, floor)
+                main = np.where(new_water, new_main, main)
+                top = np.where(new_water, lay_top_, top)
+                deco_newwater[deco] = list(zip(*np.nonzero(new_water)))
                 # 신4 가 그 자리에 반투명 물 판(WATER_SHEET)만 깐 물 칸 중 다음 칸은 구4 타일로 그린다(신4 바닥이 없는 물 칸이
                 # Coverage 로 구4 타일인 것과 같게).
                 # - 장식을 안 쓰는 칸: 구4 번호로 그리면 신4 가 그 번호에 둔 흙 타일이 물 한가운데 네모로 나온다.
@@ -1575,13 +1619,11 @@ def main(argv):
                 on_water = (o >= 0x8000) & (ocomp[(o >> 6) & 0x1ff] != 0).any(-1) & ~((ov == nv) & (oc == nc))
                 water = water_sheet(new_main, comps[cp], N.tiles(ts)) & (main != 0xfffd) & ~oe
                 water &= (main == 0xfffe) | on_water
+                water &= ~new_water
                 water |= water_cells(new_main, comps[cp], WATER_TILES.get(ts)) & (top == 0xffff) & ~oe & (main != 0xfffd)
                 water |= (oh <= 1) & np.isin(np.where(oc, 0x8000 | ov, ov), list(WATER_OLD.get(mt, ()))) & ~oe & (main != 0xfffd)
                 # 엔진이 신4 물을 그리는 칸(신4 칸 그림과 물이 칸을 KEEP_BELOW 이상 덮는 칸)은 신4 그림 그대로
                 # 신4 타일 애니메이션(scene_anims) 칸도 엔진이 신4 프레임으로 그리므로 같다.
-                d_slots = water_slots([(k, e) for _, k, e in scene_water(ts, cp, lay)])
-                d_anims = scene_anims(ts, cp, lay)
-                d_cov = Coverage(N.tiles(ts), comps[cp], engine_water(ts, cp), d_slots, d_anims)
                 if d_slots or d_anims:
                     for y, x in zip(*np.nonzero(water)):
                         v = int(new_main[y, x])
@@ -1647,7 +1689,7 @@ def main(argv):
                 old_area &= ~oe
                 main = np.where(old_area, 0xfffd, main)
                 deco_oldarea[deco] = list(zip(*np.nonzero(old_area)))
-                newrule = nonblock | cut | old_area
+                newrule = nonblock | cut | old_area | new_water
                 for t_ in moved:
                     newrule[t_] = True
                 ft_ = floor_table(ts, cp)
@@ -1842,6 +1884,7 @@ def main(argv):
                             ('구4 번호 물건에 붙은 칸도 구4 번호로', deco_attached.get(deco, ())),
                             ('땅 높이만 옮긴 평지는 신4 그림으로', deco_level.get(deco, ())),
                             ('신4 물 판 칸은 구4 타일로', deco_water.get(deco, ())),
+                            ('구4 가 막은 물 칸의 남은 옛 조각 대신 신4 물', deco_newwater.get(deco, ())),
                             ('걷기를 막지 않는 구4 물건 칸은 신4 그림으로', deco_nonblock.get(deco, ())),
                             ('잘린 신4 위 레이어 물건을 뺌', deco_cuttop.get(deco, ())),
                             ('구4 막는 물건 자리에 신4 물건을 옮겨 그림', deco_moved.get(deco, ())),
@@ -1867,6 +1910,10 @@ def main(argv):
             with open(os.path.join(out, 'tiles', 't%03d.flags' % ts), 'w', encoding='ascii') as f:
                 for k in np.nonzero(fl_)[0].tolist():
                     f.write('%x %x\n' % (k, int(fl_[k])))
+            cl_ = tile_clear(N, ts)
+            with open(os.path.join(out, 'tiles', 't%03d.mask' % ts), 'w', encoding='ascii') as f:
+                for k in np.nonzero(cl_.any((1, 2)))[0].tolist():
+                    f.write('%x %s\n' % (k, np.packbits(cl_[k].ravel()).tobytes().hex()))
             flags_done.add(ts)
         report.append((tag(rid), mt, bl[1] if bl else '-', '%.4f' % bl[0] if bl else '-',
                        '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-',

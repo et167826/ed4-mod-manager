@@ -8,6 +8,7 @@
                 obj   <장면> <오브젝트 번호> <모델>   그 오브젝트만 (sheet 보다 앞섬)
   <모델>.png    칩 16x16, 한 줄 16칩, 투명 = 알파 0
   <모델>.frames 한 줄에 프레임 하나 = 16진 u16 16개 (열 c 0..3 왼→오른, 칸 r 0 = 맨 아래, 순서 c*4+r, ffff 빈칸)
+                'old k k ...' 줄 = 구4 같은 번호 타일의 그림이 아닌 칩(옛_칩.tsv): 엔진이 그 번호는 구4 타일로 그림
 모델 이름 = CHR_20, 색 대응표를 입힌 것은 CHR_65@sepia·CHR_115@blue.
 """
 import sys, os, csv, json, re, struct
@@ -56,6 +57,9 @@ def chips_np(b):
     out[..., 1] = ((px >> 5) & 31) * 255 // 31
     out[..., 2] = (px & 31) * 255 // 31
     out[..., 3] = np.where(bits == 1, 0, alpha)
+    # 마젠타 RGB555 7d3f = 신4가 구4 그림을 남겨 둔 칩의 바탕(CHR#150 쓰러진 섀넌, CHR#187 루티스 공중제비).
+    # 구4 투명 픽셀과 자리가 꼭 같고 마스크로는 불투명이라 신4 그대로 두면 분홍 네모가 된다 → 투명.
+    out[..., 3] = np.where(px == 0x7d3f, 0, out[..., 3])
     return out
 
 
@@ -123,6 +127,16 @@ for r in csv.DictReader(open(os.path.join(RES, '사용자_결정.tsv'), encoding
             for sh in re.split(r'\s*/\s*', old):
                 sheet[sh] = u
 
+# ---- 구4 같은 번호 타일의 그림이 아닌 칩 (모델 -> 칩 번호들)
+OLD_CHIPS = {}
+_oc = os.path.join(HERE, '옛_칩.tsv')
+if os.path.exists(_oc):
+    for r in csv.DictReader(open(_oc, encoding='utf-8-sig'), delimiter='\t'):
+        ks = OLD_CHIPS.setdefault(r['신4 모델'].strip(), set())
+        for part in r['칩'].split():
+            a, _, b = part.partition('-')
+            ks.update(range(int(a, 16), int(b or a, 16) + 1))
+
 # ---- 모델 만들기
 os.makedirs(OUT, exist_ok=True)
 made = {}
@@ -168,6 +182,8 @@ def make(u):
         im[(i // 16) * 16:(i // 16) * 16 + 16, (i % 16) * 16:(i % 16) * 16 + 16] = a[i]
     Image.fromarray(im, 'RGBA').save(os.path.join(OUT, name + '.png'))
     with open(os.path.join(OUT, name + '.frames'), 'w', newline='\n') as f:
+        if OLD_CHIPS.get(tag):
+            f.write('old ' + ' '.join('%04x' % k for k in sorted(OLD_CHIPS[tag])) + '\n')
         for fr in frames_of(tag):
             f.write(' '.join('%04x' % x for x in fr) + '\n')
     made[name] = n

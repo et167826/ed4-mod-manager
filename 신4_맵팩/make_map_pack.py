@@ -30,6 +30,8 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 출력(엔진 src/map_pack.h 가 읽는 형식):
   maps.tsv          scene <구4 장면> <신4 타일셋 번호> <신4 합성표 번호> <장식 파일 이름 또는 -> <남김 파일 이름>
   maps.tsv          water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <원본 이름>: 엔진이 그리는 신4 물 텍스처
+  maps.tsv          anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>: 신4 타일 애니메이션(배치 효과표 종류 0,
+                    시나리오 op 0c). 합성 c 칸은 c + 걸음×i 프레임으로 그린다(엔진 map_pack.h)
   water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
   tiles/tNNN.png    타일셋, 16타일씩 한 줄, RGBA
   tiles/tNNN.flags  줄마다 '타일 플래그'(16진): 타일 첫 u16 낮은 바이트의 물 비트 0x66(없는 타일은 줄 없음)
@@ -1068,6 +1070,57 @@ def water_source(N, lay, tiles, comp, col):
     return img
 
 
+def script_anims(b, ncomp):
+    """신4 시나리오 스크립트의 타일 애니메이션 op 0c(469e90): 0c <u16 합성> <u16 프레임 수> <u16 주기> <u16 멈춤>.
+    스크립트 머리(바로 앞이 op 00 끝)에서 이어지는 0c 줄만 본다(초기화 스크립트가 이렇게 시작한다).
+    [(합성, 프레임 수, 주기, 멈춤)]."""
+    out, p = [], 0
+    while p < len(b) - 9:
+        if b[p] == 0x0c and (p == 0 or b[p - 1] == 0x00):
+            q, chain = p, []
+            while q < len(b) - 9 and b[q] == 0x0c:
+                c, f, per, pa = struct.unpack_from('<4H', b, q + 1)
+                if not (c < ncomp and 1 <= f <= 64 and 1 <= per <= 600 and pa <= 600):
+                    break
+                chain.append((c, f, per, pa))
+                q += 9
+            if chain and (q >= len(b) or b[q] in (0x00, 0x01, 0x02, 0x0c, 0x0d, 0x16, 0x38, 0x3c, 0x5e)):
+                out += chain
+                p = q
+                continue
+        p += 1
+    return out
+
+
+def layout_anims(N, lay):
+    """배치 효과표 종류 0 항목(4573d0 → 457290): e[1] 합성부터 한 줄 16개로 e[2]×e[3] 덩어리, 프레임 e[4], 걸음 e[2],
+    주기 e[5], 멈춤 e[6]. [(합성, 프레임 수, 걸음, 주기, 멈춤)]."""
+    b = N.map(lay)
+    off = 4 + 128000
+    if not b or len(b) < off + 4:
+        return []
+    n = struct.unpack_from('<I', b, off)[0]
+    if len(b) < off + 4 + n * 0x44:
+        return []
+    out = []
+    for k in range(n):
+        e = struct.unpack_from('<17i', b, off + 4 + k * 0x44)
+        if e[0] != 0 or not (0 < e[2] <= 16 and 0 < e[3] <= 64 and e[4] >= 1 and e[5] >= 1 and e[6] >= 0):
+            continue
+        for r in range(e[3]):
+            for c in range(e[2]):
+                out.append((e[1] + 16 * r + c, e[4], e[2], e[5], e[6]))
+    return out
+
+
+def anim_frames(anims, v):
+    """칸 값 v(합성이면 0x8000|번호)가 애니메이션 동안 보이는 칸 값들."""
+    if v >= 0xfffd or not v & 0x8000 or (v & 0x7fff) not in anims:
+        return [v]
+    f, st, _, _ = anims[v & 0x7fff]
+    return [0x8000 | ((v & 0x7fff) + st * i) for i in range(f)]
+
+
 class EngineWater:
     """칸 값마다 엔진이 신4 물을 그리는 픽셀(엔진 MapPackSet::water_cell, Scene::pack_water 와 같은 규칙): 레이어를
     0..32 불투명도로 겹치고(4843b4), 플래그 OR 의 텍스처 비트가 있고 겹친 불투명도가 고르지 않으면(4848f0·4846d4) 불투명도
@@ -1122,11 +1175,12 @@ class Coverage:
     """신4 칸 그림이 덮는 비율(바닥·칸·위 레이어를 겹친 불투명도 95% 이상인 픽셀). 신4 의 물·폭포 칸은
     거의 투명한 자리표시 타일이고 그림은 exe 가 따로 그리므로, 덮는 비율이 낮은 칸은 구4 타일로 둔다.
     반투명한 그림자 타일만 있고 밑에 바닥이 없는 칸(물 위 다리 그림자 등)도 덮지 못한 것으로 센다.
-    water(EngineWater)·slots 를 주면 엔진이 신4 물을 그리는 픽셀은 덮인 것으로 센다."""
-    def __init__(self, tiles, comp, water=None, slots=0):
+    water(EngineWater)·slots 를 주면 엔진이 신4 물을 그리는 픽셀은 덮인 것으로 센다.
+    anims({합성: (프레임 수, 걸음, 주기, 멈춤)})를 주면 애니메이션 칸 값은 프레임 중 가장 많이 덮는 것으로 센다."""
+    def __init__(self, tiles, comp, water=None, slots=0, anims=None):
         self.a = tiles[..., 3].astype(np.float32) / 255
         self.comp, self.cache = comp, {}
-        self.water, self.slots = water, slots
+        self.water, self.slots, self.anims = water, slots, anims or {}
 
     def __call__(self, floor, main, top, seen=False):
         """seen: 덮는 비율 대신 조금이라도 보이는 픽셀(불투명도 5% 이상)의 비율."""
@@ -1134,6 +1188,16 @@ class Coverage:
         key = (int(floor), int(main), top, seen)
         if key in self.cache:
             return self.cache[key]
+        fr = anim_frames(self.anims, int(main))
+        if len(fr) > 1:
+            r = max(self._one(floor, v, top, seen) for v in fr)
+            self.cache[key] = r
+            return r
+        r = self._one(floor, main, top, seen)
+        self.cache[key] = r
+        return r
+
+    def _one(self, floor, main, top, seen):
         ts = []
         if floor != 0xffff:
             ts.append(floor)
@@ -1155,9 +1219,7 @@ class Coverage:
         wm = self.water.mask(main, self.slots) if self.water is not None else None
         if wm is not None:
             cover |= wm
-        r = float(cover.mean())
-        self.cache[key] = r
-        return r
+        return float(cover.mean())
 
 
 def main(argv):
@@ -1230,7 +1292,7 @@ def main(argv):
             used[cp] = k
         return used[cp]
 
-    waters, flags_of = {}, {}
+    waters, flags_of, anim_cache = {}, {}, {}
 
     def engine_water(ts, cp):
         if (ts, cp) not in waters:
@@ -1260,6 +1322,29 @@ def main(argv):
             if (ts, cp) in by_layout[l2]:
                 return [(l2, k, e) for k, e in water_effects(N, l2) if slots >> e[0] & 1]
         return []
+
+    def scene_anims(ts, cp, lay):
+        """장면에 넣는 타일 애니메이션: 장면의 신4 배치(lay, 그 배치가 이 짝을 쓰면)의 효과표 종류 0 과, 그 배치·짝을 쓰는
+        시나리오의 op 0c. 같은 합성은 시나리오에서 가장 흔한 것, 배치 효과표가 있으면 그것.
+        {합성: (프레임 수, 걸음, 주기, 멈춤)}."""
+        if lay is None or (ts, cp) not in by_layout[lay]:
+            return {}
+        if (lay, ts, cp) in anim_cache:
+            return anim_cache[lay, ts, cp]
+        ncomp = len(comps[cp])
+        cnt = defaultdict(Counter)
+        for i, _, l2, t2, c2 in scen:
+            if (l2, t2, c2) != (lay, ts, cp):
+                continue
+            b = N.entry('SCENARIO.KAT', i) or N.entry('SCENARIO.DAT', i)
+            for c, f, per, pa in script_anims(b or b'', ncomp):
+                cnt[c][(f, 1, per, pa)] += 1
+        out = {c: n.most_common(1)[0][0] for c, n in cnt.items()}
+        for c, f, st, per, pa in layout_anims(N, lay):
+            out[c] = (f, st, per, pa)
+        out = {c: a for c, a in out.items() if c + a[1] * (a[0] - 1) < ncomp and a[0] - 1 + a[3] >= 1}
+        anim_cache[lay, ts, cp] = out
+        return out
 
     def floor_table(ts, cp):
         if (ts, cp) in floors:
@@ -1491,12 +1576,16 @@ def main(argv):
                 water |= water_cells(new_main, comps[cp], WATER_TILES.get(ts)) & (top == 0xffff) & ~oe & (main != 0xfffd)
                 water |= (oh <= 1) & np.isin(np.where(oc, 0x8000 | ov, ov), list(WATER_OLD.get(mt, ()))) & ~oe & (main != 0xfffd)
                 # 엔진이 신4 물을 그리는 칸(신4 칸 그림과 물이 칸을 KEEP_BELOW 이상 덮는 칸)은 신4 그림 그대로
+                # 신4 타일 애니메이션(scene_anims) 칸도 엔진이 신4 프레임으로 그리므로 같다.
                 d_slots = water_slots([(k, e) for _, k, e in scene_water(ts, cp, lay)])
-                d_cov = Coverage(N.tiles(ts), comps[cp], engine_water(ts, cp), d_slots)
-                if d_slots:
+                d_anims = scene_anims(ts, cp, lay)
+                d_cov = Coverage(N.tiles(ts), comps[cp], engine_water(ts, cp), d_slots, d_anims)
+                if d_slots or d_anims:
                     for y, x in zip(*np.nonzero(water)):
-                        if (engine_water(ts, cp).mask(int(new_main[y, x]), d_slots) is not None
-                                and d_cov(floor[y, x], new_main[y, x], top[y, x]) >= KEEP_BELOW):
+                        v = int(new_main[y, x])
+                        moving = len(anim_frames(d_anims, v)) > 1 or any(
+                            engine_water(ts, cp).mask(f_, d_slots) is not None for f_ in anim_frames(d_anims, v))
+                        if moving and d_cov(floor[y, x], new_main[y, x], top[y, x]) >= KEEP_BELOW:
                             water[y, x] = False
                 deco_water[deco] = list(zip(*np.nonzero(water)))
                 main = np.where(water, 0xfffd, main)
@@ -1760,6 +1849,9 @@ def main(argv):
             for x, y, n in spots(cells):
                 change_report.append((tag(rid), kind, x, y, n))
         lines.append('scene\t%s\t%d\t%d\t%s\t%s' % (tag(rid), ts, cp, deco, keep))
+        if deco != '-':
+            for c, (f, st, per, pa) in sorted(scene_anims(ts, cp, bl[1]).items()):
+                lines.append('anim\t%s\t%d\t%d\t%d\t%d\t%d' % (tag(rid), c, f, st, per, pa))
         for l2, k, e in scene_water(ts, cp, bl[1] if bl else None):
             name = '%d_%d' % (l2, k)
             if name not in water_done:
@@ -1813,6 +1905,7 @@ def main(argv):
     with open(os.path.join(out, 'maps.tsv'), 'w', encoding='utf-8') as f:
         f.write('# Lantern 신4 맵 팩 (make_map_pack.py): scene <구4 장면> <신4 타일셋> <신4 합성표> <장식> <남김>\n')
         f.write('#   palette <구4 장면> <palette/ 의 색 파일>  (구4 타일 그대로, 색만 신4 쪽으로)\n')
+        f.write('#   anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>  (신4 타일 애니메이션)\n')
         f.write('#   water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <water/ 의 원본>  (엔진이 그리는 신4 물)\n')
         f.write('\n'.join(lines) + '\n')
     with open(os.path.join(out, 'report.tsv'), 'w', encoding='utf-8-sig') as f:
@@ -1846,7 +1939,7 @@ def main(argv):
                 '\t남은 것: 신4 물건이 구4 빈 자리\t남은 것: 신4 빈 자리가 구4 물건\n')
         for r in clash_report:
             f.write('\t'.join(map(str, r)) + '\n')
-    print('장면 %d 짝, 타일셋 %d, 장식 맵 %d' % (len(lines), len(tiles_done), len(deco_done)))
+    print('장면 %d 짝, 타일셋 %d, 장식 맵 %d' % (sum(l.startswith('scene\t') for l in lines), len(tiles_done), len(deco_done)))
 
 
 if __name__ == '__main__':

@@ -181,22 +181,41 @@ MOVE = {
     # 보른 부두 길가 큰 바위(2x2, 아랫줄이 막음) 자리에 신4 계선주(2x2, 아랫줄이 막음, 같은 발자국)
     'B#4': [((47, 39), (52, 33), 2, 2)],
 }
-# 신4 exe 가 물을 그리는 자리표시 원본 타일: 신4 타일셋 → 타일 번호. 신4 는 그 칸에 물 밑바닥(돌 바닥 레이어)과
-# 완전히 투명한 타일(bb)이나 반투명 검정 그림자 타일(ca)만 두고 물은 exe 가 따로 그린다. 바닥이 있어 Coverage 로는
-# 덮인 칸으로 보이므로, 이 타일을 칸 레이어로 둔 칸은 구4 타일(물)로 그린다. 바로아(타일셋 13, D#6): 구4 의 물길·바다
-# 자리가 모두 이 타일이고, 신4 그림으로 두면 물 없이 마른 돌 바닥만 남는다.
+# 신4 exe 가 물을 그리는 자리의 타일: 신4 타일셋 → 타일 번호. 신4 는 물 칸에 물 밑바닥(돌 바닥 레이어)을 깔고, 칸
+# 레이어로는 완전히 투명한 타일(bb)이나 반투명 그림자·물가 타일(ca·9b·ab 검정, 55·8e 푸른빛)만 둔다. 물은 exe 가 따로
+# 그린다. 바닥이 있어 Coverage 로는 덮인 칸으로 보이므로, 칸 레이어가 모두 이 타일이고 위 레이어가 없는 칸은 구4
+# 타일(물)로 그린다. 바로아(타일셋 13, D#6): 구4 의 물길·바다 자리가 모두 그런 칸(신4 높이 0)이고, 신4 그림으로 두면 물
+# 없이 마른 돌 바닥이나 그림자 진 돌 바닥만 남는다.
 WATER_TILES = {
-    13: {0xbb, 0xca},
+    13: {0xbb, 0xca, 0x9b, 0xab, 0x55, 0x8e},
 }
-# 신4 가 뺀 구4 물건을 신4 그림 위에 구4 타일로 얹는 자리: 구4 맵 → [(x0, y0, x1, y1), ...] (x1·y1 은 포함 안 함).
-# 칸마다 구4 합성의 바닥(원본 타일 칸의 밑 타일, 256 번 이상 합성은 첫 레이어)을 뺀 레이어를 얹고, 높이가 신4 와 다른
-# 원본 타일 칸은 타일 전체를 얹는다. 그 칸의 밑그림은 신4 가 그 자리에 그린 그대로.
+# 구4 에서 물인 칸 값: 구4 맵 → 칸 값(원본 타일 번호, 합성은 0x8000|번호). 물 높이(0, 물보라는 1)의 이 칸은 구4 타일로 그린다.
+# 바로아는 섬·건물 둘레 물길의 그늘 진 물(69·6d·6e·6f·7d·7e·7f·9b)과 물결(bb·ca, 합성 1ea·1ec·1ee)을 신4 가 물에 잠긴
+# 벽돌 벽·돌 바닥으로 다시 그린 곳이 있어, 신4 그림으로 두면 물 대신 벽과 돌이 보인다. 물에 닿은 벽 밑동(59·49 등)은
+# 신4 벽 그대로.
+WATER_OLD = {
+    'D#6': {0x69, 0x6d, 0x6e, 0x6f, 0x7d, 0x7e, 0x7f, 0x9b, 0xbb, 0xca, 0x81ea, 0x81ec, 0x81ee},
+}
+# 신4 가 뺀 구4 물건을 신4 그림 위에 구4 타일로 얹는 자리: 구4 맵 → [(x0, y0, x1, y1, 얹는 것), ...] (x1·y1 은 포함
+# 안 함). 구역 안 칸은 신4 가 그 자리에 그린 그대로 그리고(장식을 안 쓰는 칸이 다른 자리 그림을 빌려 오지 않게), 그 위에
+# 구4 레이어를 keep 파일의 sign 줄로 얹는다. 얹는 것:
+#   'part'  합성 레이어 1 이상 중 반투명 타일(불투명 픽셀 OBJECT_OPAQUE 미만)만: 빨래·줄처럼 바닥 위에 걸린 물건.
+#           구4 가 그 칸에 같이 둔 불투명 바닥 타일은 얹지 않는다.
+#   'all'   합성 레이어 1 이상 전부, 높이가 신4 와 다른 원본 타일 칸은 타일 전체: 불투명한 돌 탁자.
 OLD_OBJECTS = {
     'D#6': [
-        (47, 37, 49, 40),     # 가운데 섬 돌 탁자(구4 원본 타일 50, 높이 7): 신4 는 의자 둘만 두고 탁자를 뺌
-        (35, 60, 42, 70),     # 남쪽 마당 빨래 줄 세 줄(신4 는 빈 마당에 말뚝 둘)
-        (64, 53, 72, 57),     # 동쪽 물가 벽의 빨래(신4 는 맨 벽)
+        (47, 37, 49, 40, 'all'),      # 가운데 섬 돌 탁자(구4 원본 타일 50, 높이 7): 신4 는 의자 둘만 두고 탁자를 뺌
+        (35, 60, 42, 69, 'part'),     # 남쪽 마당 빨래 줄 세 줄(신4 는 빈 마당에 말뚝 둘)
+        (64, 53, 72, 57, 'part'),     # 동쪽 물가 벽의 빨래(신4 는 맨 벽)
     ],
+}
+OBJECT_OPAQUE = 0.95
+# 신4 배치 그림을 그대로 그리는 구역: 구4 맵 → [(x0, y0, x1, y1), ...]. 구4 와 신4 의 짜임이 달라 장식을 안 쓰는 칸이
+# 다른 자리 그림을 빌려 와 조각이 뒤섞이는 곳.
+NEW_AREA = {
+    # 바로아 북동쪽 무기점 건물 왼쪽 줄: 구4 는 야자 화분을 둔 돌 턱 계단, 신4 는 청록 돌길과 건물 기둥이라 갈색 바닥
+    # 조각·벽돌·화분이 섞여 그려졌다
+    'D#6': [(66, 25, 69, 38)],
 }
 # 장식 칸의 위 레이어 값에 붙여 두는 위 레이어 깊이(신4 칸 바이트 [1])의 자리
 TOP_SHIFT = 16
@@ -590,6 +609,24 @@ def cell_tiles(floor, main, top, comp):
     if top != 0xffff:
         ts.append(int(top))
     return ts
+
+
+def water_cells(main, comp, tiles_set):
+    """칸 레이어(원본 타일, 또는 합성의 레이어 전부)가 모두 tiles_set 의 타일인 칸(WATER_TILES)."""
+    out = np.zeros(main.shape, bool)
+    if not tiles_set:
+        return out
+    for v in np.unique(main).tolist():
+        if v >= 0xfffd:
+            continue
+        if v & 0x8000:
+            k = v & 0x7fff
+            ts_ = [int(t) for t in comp[k][:14] if t] if k < len(comp) else []
+        else:
+            ts_ = [v]
+        if ts_ and all(t in tiles_set for t in ts_):
+            out |= main == v
+    return out
 
 
 def spots(cells):
@@ -1004,7 +1041,7 @@ def main(argv):
                 best = max(by_tex.values())
                 # 가장 많은 무늬(같으면 가장 많은 타일이 든 무늬) 안에서 가장 많은 타일
                 fl = max(cnt[k].items(), key=lambda e: (by_tex[tex.get(e[0], e[0])] == best, e[1]))[0]
-            if cov(fl, k, 0xffff) < KEEP_BELOW or k in WATER_TILES.get(ts, ()):
+            if cov(fl, k, 0xffff) < KEEP_BELOW or water_cells(np.array([k]), comps[cp], WATER_TILES.get(ts)).any():
                 fl = 0xfffd
             t[k] = fl
         floors[ts, cp] = t
@@ -1193,9 +1230,8 @@ def main(argv):
                 on_water = (o >= 0x8000) & (ocomp[(o >> 6) & 0x1ff] != 0).any(-1) & ~((ov == nv) & (oc == nc))
                 water = water_sheet(new_main, comps[cp], N.tiles(ts)) & (main != 0xfffd) & ~oe
                 water &= (main == 0xfffe) | on_water
-                wt = list(WATER_TILES.get(ts, ()))
-                if wt:
-                    water |= ~nc & np.isin(nv, wt) & ~oe & (main != 0xfffd)
+                water |= water_cells(new_main, comps[cp], WATER_TILES.get(ts)) & (top == 0xffff) & ~oe & (main != 0xfffd)
+                water |= (oh <= 1) & np.isin(np.where(oc, 0x8000 | ov, ov), list(WATER_OLD.get(mt, ()))) & ~oe & (main != 0xfffd)
                 deco_water[deco] = list(zip(*np.nonzero(water)))
                 main = np.where(water, 0xfffd, main)
                 deco_fill[deco] = fill_placeholders(floor, main, top, key, floor_table(ts, cp))
@@ -1307,26 +1343,32 @@ def main(argv):
                 for (y, x), (f_, m_, t_) in pics.items():
                     floor[y, x], main[y, x], top[y, x] = f_, m_, t_
                 deco_nonblock[deco] += side
-                # OLD_OBJECTS: 신4 가 뺀 구4 물건은 그 칸의 신4 그림 위에 구4 타일로 얹는다(keep 파일의 sign 줄).
+                # OLD_OBJECTS·NEW_AREA 구역은 신4 배치 그림 그대로, OLD_OBJECTS 는 그 위에 구4 물건 레이어를 얹는다(keep 파일의 sign 줄).
                 objs = {}
                 lay_top = a[..., 6] | a[..., 7] << 8
                 lay_top = np.where(lay_top == 0xffff, 0xffff, lay_top | a[..., 1] << TOP_SHIFT)
                 lay_floor = a[..., 8] | a[..., 9] << 8
-                for x0, y0, x1, y1 in OLD_OBJECTS.get(mt, ()):
+                lay_floor = np.where(lay_floor == 0, 0xffff, lay_floor)
+                old_alpha = (old_t[..., 3] > 128).mean((1, 2))
+                areas = [r[:4] + (r[4],) for r in OLD_OBJECTS.get(mt, ())] + [r + (None,) for r in NEW_AREA.get(mt, ())]
+                for x0, y0, x1, y1, how in areas:
                     for y in range(y0, y1):
                         for x in range(x0, x1):
+                            if oe[y, x]:
+                                continue
+                            floor[y, x], main[y, x], top[y, x] = lay_floor[y, x], new_main[y, x], lay_top[y, x]
                             v = int(o[y, x])
+                            if how is None:
+                                continue
                             if v >= 0x8000:
-                                tl = [(int(t_), l) for l, t_ in enumerate(ocomp[(v >> 6) & 0x1ff]) if t_ and l >= 1]
-                            elif v < 0x4000 and oh[y, x] != nh[y, x]:
+                                tl = [(int(t_), l) for l, t_ in enumerate(ocomp[(v >> 6) & 0x1ff]) if t_ and l >= 1
+                                      and (how == 'all' or old_alpha[t_] < OBJECT_OPAQUE)]
+                            elif how == 'all' and oh[y, x] != nh[y, x]:
                                 tl = [((v >> 6) & 0xff, 0)]
                             else:
                                 tl = []
-                            if not tl:
-                                continue
-                            objs[x, y] = tl
-                            floor[y, x] = 0xffff if lay_floor[y, x] == 0 else lay_floor[y, x]
-                            main[y, x], top[y, x] = new_main[y, x], lay_top[y, x]
+                            if tl:
+                                objs[x, y] = tl
                 deco_objects[deco] = objs
                 depth = np.where(top == 0xffff, 0xffff, top >> TOP_SHIFT)
                 rec = np.stack([o, floor, main, top & 0xffff, depth], -1).astype('<u2')

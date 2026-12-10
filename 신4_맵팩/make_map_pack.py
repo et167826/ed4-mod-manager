@@ -224,6 +224,18 @@ NEW_AREA = {
     # 조각·벽돌·화분이 섞여 그려졌다
     'D#6': [(66, 25, 69, 38)],
 }
+# 장식을 안 쓰는 칸이 다른 자리 그림을 빌려 와 홀로 튀는 칸을 신4 배치 그림으로: 구4 맵 → [(x, y), ...].
+# 아래 COPY_PICTURE 와 함께 다른 규칙을 다 적용한 뒤에 그리고, 이 칸들이 다른 칸이 빌려 가던 그림을 바꾸지 않게 한다.
+NEW_SPOT = {
+    # 바로아 북동쪽 물길 오른쪽 청록 돌 마당 가운데의 어두운 벽돌 한 칸, 그 동쪽 돌 턱 밑 한 칸
+    'D#6': [(60, 33), (67, 38)],
+}
+# 신4 가 그린 칸 그림을 다른 칸에 옮겨 그림: 구4 맵 → [((원래 x, y), (옮길 x, y), 너비, 높이), ...]. 옮기는 그림은
+# 원래 칸이 엔진에서 그려지는 그대로(빌려 오는 칸이면 빌려 온 그림).
+COPY_PICTURE = {
+    # 바로아 북동쪽 무기점 건물의 두 벽 줄 왼쪽 끝 돌기둥 벽을 그 왼쪽 칸(구4 는 높은 벽돌 턱·벽, 신4 는 청록 바닥)에도
+    'D#6': [((68, 26), (66, 26), 2, 4), ((68, 31), (66, 31), 2, 4)],
+}
 # 장식 칸의 위 레이어 값에 붙여 두는 위 레이어 깊이(신4 칸 바이트 [1])의 자리
 TOP_SHIFT = 16
 # 물 판(water_sheet): 타일의 이 비율 이상이 반투명(불투명도 WATER_ALPHA 사이)이면 신4 의 물 판
@@ -1059,7 +1071,7 @@ def main(argv):
     deco_removed, deco_emblem, deco_floor, deco_stale, deco_fill, deco_nofloor = {}, {}, {}, {}, {}, {}
     deco_raised, deco_attached, deco_level, deco_water = {}, {}, {}, {}
     deco_nonblock, deco_cuttop, deco_moved, deco_oldarea = {}, {}, {}, {}
-    deco_objects = {}
+    deco_objects, deco_newspot = {}, {}
     emblems, boards = Emblems(N), Emblems(N, BOARD_REFS)
     deco_done = {}
     lines = []
@@ -1377,6 +1389,38 @@ def main(argv):
                             if tl:
                                 objs[x, y] = tl
                 deco_objects[deco] = objs
+                # NEW_SPOT·COPY_PICTURE: 엔진이 fffe 칸에 빌려 주는 그림(같은 구4 칸 값의 첫 장식 칸, 행 우선)을 먼저 적어 두고,
+                # 바꾼 뒤 빌려 주는 칸이 달라진 fffe 칸에는 전에 빌려 오던 그림을 직접 적는다.
+                def lenders():
+                    d_ = {}
+                    for j in np.nonzero(main.ravel() != 0xfffe)[0]:
+                        d_.setdefault(int(o.flat[j]), int(j))
+                    return d_
+                def drawn(y, x, d_):
+                    j = y * W + x if main[y, x] != 0xfffe else d_.get(int(o[y, x]))
+                    if j is None:
+                        k = int(key[y, x])
+                        return floor_table(ts, cp).get(k, 0xffff), k, 0xffff
+                    return floor.flat[j], main.flat[j], top.flat[j]
+                spot_new, spot_copy = NEW_SPOT.get(mt, ()), COPY_PICTURE.get(mt, ())
+                if spot_new or spot_copy:
+                    before = lenders()
+                    pics = {}
+                    for (sx, sy), (dx, dy), cw, ch in spot_copy:
+                        for j_ in range(ch):
+                            for i_ in range(cw):
+                                pics[dy + j_, dx + i_] = drawn(sy + j_, sx + i_, before)
+                    for x, y in spot_new:
+                        pics[y, x] = (lay_floor[y, x], new_main[y, x], lay_top[y, x])
+                    for (y, x), (f_, m_, t_) in pics.items():
+                        floor[y, x], main[y, x], top[y, x] = f_, m_, t_
+                    after = lenders()
+                    for y, x in zip(*np.nonzero(main == 0xfffe)):
+                        v = int(o[y, x])
+                        if before.get(v) != after.get(v) and before.get(v) is not None:
+                            j = before[v]
+                            floor[y, x], main[y, x], top[y, x] = floor.flat[j], main.flat[j], top.flat[j]
+                    deco_newspot[deco] = [(y, x) for y, x in pics]
                 depth = np.where(top == 0xffff, 0xffff, top >> TOP_SHIFT)
                 rec = np.stack([o, floor, main, top & 0xffff, depth], -1).astype('<u2')
                 rec.tofile(os.path.join(out, 'deco', deco + '.bin'))
@@ -1435,7 +1479,8 @@ def main(argv):
                             ('잘린 신4 위 레이어 물건을 뺌', deco_cuttop.get(deco, ())),
                             ('구4 막는 물건 자리에 신4 물건을 옮겨 그림', deco_moved.get(deco, ())),
                             ('부서진 구4 구역은 구4 타일로', deco_oldarea.get(deco, ())),
-                            ('신4 가 뺀 구4 물건을 얹음', [(y, x) for x, y in deco_objects.get(deco, {})])):
+                            ('신4 가 뺀 구4 물건을 얹음', [(y, x) for x, y in deco_objects.get(deco, {})]),
+                            ('홀로 튀는 칸·옮겨 그린 칸', deco_newspot.get(deco, ()))):
             for x, y, n in spots(cells):
                 change_report.append((tag(rid), kind, x, y, n))
         lines.append('scene\t%s\t%d\t%d\t%s\t%s' % (tag(rid), ts, cp, deco, keep))

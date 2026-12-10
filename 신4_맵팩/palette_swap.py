@@ -12,6 +12,13 @@
     표본이 적은 타일은 기본 색과 섞는다(SAMPLE_WEIGHT).
   - 같은 구4 타일 위에 신4 가 여러 가지를 그린 경우(필딘 왕궁 알현실의 붉은 융단은 다른 방의 갈색 바닥과 같은 구4 바닥
     타일 위): 칸마다 신4 평균색을 내어 가운데 값에서 OUTLIER 보다 먼 칸은 뺀다(남는 칸이 MAJORITY 이상일 때만).
+  - 신4 가 거의 투명하게 둔 자리(물·폭포 자리표시)는 빼서 그 색은 구4 그대로 둔다.
+  위 방법(배치 맞추기)은 짝 배치가 구4 와 많이 같을 때(layout_match LAYOUT_MIN 이상)만 쓴다. 색은 구4 타일셋의 타일마다
+  정하므로 같은 타일셋을 쓰는 장면은 한 파일을 함께 쓰고, 그중 한 맵이라도 배치가 맞으면 그 결과를 쓴다.
+배치가 맞는 맵이 없는 타일셋은 신4 가 같은 번호로 다시 그린 타일셋(합성표가 구4 와 같은 것)이 있을 때만 타일끼리 맞춘다
+(derive_by_tiles): 같은 번호 타일끼리 모양 상관이 MATCH_MIN 이상이면 밝기 순위로 색을 맞추고, 아닌 타일은 구4 색 그대로.
+모양으로 다른 번호·다른 타일셋의 타일을 찾아 맞추는 것은 모양이 우연히 비슷한 엉뚱한 타일(마을 돌바닥 ↔ 동굴 등)을
+골라 색이 틀어져서 쓰지 않는다. 둘 다 없으면 그 장면은 뺀다(구4 색 그대로).
 """
 import struct
 
@@ -21,6 +28,10 @@ W, H = 128, 80
 BASEPAL = bytes.fromhex('0000000c0106010d04070b0c0503090e060b030f090d0e0e060e0a030a06000602050204') + bytes(12)
 # 타일 표본 픽셀이 이만큼이면 타일 색과 기본 색을 반씩
 SAMPLE_WEIGHT = 256.0
+# 배치 맞추기를 쓰는 짝 배치의 높이+칸 일치 하한(report.tsv)
+LAYOUT_MIN = 0.6
+# 타일 맞추기: 모양을 볼 만한 타일(밝기 편차 노름), 짝으로 쓰는 상관, 타일셋으로 쓰는 상관 가운데 값, 타일 표본 가중
+TILE_SPREAD, MATCH_MIN, SET_MIN, TILE_WEIGHT = 50.0, 0.5, 0.6, 32.0
 # 칸 평균색이 가운데 값에서 이 거리(RGB) 넘게 떨어지면 다른 것을 그린 칸
 OUTLIER, MAJORITY = 20.0, 0.3
 
@@ -79,11 +90,12 @@ def old_picture(m, ts, cp):
 
 
 def new_picture(N, lay, ts, cp):
-    """신4 배치를 그린 RGB(바닥 → 칸(합성이면 번호 < 256 의 원본 타일은 바닥이 없을 때만, 레이어 0..13) → 위 레이어)."""
+    """신4 배치를 그린 RGB 와 덮인 정도 0..1(바닥 → 칸(합성이면 번호 < 256 의 원본 타일은 바닥이 없을 때만, 레이어 0..13) → 위 레이어)."""
     T = N.tiles(ts).astype(np.float32)
     C = N.comp(cp)
     a = N.layout(lay)
     img = np.zeros((H * 16, W * 16, 3), np.float32)
+    cover = np.zeros((H * 16, W * 16), np.float32)
 
     def put(y, x, t):
         if 0 <= t < len(T):
@@ -91,6 +103,8 @@ def new_picture(N, lay, ts, cp):
             al = s[..., 3:4] / 255
             v = img[y * 16:y * 16 + 16, x * 16:x * 16 + 16]
             v[:] = v * (1 - al) + s[..., :3] * al
+            c = cover[y * 16:y * 16 + 16, x * 16:x * 16 + 16]
+            c[:] = c + (1 - c) * al[..., 0]
     for y in range(H):
         for x in range(W):
             c = a[y, x]
@@ -108,7 +122,7 @@ def new_picture(N, lay, ts, cp):
                 put(y, x, main)
             if top != 0xffff:
                 put(y, x, top)
-    return img, a
+    return img, a, cover
 
 
 def lum(c):
@@ -116,23 +130,25 @@ def lum(c):
 
 
 def rank_colours(ix, rgb, pal):
-    """구4 색번호마다 밝기 순위가 같은 신4 픽셀들의 평균색과 픽셀 수."""
+    """구4 색번호마다 밝기 순위가 같은 신4 픽셀들의 평균색과 픽셀 수(픽셀 수가 다르면 순위를 비율로)."""
     order = np.lexsort((ix, lum(pal[ix])))
     s = rgb[np.argsort(lum(rgb), kind='stable')]
     ixs = ix[order]
-    return {int(i): (s[ixs == i].mean(0), int((ixs == i).sum())) for i in np.unique(ixs)}
+    at = ((np.arange(len(ixs)) + 0.5) * len(s) / len(ixs)).astype(int)
+    return {int(i): (s[at[ixs == i]].mean(0), int((ixs == i).sum())) for i in np.unique(ixs)}
 
 
 def derive(m, ts, cp, N, lay, nts, ncp):
     """({색번호: RGB} 기본, {(타일, 색번호): RGB}, 짝 칸 비율)."""
     pal = old_palette(ts)
     idx, tid, o = old_picture(m, ts, cp)
-    new, a = new_picture(N, lay, nts, ncp)
+    new, a, cover = new_picture(N, lay, nts, ncp)
     nh, nv, nc = a[..., 0], a[..., 4] | a[..., 5] << 8, (a[..., 2] & 2) > 0
     oc, oe = o >= 0x8000, (o >= 0x4000) & (o < 0x8000)
     ov = np.where(oc, (o >> 6) & 0x1ff, (o >> 6) & 0xff)
     same = ((o & 63) == nh) & (ov == nv) & (oc == nc) & ~oe
-    mask = np.kron(same, np.ones((16, 16), bool)) & (idx < 16)
+    # 신4 가 거의 투명하게 둔 자리(물·폭포: 신4 exe 가 따로 그림)는 빼서 그 색은 구4 그대로 남긴다
+    mask = np.kron(same, np.ones((16, 16), bool)) & (idx < 16) & (cover > 0.5)
     base = {}
     for i in range(1, 15):
         sel = mask & (idx == i)
@@ -159,11 +175,108 @@ def derive(m, ts, cp, N, lay, nts, ncp):
     return base, per, float(same.mean())
 
 
-def new_pair(N, lay):
-    """신4 배치를 쓰는 시나리오들의 (타일셋, 합성표) 중 가장 흔한 것."""
-    from collections import Counter
-    c = Counter((ts, cp) for _, _, l, ts, cp in N.scenarios() if l == lay)
-    return c.most_common(1)[0][0]
+def shape(lumi):
+    """(n,16,16) 밝기 → 평균을 뺀 단위 벡터와 편차 노름."""
+    x = lumi.reshape(len(lumi), -1).astype(np.float32)
+    x = x - x.mean(1, keepdims=True)
+    n = np.linalg.norm(x, axis=1)
+    return x / np.maximum(n, 1e-6)[:, None], n
+
+
+def tile_pairs(ts, new_sets):
+    """구4 타일셋과 같은 번호로 다시 그린 신4 타일셋(합성표가 구4 와 같은 것, new_sets = {번호: 타일}) 중 타일마다 같은
+    번호끼리 모양(밝기 16×16, 투명은 0) 상관의 가운데 값이 가장 큰 것: (가운데 값, 신4 타일셋, 타일마다 상관)."""
+    pal, oi = old_palette(ts), old_indices(ts)
+    l = lum(pal[oi])
+    l[oi == 15] = 0
+    fo, so = shape(l)
+    ok = so > TILE_SPREAD
+    best = (-1.0, None, None)
+    for nts, t in new_sets.items():
+        t = t[:256]
+        fn, sn = shape(lum(t[..., :3].astype(np.float32)) * (t[..., 3] / 255.0))
+        c = np.full(256, -1.0)
+        c[:len(fn)] = (fo[:len(fn)] * fn).sum(1)
+        c[:len(fn)][sn <= TILE_SPREAD] = -1
+        c[~ok] = -1
+        score = float(np.median(c[ok])) if ok.any() else -1.0
+        if score > best[0]:
+            best = (score, nts, c)
+    return best
+
+
+def derive_by_tiles(ts, new_tiles, corr):
+    """({색번호: RGB} 기본, {(타일, 색번호): RGB}, 짝 지은 타일 수). 같은 번호의 신4 타일이 거의 투명한(물 자리표시) 타일과
+    모양이 다른 타일은 줄을 쓰지 않아 구4 색 그대로 남는다(기본 줄도 쓰지 않음)."""
+    pal, oi = old_palette(ts), old_indices(ts)
+    got = {}
+    for k in range(256):
+        if corr[k] < MATCH_MIN:
+            continue
+        o, t = oi[k], new_tiles[k]
+        m, a = o != 15, t[..., 3] > 128
+        if m.sum() >= 8 and a.sum() >= 8:
+            got[k] = rank_colours(o[m], t[a][:, :3].astype(np.float32), pal)
+    base = {}
+    for i in range(15):
+        cs = [g[i] for g in got.values() if i in g]
+        if cs:
+            base[i] = sum(c * n for c, n in cs) / sum(n for _, n in cs)
+    fallback = {i: base.get(i, pal[i]) for i in range(16)}
+    per = {}
+    for k, g in got.items():
+        for i, (c, n) in g.items():
+            if i < 15:
+                w = n / (n + TILE_WEIGHT)
+                per[(k, i)] = w * c + (1 - w) * fallback[i]
+    return {}, per, len(got)
+
+
+def layout_match(m, N, lay):
+    """구4 맵과 신4 배치 lay 에서 높이·칸 값이 같은 칸의 비율. 빈 칸과 맵의 1/5 넘게 깔린 칸 값(맵 바깥을 채운 칸)은
+    세지 않는다."""
+    o = np.frombuffer(m[:W * H * 2], '<u2').reshape(H, W).astype(np.int32)
+    a = N.layout(lay)
+    oc, oe = o >= 0x8000, (o >= 0x4000) & (o < 0x8000)
+    ov = np.where(oc, (o >> 6) & 0x1ff, (o >> 6) & 0xff)
+    hit = ((o & 63) == a[..., 0]) & (ov == (a[..., 4] | a[..., 5] << 8)) & (oc == ((a[..., 2] & 2) > 0))
+    vals, cnt = np.unique(o, return_counts=True)
+    look = ~oe & ~np.isin(o, vals[cnt > W * H // 5])
+    return float(hit[look].sum() / max(1, look.sum()))
+
+
+def choose(items, ts, N, by_layout, closest, numbered):
+    """구4 타일셋 하나의 색: (기본, 타일별, 설명) 또는 (None, None, 뺀 까닭).
+    items = 그 타일셋을 쓰는 장면들의 (맵, 합성표, 짝 신4 배치 또는 None). by_layout[배치] = 그 배치를 쓰는 (신4 타일셋,
+    합성표)들, closest(후보들) = 구4 타일과 색이 가장 가까운 것(밤·낮 판 고르기), numbered = 구4 와 같은
+    번호로 다시 그린 신4 타일셋들 {번호: 타일}.
+    짝 배치가 맞는(layout_match LAYOUT_MIN 이상) 맵이 있으면 그 맵들로 배치 맞추기(앞 맵의 색이 먼저), 없으면 같은 번호
+    타일 맞추기, 둘 다 없으면 뺀다."""
+    base, per, notes = None, {}, []
+    seen = set()
+    for m, cp, lay in items:
+        if lay is None or (id(m), lay) in seen:
+            continue
+        seen.add((id(m), lay))
+        same = layout_match(m, N, lay)
+        if same < LAYOUT_MIN:
+            continue
+        nts, ncp = closest(by_layout[lay])
+        b, p, _ = derive(m, ts, cp, N, lay, nts, ncp)
+        if base is None:
+            base = b
+        for k, v in p.items():
+            per.setdefault(k, v)
+        notes.append('배치 %d(신4 타일셋 %d, 칸 일치 %.2f)' % (lay, nts, same))
+    if base is not None:
+        return base, per, '배치 맞추기: ' + ', '.join(notes)
+    score, nts, corr = tile_pairs(ts, numbered)
+    if nts is None:
+        return None, None, '짝 신4 배치가 구4 와 다르고(칸 일치 %.2f 미만) 같은 번호로 다시 그린 신4 타일셋도 없음' % LAYOUT_MIN
+    if score < SET_MIN:
+        return None, None, '같은 번호의 신4 타일셋 %d 의 모양이 구4 와 다름(상관 %.2f)' % (nts, score)
+    base, per, n = derive_by_tiles(ts, numbered[nts], corr)
+    return base, per, '같은 번호 타일 맞추기(신4 타일셋 %d, 상관 %.2f, 타일 %d)' % (nts, score, n)
 
 
 def write(path, base, per):

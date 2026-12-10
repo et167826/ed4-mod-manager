@@ -580,6 +580,18 @@ def colour_dist(old_t, new_t):
     return float(np.median(np.abs(mo - mn)[ok].sum(1)))
 
 
+def colour_copy(old_t, new_t):
+    """신4 타일 0..255 가 구4 타일을 색만 바꿔 옮긴 사본인가: 구4 픽셀 색마다 같은 자리 신4 색이 한 가지."""
+    n = min(len(old_t), len(new_t), 256)
+    o = old_t[:n, ..., :3].reshape(-1, 3).astype(np.int32)
+    w = new_t[:n, ..., :3].reshape(-1, 3).astype(np.int32)
+    ok = old_t[:n, ..., 3].reshape(-1) > 0
+    ko = (o[:, 0] << 16 | o[:, 1] << 8 | o[:, 2])[ok]
+    kw = (w[:, 0] << 16 | w[:, 1] << 8 | w[:, 2])[ok]
+    pairs = np.unique(np.stack([ko, kw], 1), axis=0)
+    return len(pairs) == len(np.unique(ko))
+
+
 def sign_overlays(o, cp_old, ts_old, opaque):
     """간판 칸: {(x, y): [(타일, 깊이), ...]} — 칸에 보이는 SIGNS 타일과 그 합성 레이어 깊이(원본 타일은 0).
     엔진은 그 칸을 신4 로 그린 위에 이 구4 타일만 얹는다(바닥·벽은 신4 이웃과 같게)."""
@@ -1533,6 +1545,12 @@ def main(argv):
         cands |= {(t2, c) for t, c in cands if night_ts(t) for t2 in by_comp[c] if not night_ts(t2)}
         old_t = old_tiles_rgba(ts_old)
         ts, cp = min(cands, key=lambda c: (colour_dist(old_t, N.tiles(c[0])), c))
+        # 신4 타일셋이 구4 타일을 색만 옮긴 사본(구4 색 하나가 늘 같은 신4 색 하나, 256 타일 전부)이고 신4 배치·합성표도
+        # 구4 와 같으면 신4 가 다시 그리지 않은 맵이다(길 J#26: 신4 배치 172·타일셋 53, 시나리오 RD24000 은 251바이트로
+        # 이벤트가 없음). 팩에 넣으면 구4 그림을 색만 바꿔 그리면서 op 24 물 움직임만 잃으므로 뺀다.
+        if bl and bl[0] >= 0.999 and colour_copy(old_t, N.tiles(ts)):
+            report.append((tag(rid), mt, bl[1], '%.4f' % bl[0], '-', '-', '제외(구4 사본: 신4 가 다시 그리지 않음)'))
+            continue
         if ts not in tiles_done:
             t = N.tiles(ts)
             n = len(t)

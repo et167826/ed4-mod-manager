@@ -175,6 +175,9 @@ OLD_AREA = {
     # 189 는 멀쩡한 종탑이고 이 구역과 맞는 다른 신4 배치가 없다(값 일치 0.52, 다른 배치는 0.01 이하)
     'B#11': [(0, 0, 24, 16)],
     'G#97': [(0, 0, 24, 16)],
+    # 바로아 남동쪽 마법 길드 줄의 높은 벽 앞면(창 둘 난 벽, 아치 문, 갈고리, 간판 둘레 기둥): 신4 배치 192 는 같은
+    # 높이로 벽을 낮게 다시 지어 창·문이 없고, 간판 둘레는 신4 그림이 어긋나 판석 조각이 남는다
+    'D#6': [(45, 53, 67, 59)],
 }
 # 신4 그림을 옮겨 그리는 자리: 구4 맵 → [((원래 x, y), (옮길 x, y), 너비, 높이), ...]
 MOVE = {
@@ -193,8 +196,12 @@ WATER_TILES = {
 # 바로아는 섬·건물 둘레 물길의 그늘 진 물(69·6d·6e·6f·7d·7e·7f·9b)과 물결(bb·ca, 합성 1ea·1ec·1ee)을 신4 가 물에 잠긴
 # 벽돌 벽·돌 바닥으로 다시 그린 곳이 있어, 신4 그림으로 두면 물 대신 벽과 돌이 보인다. 물에 닿은 벽 밑동(59·49 등)은
 # 신4 벽 그대로.
+# 장식 파일이 없는 장면(신4 배치가 달라 칸 번호로만 그리는 장면)은 keep 파일에 이 칸을 통째로 구4 로 그리는 줄을 넣는다.
+# 바로아 성 앞 시가(D#15)는 신4 가 물길을 메워 광장으로 만들어, 같은 번호의 신4 합성이 마른 돌 바닥이다.
+_BARROA_WATER = {0x69, 0x6d, 0x6e, 0x6f, 0x7d, 0x7e, 0x7f, 0x9b, 0xbb, 0xca, 0x81ea, 0x81ec, 0x81ee}
 WATER_OLD = {
-    'D#6': {0x69, 0x6d, 0x6e, 0x6f, 0x7d, 0x7e, 0x7f, 0x9b, 0xbb, 0xca, 0x81ea, 0x81ec, 0x81ee},
+    'D#6': _BARROA_WATER,
+    'D#15': _BARROA_WATER,
 }
 # 신4 가 뺀 구4 물건을 신4 그림 위에 구4 타일로 얹는 자리: 구4 맵 → [(x0, y0, x1, y1, 얹는 것), ...] (x1·y1 은 포함
 # 안 함). 구역 안 칸은 신4 가 그 자리에 그린 그대로 그리고(장식을 안 쓰는 칸이 다른 자리 그림을 빌려 오지 않게), 그 위에
@@ -1380,10 +1387,15 @@ def main(argv):
         so, names = sign_overlays(o, cp_arr, ts_old, old_t[..., 3] > 128)
         for c, tl in deco_objects.get(deco, {}).items():
             so[c] = so.get(c, []) + tl
+        if deco == '-' and mt in WATER_OLD:
+            _, oh_, ov_, oc_, oe_ = old_cells(O.rec(w[0]))
+            wet = (oh_ <= 1) & np.isin(np.where(oc_, 0x8000 | ov_, ov_), list(WATER_OLD[mt])) & ~oe_
+            for y, x in zip(*np.nonzero(wet)):
+                so[int(x), int(y)] = []
         keep = tag(rid).replace('#', '_')
         with open(os.path.join(out, 'keep', keep + '.txt'), 'w', encoding='ascii') as f:
             for (x, y), tl in sorted(so.items(), key=lambda e: (e[0][1], e[0][0])):
-                f.write('%d %d sign %s\n' % (x, y, ' '.join('%d:%d' % e for e in tl)))
+                f.write(('%d %d sign %s' % (x, y, ' '.join('%d:%d' % e for e in tl))).rstrip() + '\n')
         # 구4 타일로 그리는 칸(신4 자리표시: 덮는 비율이 낮은 칸) 수
         rec = deco_recs.get(deco)
         ft = floor_table(ts, cp)

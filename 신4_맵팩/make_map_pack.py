@@ -33,7 +33,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   maps.tsv          anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>: 신4 타일 애니메이션(배치 효과표 종류 0,
                     시나리오 op 0c). 합성 c 칸은 c + 걸음×i 프레임으로 그린다(엔진 map_pack.h)
   water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
-  water/sea.png, water/sea_pal.png  신4 바다(효과 종류 24)의 빛 그림 256×256(값은 빨강)과 색 512×64(알파 = 불투명도)
+  water/sea.png, water/sea_pal.png  효과 종류 24(이계 하늘)의 빛 그림 256×256(값은 빨강)과 색 512×64(알파 = 불투명도)
   tiles/tNNN.png    타일셋, 16타일씩 한 줄, RGBA
   tiles/tNNN.mask   줄마다 '타일 비트'(16진, 비트 256개 = 64자리, 픽셀 0 이 첫 자리 맨 위 비트): 플래그 0x20 타일의
                     색 비트 15 픽셀(합성 겹치기에서 밑 레이어를 지우는 자리)
@@ -1099,16 +1099,23 @@ def water_slots(effects):
     return m
 
 
-# 신4 바다(엔진 src/map_sea.h): 효과표 종류 24(ED4_XP.exe 433640, 세타 항만 배치 388)는 텍스처 슬롯 0 에 반짝임을 그리고
+# 효과표 종류 24(엔진 src/map_sea.h, ED4_XP.exe 433640, 최종 장면 배치 457·477~479 와 TS00005 의 388)는 텍스처 슬롯 0 에 반짝임을 그리고
 # (433c50, 어둡게 하지 않음) 물 칸 위에 빛을 얹는다(4337a0·4374f0). 빛 그림은 EFFECT.DAT 0x38(272×256 값, 뒤 16 열은
 # 앞 16 열의 되풀이), 색은 0x39(512색 × 64 줄 RGB555 와 0..32 불투명도 면, 불투명도는 모든 줄이 같다). 둘 다 8바이트
 # 머리(u32 너비, u32 높이) 뒤. 팩은 water/sea.png(256×256, 값은 빨강)와 water/sea_pal.png(512×64, 불투명도는
 # 0..32 를 ×255>>5 한 알파, 첫 줄 것)로 옮긴다.
 SEA_EFFECT = 24
+# 물을 다른 신4 배치에서 가져오는 배치. 388(시나리오 TS00005, 구4 D#3 의 짝 386·387)은 세타 본 맵 배치 196(TN37000·
+# 37005·37010·37015)의 사본(높이 99.8%, 칸 97.5% 같음)이다. TS 시나리오는 모두 마을 배치의 사본에 대사 없는 짧은
+# 스크립트(388 은 212바이트, 인물 '도구점 안주인' 하나)이고, 388 의 효과표는 종류 24 하나뿐이다. 종류 24 는 그 밖에
+# 최종 장면 배치(457: EV05100·EV05101, 477~479: CV19005·CV19105·CV19205)에만 있는 이계의 하늘 효과다. 388 의
+# 물 자리표시 타일(9b: 불투명도 16 → 슬롯 16, bb·ab)은 196 이 종류 2 로 채우는 슬롯 0·16 에 맞춰져 있어, 평소의
+# 세타 항만 물은 196 의 종류 2 다.
+WATER_LAYOUT = {388: 196}
 
 
 def sea_effect(N, lay):
-    """배치 lay 의 효과표에 종류 24(바다)가 있는가."""
+    """배치 lay 의 효과표에 종류 24 가 있는가."""
     b = N.map(lay)
     off = 4 + 128000
     if not b or len(b) < off + 4:
@@ -1120,7 +1127,7 @@ def sea_effect(N, lay):
 
 
 def engine_slots(N, lay):
-    """배치 lay 에서 엔진이 채우는 텍스처 슬롯 비트(물 텍스처, 바다는 슬롯 0)."""
+    """배치 lay 에서 엔진이 채우는 텍스처 슬롯 비트(물 텍스처, 종류 24 는 슬롯 0)."""
     return water_slots(water_effects(N, lay)) | (1 if sea_effect(N, lay) else 0)
 
 
@@ -1468,9 +1475,11 @@ def main(argv):
         return m or 0
 
     def scene_water(ts, cp, lay):
-        """장면에 넣는 물: 장면의 신4 배치(lay, 그 배치가 이 짝을 쓰면)의 물 전부, 아니면 짝을 쓰는 배치 하나에서
-        pair_slots 의 슬롯만. [(배치, 번호, 인자)]."""
+        """장면에 넣는 물: 장면의 신4 배치(lay, 그 배치가 이 짝을 쓰면)의 물 전부(WATER_LAYOUT 이면 그 배치의 물),
+        아니면 짝을 쓰는 배치 하나에서 pair_slots 의 슬롯만. [(배치, 번호, 인자)]."""
         if lay is not None and (ts, cp) in by_layout[lay]:
+            if lay in WATER_LAYOUT:
+                return [(WATER_LAYOUT[lay], k, e) for k, e in water_effects(N, WATER_LAYOUT[lay])]
             return [(lay, k, e) for k, e in water_effects(N, lay)]
         slots = pair_slots(ts, cp)
         if not slots:
@@ -1481,9 +1490,10 @@ def main(argv):
         return []
 
     def scene_sea(ts, cp, lay):
-        """장면에 넣는 바다(종류 24)의 배치, 없으면 None. scene_water 와 같이 장면의 신4 배치, 아니면 짝을 쓰는 배치
-        모두가 슬롯 0 을 채울 때 그 가운데 바다가 있는 배치."""
+        """장면에 넣는 종류 24 의 배치, 없으면 None. scene_water 와 같이 장면의 신4 배치, 아니면 짝을 쓰는 배치
+        모두가 슬롯 0 을 채울 때 그 가운데 종류 24 가 있는 배치."""
         if lay is not None and (ts, cp) in by_layout[lay]:
+            lay = WATER_LAYOUT.get(lay, lay)
             return lay if sea_effect(N, lay) else None
         if not pair_slots(ts, cp) & 1:
             return None
@@ -2102,7 +2112,9 @@ def main(argv):
             name = '%d_%d' % (l2, k)
             if name not in water_done:
                 os.makedirs(os.path.join(out, 'water'), exist_ok=True)
-                Image.fromarray(water_source(N, l2, N.tiles(ts), comps[cp], e[9]), 'RGB').save(
+                # 원본 칸은 그 배치의 타일셋·합성표로 그린다(WATER_LAYOUT 은 장면과 다른 짝)
+                sts, scp = (ts, cp) if (ts, cp) in by_layout[l2] else sorted(by_layout[l2])[0]
+                Image.fromarray(water_source(N, l2, N.tiles(sts), comps[scp] if scp in comps else N.comp(scp), e[9]), 'RGB').save(
                     os.path.join(out, 'water', name + '.png'))
                 water_done.add(name)
             lines.append('water\t%s\t%s\t%s%s' % (tag(rid), '\t'.join(str(v) for v in e[:9]), name,
@@ -2174,7 +2186,7 @@ def main(argv):
         f.write('#   palette <구4 장면> <palette/ 의 색 파일>  (구4 타일 그대로, 색만 신4 쪽으로)\n')
         f.write('#   anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>  (신4 타일 애니메이션)\n')
         f.write('#   water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <water/ 의 원본>  (엔진이 그리는 신4 물)\n')
-        f.write('#   sea <구4 장면> <water/ 의 바다 그림>  (엔진이 그리는 신4 바다, 효과 종류 24)\n')
+        f.write('#   sea <구4 장면> <water/ 의 그림>  (엔진이 그리는 효과 종류 24)\n')
         f.write('\n'.join(lines) + '\n')
     with open(os.path.join(out, 'report.tsv'), 'w', encoding='utf-8-sig') as f:
         f.write('장면\t맵\t신4 배치\t높이+칸 일치\t높이 일치\t칸 일치\t짝\n')

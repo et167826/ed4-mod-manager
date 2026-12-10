@@ -1,9 +1,9 @@
 """Lantern 신4 맵 팩 만들기.
 
-사용: python -X utf8 make_map_pack.py <구4 게임 폴더(DATA_A.DAT …)> <신4 LIB 폴더> <팩 출력 폴더> [--all]
-(--all = EXCLUDED 장면도 넣음, 비교·시험용)
-신4 가 다시 만든 맵 중 PALETTE_SWAP 의 맵(필딘 왕궁)은 구4 타일·배치 그대로 색만 신4 쪽으로 바꾼다(palette_swap.py,
-maps.tsv 의 palette 줄과 palette/<이름>.txt).
+사용: python -X utf8 make_map_pack.py <구4 게임 폴더(DATA_A.DAT …)> <신4 LIB 폴더> <팩 출력 폴더> [--all | --exclude 장면,…]
+(--all = EXCLUDED 장면도 넣음, 비교·시험용. --exclude C#0,C#1 = EXCLUDED 대신 이 장면들만 뺌)
+신4 가 다시 만든 맵은 구4 타일·배치 그대로 색만 신4 쪽으로 바꾼다(palette_swap.py, maps.tsv 의 palette 줄과
+palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 
 구4 장면마다 신4 타일셋·합성표 짝을 정하고, 칸 배치가 같은 맵은 신4 가 그 자리에 그린 칸(바닥·칸·위 레이어)을
 칸마다 뽑는다. 충돌·높이·칸 값은 구4 그대로(엔진이 구4 맵을 쓰고 그림만 바꾼다).
@@ -41,7 +41,8 @@ maps.tsv 의 palette 줄과 palette/<이름>.txt).
   collision.tsv     장면마다 신4 장식과 구4 높이 마스크가 다른 칸 수(장식 대신 같은 번호 합성으로 그린 칸)와
                     같은 번호 합성도 마스크가 달라 남은 칸 수
   keep.tsv          장면마다 구4 간판 칸 수, 자리표시라 구4 로 그리는 칸 수와 그중 신4 가 아무것도 그리지 않는 칸(맵 바깥) 수,
-                    신4 문장을 옆 벽 칸으로 덮은 칸 수, 신4 가 비운 구4 물건 칸 수
+                    신4 문장을 옆 벽 칸으로 덮은 칸 수, 신4 가 비운 구4 물건 칸 수, 구4 배치에 맞춘 신4 바닥 무늬 칸 수
+  changes.tsv       장면마다 문장 덮기·바닥 무늬 맞추기로 바꾼 자리(이어진 칸 덩어리의 가운데 칸과 칸 수)
 """
 import hashlib
 import os
@@ -72,9 +73,11 @@ COMP_MIN, COMP_MIN_DECO = 0.75, 0.5
 # 높이 일치율이 하한보다 낮은 맵, 그리고 필딘 왕궁(A#23, 신4 가 전부 새로 지음)
 SAME_MIN, SAME_HEIGHT_MIN = 0.8, 0.9
 REBUILT = {'A#23'}
-# 신4 가 다시 만든 맵 중 구4 타일·배치는 그대로 두고 색만 신4 짝 배치 쪽으로 바꾸는 맵: 구4 맵 → 신4 배치(palette_swap.py).
-# 필딘 왕궁(A#21·A#22 가 쓰는 맵, 신4 TN07000 등의 배치 181)
-PALETTE_SWAP = {'A#23': 181}
+# 신4 가 다시 만든 맵은 구4 타일·배치 그대로 두고 색만 신4 쪽으로 바꾼다(palette_swap.py, palette.tsv). 그러지 않는 장면:
+PALETTE_SKIP = {
+    # B#19·G#108 과 같은 맵(배치 246)의 온통 푸른 판인데 신4 에는 그 판이 없어 낮 색이 된다
+    'D#63': '신4 에 같은 판이 없음(B#19 맵의 푸른 판)',
+}
 # 신4 에 같은 그림이 없는 장면: C#8 은 C#2 마을의 눈 덮인 판인데 신4 배치(211)에는 여름 타일셋만 있다
 NO_NEW4_LOOK = {'C#8'}
 # 신4 칸 그림이 이 비율보다 덜 덮으면 구4 타일로 그린다(물·폭포 자리표시)
@@ -132,6 +135,19 @@ EMBLEM_REFS = [
 EMBLEM_MASK, EMBLEM_CORR = 0.75, 0.9
 # 신4 가 치우거나 옮긴 구4 물건 덩어리로 보는 최대 칸 수(장식 맵, removed)
 OBJECT_MOST = 100
+# 구4 간판에서 이만큼(가로 칸) 안의 문장 칸은 간판이 붙은 벽으로 덮는다(emblem_cover)
+EMBLEM_NEAR = 6
+# 땅 무늬 조각 바꾸기(floor_fragments, floor_textures):
+#   FLOOR_PERIOD 무늬 자리 주기(신4 땅 무늬 2·3칸의 공배수), FLOOR_JOIN 두 타일을 한 무늬로 보는 맞닿은 횟수 비율,
+#   FLOOR_CUT 테두리 없이 잘린 무늬로 볼 가장자리 칸 비율, FLOOR_OPEN 열린 땅의 조각으로 볼 둘레 비율,
+#   FLOOR_MINOR 조각 무늬 칸 수 상한(둘레 무늬 칸 수에 대한 비율), FLOOR_EMPTY 빈 칸 레이어로 볼 불투명 픽셀 비율,
+#   FLOOR_PIECE_MOST 조각 최대 칸 수, FLOOR_PLAIN 되풀이 무늬로 볼 비율
+FLOOR_PERIOD, FLOOR_JOIN, FLOOR_CUT, FLOOR_OPEN, FLOOR_MINOR, FLOOR_EMPTY = 6, 0.7, 0.8, 0.5, 0.3, 0.05
+FLOOR_PIECE_MOST, FLOOR_PLAIN = 300, 0.7
+# 신4 가 안 쓰는 번호라 구4 로 그릴 덩어리 최소 칸 수
+STALE_MIN = 8
+# 자리표시·바닥 없는 칸 채우기(fill_placeholders, fill_floor): 그림을 찾는 거리
+FILL_NEAR = 4
 
 # 구4 그림으로 남기는 간판 타일(128바이트 sha1): 소드 길드·마법 길드·알선소. 그 밖의 칸은 모두 신4 그림.
 # 같은 그림이 여러 마을 타일셋에 들어 있어 sha1 로 찾는다. 기준 타일셋 번호는 그림을 확인한 곳.
@@ -458,10 +474,32 @@ def cell_tiles(floor, main, top, comp):
     return ts
 
 
-def emblem_cover(floor, main, top, comp, emblem, oh, o, ft):
-    """신4 문장 타일이 보이는 칸을 같은 줄의 가장 가까운 칸(구4 높이가 같고 문장이 없는 칸)의 신4 그림으로 바꾼다.
+def spots(cells):
+    """칸 목록을 8방향으로 이은 덩어리마다 (가운데 x, 가운데 y, 칸 수)."""
+    left, out = set(cells), []
+    while left:
+        stack = [left.pop()]
+        comp = []
+        while stack:
+            y, x = stack.pop()
+            comp.append((y, x))
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if (y + dy, x + dx) in left:
+                        left.discard((y + dy, x + dx))
+                        stack.append((y + dy, x + dx))
+        ys, xs = zip(*comp)
+        out.append(((min(xs) + max(xs)) // 2, (min(ys) + max(ys)) // 2, len(comp)))
+    return sorted(out, key=lambda e: (e[1], e[0]))
+
+
+def emblem_cover(floor, main, top, comp, emblem, oh, o, ft, signs):
+    """신4 문장 타일이 보이는 칸을 옆 벽 그림으로 덮는다. 바꾼 칸 목록.
+    구4 간판(signs) 가까이(가로 EMBLEM_NEAR 칸, 세로 2칸 안)의 문장 칸은 간판이 붙은 벽을 그대로 잇는다: 간판 줄에서 간판
+    바로 왼쪽(없으면 오른쪽)의 문장 없는 칸을 찾아 그 세로줄의 같은 줄 칸 그림을 쓴다(윗줄은 윗줄, 아랫줄은 아랫줄).
+    그 밖의 문장 칸은 같은 줄의 가장 가까운 칸(구4 높이가 같고 문장이 없는 칸) 그림을 쓴다.
     장식을 쓰지 않는 칸(fffe: 구4 칸 번호의 신4 합성과 기본 바닥 ft 로 그림)도 그 그림에 문장이 있으면 바꾸고, 그런 칸도
-    옆 칸 그림으로 쓴다. 바꾼 칸 수."""
+    옆 칸 그림으로 쓴다."""
     def picture(y, x):
         """(바닥, 칸, 위) 또는 None(구4 타일로 그리는 칸)."""
         if main[y, x] == 0xfffd:
@@ -477,18 +515,231 @@ def emblem_cover(floor, main, top, comp, emblem, oh, o, ft):
 
     pic = {(y, x): picture(y, x) for y in range(H) for x in range(W)}
     has = {k for k, p in pic.items() if p and emblem.intersection(cell_tiles(*p, comp))}
+    sign = {(y, x) for x, y in signs}
+
+    def plain(y, x):
+        return 0 <= x < W and (y, x) not in has and (y, x) not in sign and pic[y, x] is not None
+
+    def wall_column(sy, sx):
+        """간판 칸 (sy, sx) 이 붙은 벽: 간판 줄에서 간판 바로 왼쪽(없으면 오른쪽)의 문장 없는 칸 세로줄."""
+        xl = sx
+        while (sy, xl - 1) in sign:
+            xl -= 1
+        xr = sx
+        while (sy, xr + 1) in sign:
+            xr += 1
+        for start, step in ((xl - 1, -1), (xr + 1, 1)):
+            for d in range(EMBLEM_NEAR):
+                c = start + step * d
+                if plain(sy, c):
+                    return c
+        return None
+
     src = {}
     for y, x in has:
+        near = [(abs(sx - x) + abs(sy - y), sy, sx) for sy, sx in sign
+                if abs(sx - x) <= EMBLEM_NEAR and abs(sy - y) <= 2]
+        if near:
+            _, sy, sx = min(near)
+            c = wall_column(sy, sx)
+            if c is not None and plain(y, c):
+                src[y, x] = pic[y, c]
+                continue
         for d in range(1, 6):
             for xx in (x - d, x + d):
-                if 0 <= xx < W and (y, xx) not in has and pic[y, xx] and oh[y, xx] == oh[y, x]:
+                if plain(y, xx) and oh[y, xx] == oh[y, x]:
                     src[y, x] = pic[y, xx]
                     break
             if (y, x) in src:
                 break
     for (y, x), (f, m, t) in src.items():
         floor[y, x], main[y, x], top[y, x] = f, m, t
-    return len(src)
+    return list(src)
+
+
+def fill_placeholders(floor, main, top, key, ft):
+    """장식을 쓰지 않는 칸(fffe) 중 기본 바닥표가 구4 타일로 그리라는(fffd: 신4 그 번호 타일이 자리표시) 원본 타일 칸을,
+    FILL_NEAR 칸 안의 가장 가까운 같은 구4 칸 값의 장식 칸(신4 가 그 자리에 그린 그림) 그림으로 채운다. 높이가 달라 장식을
+    못 쓴 칸이 구4 땅 무늬로 튀어 보이는 것(현자의 관 북쪽 문 둘레)을 막는다. 바꾼 칸 목록. 물처럼 신4 도 자리표시로
+    두는 번호는 같은 번호 장식 칸도 자리표시라 그대로 남는다."""
+    src = {}
+    for y, x in zip(*np.nonzero(main == 0xfffe)):
+        k = int(key[y, x])
+        if k >= 0x8000 or ft.get(k, 0xffff) != 0xfffd:
+            continue
+        best = None
+        for yy in range(max(0, y - FILL_NEAR), min(H, y + FILL_NEAR + 1)):
+            for xx in range(max(0, x - FILL_NEAR), min(W, x + FILL_NEAR + 1)):
+                if int(key[yy, xx]) == k and main[yy, xx] < 0xfffd:
+                    d = abs(yy - y) + abs(xx - x)
+                    if best is None or d < best[0]:
+                        best = (d, yy, xx)
+        if best:
+            src[y, x] = best[1:]
+    for (y, x), (yy, xx) in src.items():
+        floor[y, x], main[y, x], top[y, x] = floor[yy, xx], main[yy, xx], top[yy, xx]
+    return [(int(y), int(x)) for y, x in src]
+
+
+def fill_floor(floor, main, top, key, ft):
+    """장식을 쓰지 않는 칸(fffe) 중 기본 바닥표에 바닥이 없는(신4 배치가 그 번호를 쓰지 않아 통계가 없는) 칸은 신4 합성만
+    바닥 없이 그려져, 반투명 그림자 픽셀이 검게 나온다(세타 창고 술통 옆 검은 초승달·잘린 모서리). 그런 칸을 장식
+    칸으로 바꿔 구4 칸 값의 신4 합성·타일을 그대로 쓰고, 바닥은 FILL_NEAR 칸 안의 가장 가까운(같은 줄 우선) 바닥 있는
+    칸의 바닥을 깐다. 바꾼 칸 목록."""
+    def floor_at(y, x):
+        if main[y, x] == 0xfffd:
+            return None
+        if main[y, x] == 0xfffe:
+            f = ft.get(int(key[y, x]), 0xffff)
+            return None if f in (0xffff, 0xfffd) else f
+        return None if floor[y, x] == 0xffff else int(floor[y, x])
+    src = {}
+    for y, x in zip(*np.nonzero(main == 0xfffe)):
+        k = int(key[y, x])
+        if ft.get(k, 0xffff) != 0xffff:
+            continue
+        best = None
+        for yy in range(max(0, y - FILL_NEAR), min(H, y + FILL_NEAR + 1)):
+            for xx in range(max(0, x - FILL_NEAR), min(W, x + FILL_NEAR + 1)):
+                f = floor_at(yy, xx)
+                if f is not None:
+                    d = (abs(yy - y) * 2 + abs(xx - x), yy, xx)
+                    if best is None or d < best[0]:
+                        best = (d, f)
+        if best:
+            src[y, x] = (best[1], k)
+    for (y, x), (f, k) in src.items():
+        floor[y, x], main[y, x], top[y, x] = f, k, 0xffff
+    return [(int(y), int(x)) for y, x in src]
+
+
+def floor_textures(surf, cand):
+    """땅 타일 → 무늬 번호. 위아래·옆으로 붙은 횟수가 두 타일 중 적은 쪽 개수의 FLOOR_JOIN 이상인 타일끼리 한 무늬
+    (되풀이 무늬의 타일들, 깔개와 그 테두리·둘레 바닥). 무늬가 다른 땅이 맞닿은 경계는 그보다 훨씬 드물다."""
+    freq = Counter(surf[cand].tolist())
+    adj = Counter()
+    for a, b, m in ((surf[:, :-1], surf[:, 1:], cand[:, :-1] & cand[:, 1:]),
+                    (surf[:-1], surf[1:], cand[:-1] & cand[1:])):
+        for p, q in zip(a[m].tolist(), b[m].tolist()):
+            if p != q:
+                adj[min(p, q), max(p, q)] += 1
+    parent = {t: t for t in freq}
+
+    def find(t):
+        while parent[t] != t:
+            parent[t] = parent[parent[t]]
+            t = parent[t]
+        return t
+    for (p, q), n in adj.items():
+        if n >= FLOOR_JOIN * min(freq[p], freq[q]):
+            parent[find(p)] = find(q)
+    return {t: find(t) for t in freq}
+
+
+def floor_fragments(floor, main, top, o, tiles):
+    """열린 땅 한가운데 신4 가 다른 무늬로 깐 조각(필딘 광장 회색 둥근 포장 속의 밝은 네모 포장 등)을 둘레 땅으로
+    바꾼다. 바꾼 칸 목록. 신4 는 구4 의 바닥 타일이 다른 자리(구4 의 불규칙한 자갈 자리 등)를 다른 무늬로 깔아, 벽·기둥과
+    맞지 않는 모서리가 바닥 한가운데 생긴다.
+
+    칸의 땅 타일은 칸 레이어가 원본 타일이고 비어 있지 않으면(불투명 픽셀 FLOOR_EMPTY 이상) 그것(바닥 위에 까는 둥근
+    무늬 등), 아니면 바닥 타일(구4 빈 칸 = 맵 바깥은 뺀다). 땅 타일을 무늬(floor_textures)로 묶고, 같은 무늬로 이어진
+    덩어리가 다음을 모두 만족하면 조각으로 본다.
+    - FLOOR_PIECE_MOST 칸 이하다.
+    - 둘레 칸의 FLOOR_OPEN 이상이 덩어리와 구4 높이가 같고 한 무늬(둘레 무늬)의 안쪽 타일(네 이웃이 같은 무늬로만 쓰인
+      타일)이다: 평평한 열린 땅에 잘려 들어간 덩어리. 벽·물건으로 둘러싸인 방 바닥, 경계 타일로 이어지는 풀밭·흙은 둔다.
+    - 덩어리 가장자리 칸의 땅 타일이 FLOOR_CUT 이상 덩어리 안쪽에도 쓰이고, (칸, 위) 레이어가 FLOOR_CUT 이상 덩어리
+      안쪽이나 둘레에도 쓰이는 것이다: 테두리 없이 잘린 무늬. 테두리 타일을 두른 깔개는 둔다.
+    - 그 무늬가 맵에서 둘레 무늬의 FLOOR_MINOR 이하다.
+    - 덩어리와 둘레의 둘레 무늬 칸 모두 2·3칸 이하 주기로 되풀이되는 포장 무늬다(무늬 자리마다 가장 많은 타일이
+      FLOOR_PLAIN 이상): 절벽·방 바닥처럼 손으로 그린 땅은 두기 위해.
+    칸마다 둘레 무늬 칸 중 구4 칸 값이 같은 칸(없으면 아무 칸)의 같은 무늬 자리(x·y 를 FLOOR_PERIOD, 2, 3 으로 나눈
+    나머지) (바닥, 칸) 짝으로 바꾼다(칸 레이어가 합성 물건이면 바닥만)."""
+    cand = (main < 0xfffd) & (floor != 0xffff) & ~((o >= 0x4000) & (o < 0x8000))
+    empty = {m for m in np.unique(main[cand]).tolist()
+             if m < len(tiles) and (tiles[m][..., 3] > 128).mean() < FLOOR_EMPTY}
+    on_main = cand & (main < 0x8000) & ~np.isin(main, list(empty) or [-1])
+    surf = np.where(on_main, main, floor)
+    tex = floor_textures(surf, cand)
+    T = lambda c: tex[int(surf[c])]
+    ys, xs = np.nonzero(cand)
+    cells_all = list(zip(ys.tolist(), xs.tolist()))
+    total = Counter(T(c) for c in cells_all)
+
+    def near(y, x):
+        return ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1))
+    inner_t = defaultdict(set)
+    for y, x in cells_all:
+        t = T((y, x))
+        if all(0 <= yy < H and 0 <= xx < W and cand[yy, xx] and T((yy, xx)) == t for yy, xx in near(y, x)):
+            inner_t[t].add(int(surf[y, x]))
+
+    def periodic(cells):
+        """칸들의 땅 타일이 2·3칸 이하 주기로 되풀이되는가: 무늬 자리마다 가장 많은 타일이 칸의 FLOOR_PLAIN 이상."""
+        for p in (1, 2, 3):
+            by = defaultdict(Counter)
+            for y, x in cells:
+                by[y % p, x % p][int(surf[y, x])] += 1
+            if sum(c.most_common(1)[0][1] for c in by.values()) >= FLOOR_PLAIN * len(cells):
+                return True
+        return False
+
+    pieces, left = [], set(cells_all)
+    while left:
+        stack = [left.pop()]
+        comp = set(stack)
+        t = T(stack[0])
+        while stack:
+            for c in near(*stack.pop()):
+                if c in left and T(c) == t:
+                    left.discard(c)
+                    comp.add(c)
+                    stack.append(c)
+        if len(comp) > FLOOR_PIECE_MOST:
+            continue
+        ring = {c for y, x in comp for c in near(y, x) if c not in comp and 0 <= c[0] < H and 0 <= c[1] < W}
+        rt = Counter(T(c) for c in ring if cand[c])
+        if not rt:
+            continue
+        r = rt.most_common(1)[0][0]
+        heights = {int(o[c]) & 63 for c in comp}
+        open_ = sum(1 for c in ring if cand[c] and T(c) == r and int(surf[c]) in inner_t[r]
+                    and int(o[c]) & 63 in heights)
+        if open_ < FLOOR_OPEN * len(ring) or total[t] > FLOOR_MINOR * total[r]:
+            continue
+        if not periodic(comp) or not periodic([c for c in ring if cand[c] and T(c) == r]):
+            continue
+        edge = [c for c in comp if any(n not in comp for n in near(*c))]
+        inside = comp - set(edge)
+        tiles_in = {int(surf[c]) for c in inside}
+        seen = {(int(main[c]), int(top[c])) for c in inside | ring}
+        if sum(int(surf[c]) in tiles_in for c in edge) < FLOOR_CUT * len(edge) or \
+           sum((int(main[c]), int(top[c])) in seen for c in edge) < FLOOR_CUT * len(edge):
+            continue
+        pieces.append((comp, r))
+
+    own, any_ = defaultdict(Counter), defaultdict(Counter)   # (무늬, 칸 값, 주기, 자리) / (무늬, 주기, 자리) → (바닥, 칸)
+    for y, x in cells_all:
+        e = (int(floor[y, x]), int(main[y, x]))
+        for p in (FLOOR_PERIOD, 2, 3):
+            own[T((y, x)), int(o[y, x]), p, y % p, x % p][e] += 1
+            any_[T((y, x)), p, y % p, x % p][e] += 1
+    out = []
+    for comp, r in pieces:
+        for y, x in sorted(comp):
+            v = int(o[y, x])
+            # 같은 무늬 자리 칸이 적으면(한두 칸은 무늬가 아닌 타일일 수 있다) 2·3칸 주기 자리로 고른다
+            cs = [own.get((r, v, p, y % p, x % p)) for p in (FLOOR_PERIOD, 2, 3)]
+            cs += [any_.get((r, p, y % p, x % p)) for p in (FLOOR_PERIOD, 2, 3)]
+            c = next((c for c in cs if c and c.most_common(1)[0][1] >= 2), None)
+            if not c:
+                continue
+            f, m = c.most_common(1)[0][0]
+            if int(main[y, x]) >= 0x8000:
+                floor[y, x] = f
+            else:
+                floor[y, x], main[y, x] = f, m
+            out.append((y, x))
+    return out
 
 
 class Coverage:
@@ -529,6 +780,8 @@ class Coverage:
 def main(argv):
     old_root, lib, out = argv[:3]
     excluded = set() if '--all' in argv[3:] else EXCLUDED
+    if '--exclude' in argv[3:]:
+        excluded = set(argv[argv.index('--exclude') + 1].split(','))
     for d in ('tiles', 'comp', 'floor', 'deco', 'keep'):
         os.makedirs(os.path.join(out, d), exist_ok=True)
     O, N = Old(old_root), New(lib)
@@ -622,14 +875,14 @@ def main(argv):
 
     tiles_done, comp_done = set(), set()
     deco_recs, deco_blank, deco_clash = {}, {}, {}
-    deco_removed, deco_emblem = {}, {}
+    deco_removed, deco_emblem, deco_floor, deco_stale, deco_fill, deco_nofloor = {}, {}, {}, {}, {}, {}
     emblems = Emblems(N)
     deco_done = {}
     lines = []
-    swap_done = set()
+    swaps = defaultdict(list)
     floor_need = set()
     agree_cache = {}
-    keep_report, clash_report = [], []
+    keep_report, clash_report, change_report = [], [], []
     for rid, d in scenes:
         w = struct.unpack_from('<4H', d, 0)
         mt, tt, ct = tag(w[0]), tag(w[2]), tag(w[3])
@@ -641,20 +894,10 @@ def main(argv):
             report.append((tag(rid), mt, '-', '-', '-', '-', '제외(EXCLUDED)'))
             continue
         if mt in REBUILT or tag(rid) in NO_NEW4_LOOK or not bl or bl[0] < SAME_MIN or bl[2] < SAME_HEIGHT_MIN:
-            note = '제외(신4 가 다시 만든 맵)'
-            if mt in PALETTE_SWAP:
-                name = '%s_%s' % (mt.replace('#', '_'), tt.replace('#', '_'))
-                if name not in swap_done:
-                    lay = PALETTE_SWAP[mt]
-                    nts, ncp = palette_swap.new_pair(N, lay)
-                    base, per, _ = palette_swap.derive(O.rec(w[0]), ts_old, cp_old, N, lay, nts, ncp)
-                    os.makedirs(os.path.join(out, 'palette'), exist_ok=True)
-                    palette_swap.write(os.path.join(out, 'palette', name + '.txt'), base, per)
-                    swap_done.add(name)
-                lines.append('palette\t%s\t%s' % (tag(rid), name))
-                note += ', 색만 신4 배치 %d 쪽으로(palette/%s)' % (PALETTE_SWAP[mt], name)
             report.append((tag(rid), mt, bl[1] if bl else '-', '%.4f' % bl[0] if bl else '-',
-                           '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-', note))
+                           '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-',
+                           '제외(신4 가 다시 만든 맵)'))
+            swaps[w[2]].append((tag(rid), w, bl[1] if bl else None))
             continue
         cands = set()
         use_deco = False
@@ -728,7 +971,24 @@ def main(argv):
                 ok &= ~removed
                 main = np.where(ok, main, 0xfffe)
                 floor = np.where(floor == 0, 0xffff, floor)
-                deco_emblem[deco] = emblem_cover(floor, main, top, comps[cp], emblems(ts), oh, o, floor_table(ts, cp))
+                # 장식을 쓰지 않는 칸(fffe)은 구4 칸 값과 같은 번호의 신4 합성·타일로 그리는데, 신4 가 그 자리를 구4 보다
+                # 높게(절벽 등) 다시 그렸고 이 합성표의 신4 배치가 그 번호를 쓰지 않으면, 합성표에 남은 번호의 그림이 구4 와
+                # 맞지 않아 구4 에서 지나가는 자리가 막혀 보인다(현자의 관 북쪽 동굴 입구). 그런 칸은 구4 타일로 그린다.
+                key = np.where(o >= 0x8000, 0x8000 | ((o >> 6) & 0x1ff), (o >> 6) & 0xff)
+                stale = (main == 0xfffe) & ~((o >= 0x4000) & (o < 0x8000)) & ~np.isin(key, list(used_keys(cp))) & (nh > oh)
+                # 한두 칸짜리는 두고 지나가는 자리 크기(STALE_MIN 칸 이상)이면서 신4 가 두 층 이상 높게 그린 칸이 있는
+                # 덩어리만(한 층 차이는 밭·덤불처럼 신4 가 땅을 조금 돋운 것)
+                stale &= ~grow(stale, stale, STALE_MIN - 1)
+                stale = grow(stale, stale & (nh - oh >= 2), H * W)
+                main = np.where(stale, 0xfffd, main)
+                deco_stale[deco] = list(zip(*np.nonzero(stale)))
+                deco_fill[deco] = fill_placeholders(floor, main, top, key, floor_table(ts, cp))
+                deco_nofloor[deco] = fill_floor(floor, main, top, key, floor_table(ts, cp))
+                deco_floor[deco] = floor_fragments(floor, main, top, o, N.tiles(ts))
+                cpa = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16).astype(np.int32)
+                signs = sign_overlays(o, cpa, ts_old, old_t[..., 3] > 128)[0]
+                deco_emblem[deco] = emblem_cover(floor, main, top, comps[cp], emblems(ts), oh, o, floor_table(ts, cp),
+                                                 signs)
                 cov = Coverage(N.tiles(ts), comps[cp])
                 blank = np.zeros((H, W), bool)   # 신4 가 거의 아무것도 그리지 않는 칸(맵 바깥)
                 for y in range(H):
@@ -773,11 +1033,44 @@ def main(argv):
                              int((vclash & (om & ~vm != 0)).sum())))
         keep_report.append((tag(rid), mt, tt, ts, ' '.join('%s %d' % e for e in sorted(names.items())),
                             int((held & ~empty).sum()), int((held & ~empty & blank).sum()),
-                            deco_emblem.get(deco, 0), deco_removed.get(deco, 0)))
+                            len(deco_emblem.get(deco, ())), deco_removed.get(deco, 0),
+                            len(deco_floor.get(deco, ()))))
+        for kind, cells in (('문장 덮음', deco_emblem.get(deco, ())), ('바닥 무늬 맞춤', deco_floor.get(deco, ())),
+                            ('신4 가 안 쓰는 번호라 구4 로', deco_stale.get(deco, ())),
+                            ('자리표시 칸을 옆 장식으로', deco_fill.get(deco, ())),
+                            ('바닥 없는 칸에 옆 바닥', deco_nofloor.get(deco, ()))):
+            for x, y, n in spots(cells):
+                change_report.append((tag(rid), kind, x, y, n))
         lines.append('scene\t%s\t%d\t%d\t%s\t%s' % (tag(rid), ts, cp, deco, keep))
         report.append((tag(rid), mt, bl[1] if bl else '-', '%.4f' % bl[0] if bl else '-',
                        '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-',
                        't%d c%d %s 합성표 일치 %.3f' % (ts, cp, deco, agree[cp])))
+
+    # 신4 가 다시 만든 맵: 구4 타일셋마다 색 파일 하나(palette_swap.choose), 장면마다 palette 줄
+    palette_report = []
+    for tsr, sc in swaps.items():
+        name = tag(tsr).replace('#', '_')
+        old_t = old_tiles_rgba(O.rec(tsr))
+        why = {t: '신4 에 같은 판이 없음(NO_NEW4_LOOK)' for t, _, _ in sc if t in NO_NEW4_LOOK}
+        why.update({t: PALETTE_SKIP[t] for t, _, _ in sc if t in PALETTE_SKIP})
+        use = [e for e in sc if e[0] not in why]
+        base, note = None, ''
+        if use:
+            numbered = {}
+            for _, w, _ in use:
+                for cp, tab in comps.items():
+                    if comp_agree(O.rec(w[3]), tab) >= 0.9:
+                        numbered.update({ts: N.tiles(ts) for ts in by_comp[cp]})
+            base, per, note = palette_swap.choose(
+                [(O.rec(w[0]), O.rec(w[3]), lay) for _, w, lay in use], O.rec(tsr), N, by_layout,
+                lambda c: min(c, key=lambda e: (colour_dist(old_t, N.tiles(e[0])), e)), numbered)
+        if base is not None:
+            os.makedirs(os.path.join(out, 'palette'), exist_ok=True)
+            palette_swap.write(os.path.join(out, 'palette', name + '.txt'), base, per)
+            lines += ['palette\t%s\t%s' % (t, name) for t, _, _ in use]
+        for t, w, _ in sc:
+            palette_report.append((t, tag(w[0]), tag(tsr), name if base is not None and t not in why else '-',
+                                   why.get(t, note)))
 
     for ts, cp in sorted(floor_need):
         with open(os.path.join(out, 'floor', 't%03d_c%03d.txt' % (ts, cp)), 'w', encoding='ascii') as f:
@@ -793,10 +1086,18 @@ def main(argv):
         f.write('장면\t맵\t신4 배치\t높이+칸 일치\t높이 일치\t칸 일치\t짝\n')
         for r in report:
             f.write('\t'.join(map(str, r)) + '\n')
+    with open(os.path.join(out, 'palette.tsv'), 'w', encoding='utf-8-sig') as f:
+        f.write('장면\t맵\t구4 타일셋\t색 파일(- = 구4 색 그대로)\t방법 또는 뺀 까닭\n')
+        for r in palette_report:
+            f.write('\t'.join(map(str, r)) + '\n')
     with open(os.path.join(out, 'keep.tsv'), 'w', encoding='utf-8-sig') as f:
         f.write('장면\t맵\t구4 타일셋\t신4 타일셋\t구4 간판 칸\t자리표시라 구4 로 그리는 칸\t그중 신4 가 아무것도 그리지 않는 칸(맵 바깥)'
-                '\t신4 문장을 옆 벽으로 덮은 칸\t신4 가 비운 구4 물건 칸(구4 번호로 그림)\n')
+                '\t신4 문장을 옆 벽으로 덮은 칸\t신4 가 비운 구4 물건 칸(구4 번호로 그림)\t구4 배치에 맞춘 신4 바닥 무늬 칸\n')
         for r in keep_report:
+            f.write('\t'.join(map(str, r)) + '\n')
+    with open(os.path.join(out, 'changes.tsv'), 'w', encoding='utf-8-sig') as f:
+        f.write('장면\t바꾼 것\t가운데 x\t가운데 y\t칸 수\n')
+        for r in change_report:
             f.write('\t'.join(map(str, r)) + '\n')
     with open(os.path.join(out, 'collision.tsv'), 'w', encoding='utf-8-sig') as f:
         f.write('장면\t신4 물건이 구4 빈 자리(장식 대신 같은 번호 합성)\t신4 빈 자리가 구4 물건(장식 대신 같은 번호 합성)'

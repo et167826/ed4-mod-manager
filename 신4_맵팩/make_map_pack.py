@@ -2,6 +2,8 @@
 
 사용: python -X utf8 make_map_pack.py <구4 게임 폴더(DATA_A.DAT …)> <신4 LIB 폴더> <팩 출력 폴더> [--all]
 (--all = EXCLUDED 장면도 넣음, 비교·시험용)
+신4 가 다시 만든 맵 중 PALETTE_SWAP 의 맵(필딘 왕궁)은 구4 타일·배치 그대로 색만 신4 쪽으로 바꾼다(palette_swap.py,
+maps.tsv 의 palette 줄과 palette/<이름>.txt).
 
 구4 장면마다 신4 타일셋·합성표 짝을 정하고, 칸 배치가 같은 맵은 신4 가 그 자리에 그린 칸(바닥·칸·위 레이어)을
 칸마다 뽑는다. 충돌·높이·칸 값은 구4 그대로(엔진이 구4 맵을 쓰고 그림만 바꾼다).
@@ -55,6 +57,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), '신4_스프라이트팩'))
 import ed4lib  # noqa: E402
 import ed4dec  # noqa: E402
+import palette_swap  # noqa: E402
 
 FILES = ['DATA_%s' % c for c in 'ABCDEFGHIJ'] + ['DATA10', 'DATA11', 'DATA12', 'DATA13']
 # 엔진 기본 팔레트 16색 (B,R,G 4비트), 12~15 는 장면마다
@@ -69,6 +72,9 @@ COMP_MIN, COMP_MIN_DECO = 0.75, 0.5
 # 높이 일치율이 하한보다 낮은 맵, 그리고 필딘 왕궁(A#23, 신4 가 전부 새로 지음)
 SAME_MIN, SAME_HEIGHT_MIN = 0.8, 0.9
 REBUILT = {'A#23'}
+# 신4 가 다시 만든 맵 중 구4 타일·배치는 그대로 두고 색만 신4 짝 배치 쪽으로 바꾸는 맵: 구4 맵 → 신4 배치(palette_swap.py).
+# 필딘 왕궁(A#21·A#22 가 쓰는 맵, 신4 TN07000 등의 배치 181)
+PALETTE_SWAP = {'A#23': 181}
 # 신4 에 같은 그림이 없는 장면: C#8 은 C#2 마을의 눈 덮인 판인데 신4 배치(211)에는 여름 타일셋만 있다
 NO_NEW4_LOOK = {'C#8'}
 # 신4 칸 그림이 이 비율보다 덜 덮으면 구4 타일로 그린다(물·폭포 자리표시)
@@ -620,6 +626,7 @@ def main(argv):
     emblems = Emblems(N)
     deco_done = {}
     lines = []
+    swap_done = set()
     floor_need = set()
     agree_cache = {}
     keep_report, clash_report = [], []
@@ -634,9 +641,20 @@ def main(argv):
             report.append((tag(rid), mt, '-', '-', '-', '-', '제외(EXCLUDED)'))
             continue
         if mt in REBUILT or tag(rid) in NO_NEW4_LOOK or not bl or bl[0] < SAME_MIN or bl[2] < SAME_HEIGHT_MIN:
+            note = '제외(신4 가 다시 만든 맵)'
+            if mt in PALETTE_SWAP:
+                name = '%s_%s' % (mt.replace('#', '_'), tt.replace('#', '_'))
+                if name not in swap_done:
+                    lay = PALETTE_SWAP[mt]
+                    nts, ncp = palette_swap.new_pair(N, lay)
+                    base, per, _ = palette_swap.derive(O.rec(w[0]), ts_old, cp_old, N, lay, nts, ncp)
+                    os.makedirs(os.path.join(out, 'palette'), exist_ok=True)
+                    palette_swap.write(os.path.join(out, 'palette', name + '.txt'), base, per)
+                    swap_done.add(name)
+                lines.append('palette\t%s\t%s' % (tag(rid), name))
+                note += ', 색만 신4 배치 %d 쪽으로(palette/%s)' % (PALETTE_SWAP[mt], name)
             report.append((tag(rid), mt, bl[1] if bl else '-', '%.4f' % bl[0] if bl else '-',
-                           '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-',
-                           '제외(신4 가 다시 만든 맵)'))
+                           '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-', note))
             continue
         cands = set()
         use_deco = False
@@ -769,6 +787,7 @@ def main(argv):
 
     with open(os.path.join(out, 'maps.tsv'), 'w', encoding='utf-8') as f:
         f.write('# Lantern 신4 맵 팩 (make_map_pack.py): scene <구4 장면> <신4 타일셋> <신4 합성표> <장식> <남김>\n')
+        f.write('#   palette <구4 장면> <palette/ 의 색 파일>  (구4 타일 그대로, 색만 신4 쪽으로)\n')
         f.write('\n'.join(lines) + '\n')
     with open(os.path.join(out, 'report.tsv'), 'w', encoding='utf-8-sig') as f:
         f.write('장면\t맵\t신4 배치\t높이+칸 일치\t높이 일치\t칸 일치\t짝\n')

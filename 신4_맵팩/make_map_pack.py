@@ -257,6 +257,9 @@ COPY_PICTURE = {
         # 그 동쪽 돌 턱 밑 구4 화분(x 67, 35~37 줄, 합성 140·150·160): 오른쪽 기둥 위 신4 화분(x 70, 합성 190·150·160)
         # 그림으로. 화분 받침·밑동은 같은 값 칸 (70, 35~36) 그대로, 꽃 윗부분은 PUT_TILE 로.
         ((70, 35), (67, 36), 1, 2),
+        # 서쪽 물품 창고 앞 나무 상자 넷 중 (10~11, 31~32) 상자: 신4 는 그 자리에 상자가 없어 윗면 칸(구4 f407·f447)이
+        # 바닥만 된다. 같은 값의 (8~9, 30) 상자 윗면 그림으로.
+        ((8, 30), (10, 31), 2, 1),
     ],
 }
 # 칸 그림의 칸 레이어 자리에 신4 합성의 한 레이어 타일을 둠: 구4 맵 → [((놓을 x, y), (가져올 x, y), 레이어), ...].
@@ -264,6 +267,13 @@ COPY_PICTURE = {
 PUT_TILE = {
     # 바로아 북동쪽 화분(위 COPY_PICTURE)의 꽃 윗부분: (70,34) 합성 190 의 레이어 4(꽃), 뒤의 벽돌 레이어는 빼고
     'D#6': [((67, 35), (70, 34), 4)],
+}
+# 물 위에 선 신4 물건(기둥머리·화분): 구4 칸은 물(합성 레이어 0 의 구4 물 타일) 위 물건인데, 신4 는 그 자리가 마른 바닥이라
+# 물건 뒤로 신4 돌바닥이 비친다. 구4 맵 → [(x, y), ...]. 구4 물 타일 위에 그 칸의 신4 그림(바닥 빼고)을 얹은 새 타일로 그린다.
+# COPY_PICTURE·PUT_TILE 뒤, 손그림(custom) 앞에 적용.
+WATER_UNDER = {
+    # 바로아 서쪽 물길 남쪽 벽 위 돌기둥 둘과 화분(45 줄), 북동쪽 물길 둑 기둥(56,35)
+    'D#6': [(33, 45), (40, 45), (41, 45), (56, 35)],
 }
 # 손으로 그린 칸 그림: custom/<구4 맵>.png(칸당 16×16, 왼쪽 위가 origin 칸)와 custom/<구4 맵>.txt
 #   origin <x> <y>      그림 왼쪽 위 칸
@@ -1463,7 +1473,7 @@ def main(argv):
                     return floor.flat[j], main.flat[j], top.flat[j]
                 spot_new, spot_copy = NEW_SPOT.get(mt, ()), COPY_PICTURE.get(mt, ())
                 custom = load_custom(mt)
-                if spot_new or spot_copy or PUT_TILE.get(mt) or custom:
+                if spot_new or spot_copy or PUT_TILE.get(mt) or WATER_UNDER.get(mt) or custom:
                     before = lenders()
                     pics = {}
                     for (sx, sy), (dx, dy), cw, ch in spot_copy:
@@ -1478,6 +1488,23 @@ def main(argv):
                         tiles_ = N.tiles(ts)
                         assert m_ < 0x8000 and tiles_[m_][..., 3].max() == 0 and sm & 0x8000 and sm < 0xfffd
                         pics[y, x] = (f_, int(comps[cp][sm & 0x7fff][l_]), t_)
+                    if WATER_UNDER.get(mt):
+                        tiles_ = N.tiles(ts)
+                        ocomp_ = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16)
+                        first_extra = (len(tiles_) + 15) // 16 * 16
+                        for x, y in WATER_UNDER[mt]:
+                            v = int(o[y, x])
+                            assert v >= 0x8000 and ocomp_[(v >> 6) & 0x1ff][0], (mt, x, y)
+                            chip = old_t[int(ocomp_[(v >> 6) & 0x1ff][0])].astype(np.float32)
+                            f_, m_, t_ = pics.get((y, x)) or drawn(y, x, before)
+                            assert m_ < 0xfffd, (mt, x, y)
+                            ups = [int(t) for t in comps[cp][m_ & 0x7fff][:14] if t] if m_ & 0x8000 else [m_]
+                            for t in ups + ([t_ & 0xffff] if t_ != 0xffff else []):
+                                a_ = tiles_[t][..., 3:4].astype(np.float32) / 255
+                                chip[..., :3] = chip[..., :3] * (1 - a_) + tiles_[t][..., :3] * a_
+                            chip[..., 3] = 255
+                            extra_tiles[ts].append(chip.astype(np.uint8))
+                            pics[y, x] = (0xffff, first_extra + len(extra_tiles[ts]) - 1, 0xffff)
                     if custom:
                         first_extra = (len(N.tiles(ts)) + 15) // 16 * 16
                         for (x, y), chip in custom.items():

@@ -32,6 +32,8 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   maps.tsv          water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <원본 이름>: 엔진이 그리는 신4 물 텍스처
   maps.tsv          anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>: 신4 타일 애니메이션(배치 효과표 종류 0,
                     시나리오 op 0c). 합성 c 칸은 c + 걸음×i 프레임으로 그린다(엔진 map_pack.h)
+  maps.tsv          oldanim <구4 장면> <x> <y> <레이어> <빼는 색 비트>: 신4 그림 위에 얹는 구4 합성 레이어(op 24 프레임을
+                    따름, OLD_ANIM_OVER), 빼는 색은 구4 가 그린 바탕
   water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
   water/sea.png, water/sea_pal.png  효과 종류 24(이계 공간)의 빛 그림 256×256(값은 빨강)과 색 512×64(알파 = 불투명도)
   tiles/tNNN.png    타일셋, 16타일씩 한 줄, RGBA
@@ -451,6 +453,13 @@ def is_scene(d):
         return False
     s = d[o:o + 7]
     return all(65 <= c <= 90 for c in s[:2]) and all(48 <= c <= 57 for c in s[2:7])
+
+
+def old_tile_index(ts):
+    """구4 타일셋 → (256,16,16) 색 번호."""
+    b = np.frombuffer(ts[:0x8000], np.uint8).reshape(256, 4, 16, 2)
+    bits = np.unpackbits(b, axis=3).reshape(256, 4, 16, 16)
+    return (bits * (1 << np.arange(4))[None, :, None, None]).sum(1)
 
 
 def old_tiles_rgba(ts):
@@ -1118,6 +1127,15 @@ SEA_EFFECT = 24
 # 세타 항만 물은 196 의 종류 2 다. 배수구 물줄기도 196 을 쓰는 TN37000 의 op 0c 가 돌린다(합성 1ce·1de·1ea·1ec·1ee,
 # 합성표 387 과 93 에서 같은 타일 차례).
 WATER_LAYOUT = {388: 196}
+# 신4 가 다시 그리며 뺀, 구4 가 op 24 로 움직이는 작은 그림을 신4 그림 위에 얹는 칸: 구4 맵 → [(x, y)]. 엔진은 그 칸이
+# 지금 보이는 구4 합성(op 24 프레임)의 레이어를 그린다(maps.tsv oldanim 줄). 얹는 레이어는 칸 값 합성에서 타일이 있는
+# 레이어, 빼는 색은 그 타일에서 가장 많은 색(구4 가 그린 바탕).
+# 울트 북쪽 동굴 못 물방울(합성 f9·fa 레이어 2 = 타일 235·251, 바탕은 검은 못 물빛): 신4 배치 177 은 그 자리를 원본
+# 타일과 물 텍스처로 다시 그려 합성 249 를 두지 않는다(시나리오 op 0c 는 남음). G#121 은 같은 맵의 엔딩.
+OLD_ANIM_OVER = {
+    'A#1': [(37, 8), (36, 9), (39, 9)],
+    'G#121': [(37, 8), (36, 9), (39, 9)],
+}
 
 
 def sea_effect(N, lay):
@@ -2118,6 +2136,16 @@ def main(argv):
         if bl:
             for c, (f, st, per, pa) in sorted(anims_.items()):
                 lines.append('anim\t%s\t%d\t%d\t%d\t%d\t%d' % (tag(rid), c, f, st, per, pa))
+        if OLD_ANIM_OVER.get(mt):
+            oi_ = old_tile_index(ts_old)
+            for x, y in OLD_ANIM_OVER[mt]:
+                v = int(o[y, x])
+                if v < 0x8000:
+                    continue
+                for l, t_ in enumerate(cp_arr[(v >> 6) & 0x1ff][:14].tolist()):
+                    if t_:
+                        bg = int(np.bincount(oi_[t_].ravel(), minlength=16).argmax())
+                        lines.append('oldanim\t%s\t%d\t%d\t%d\t%x' % (tag(rid), x, y, l, 1 << bg))
         for l2, k, e in scene_water(ts, cp, bl[1] if bl else None):
             name = '%d_%d' % (l2, k)
             if name not in water_done:
@@ -2195,6 +2223,7 @@ def main(argv):
         f.write('# Lantern 신4 맵 팩 (make_map_pack.py): scene <구4 장면> <신4 타일셋> <신4 합성표> <장식> <남김>\n')
         f.write('#   palette <구4 장면> <palette/ 의 색 파일>  (구4 타일 그대로, 색만 신4 쪽으로)\n')
         f.write('#   anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>  (신4 타일 애니메이션)\n')
+        f.write('#   oldanim <구4 장면> <x> <y> <레이어> <빼는 색 비트>  (신4 그림 위 구4 op 24 레이어)\n')
         f.write('#   water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <water/ 의 원본>  (엔진이 그리는 신4 물)\n')
         f.write('#   sea <구4 장면> <water/ 의 그림>  (엔진이 그리는 효과 종류 24)\n')
         f.write('\n'.join(lines) + '\n')

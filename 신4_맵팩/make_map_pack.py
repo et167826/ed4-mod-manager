@@ -276,6 +276,14 @@ NEW_SPOT = {
 # 신4 가 그린 칸 그림을 다른 칸에 옮겨 그림: 구4 맵 → [((원래 x, y), (옮길 x, y), 너비, 높이), ...]. 옮기는 그림은
 # 원래 칸이 엔진에서 그려지는 그대로(빌려 오는 칸이면 빌려 온 그림).
 COPY_PICTURE = {
+    'F#7': [
+        # 브리작 도구점(x 62~65, 55~57 줄): 구4 는 선반 두 줄(54~55) 밑에 벽 두 줄(56~57)과 물병 간판, 신4 는 선반을 한 줄로
+        # 줄여 벽과 간판이 한 줄 위(55~56)에 있다. 높이가 같은 55 줄만 신4 그림이 되어 간판 윗부분이 두 번 나온다.
+        # 선반 아랫줄은 같은 짜임의 왼쪽 가게(53~56, 55) 그림으로, 벽 윗줄은 신4 의 55 줄을 한 줄 내려서, 벽 아랫줄은 간판
+        # 양옆만 왼쪽 가게(53, 57) 그림으로(간판 아랫부분 63~64 는 제자리).
+        ((53, 55), (62, 55), 4, 1), ((62, 55), (62, 56), 4, 1),
+        ((53, 57), (62, 57), 1, 1), ((53, 57), (65, 57), 1, 1),
+    ],
     'C#23': [
         # 기아 대장간 안쪽 화로(구4 x 109~111, 52~55 줄, 그 위 들보 51 줄, 왼쪽 삽, 뒤 벽 굴뚝 구멍 x 111, 49~50 줄): 신4 는
         # 화로를 세 줄 위(49~52 줄)에 두고 들보를 뺐다. 같은 칸 값·짜임인 북쪽 화로(78~81, 9~13 줄, 굴뚝 구멍 81, 7~8 줄)
@@ -345,6 +353,14 @@ WATER_UNDER = {
     'D#6': [(33, 45), (40, 45), (41, 45), (56, 35)]
     # 서쪽 물길 남쪽 벽 윗단(46 줄): 구4 는 물 위 벽, 신4 벽 그림 위쪽 빈 몇 픽셀로 돌바닥이 비침
     + [(x, 46) for x in [*range(8, 17), *range(23, 33), *range(34, 40), 54, 55]],
+}
+# 장식을 안 쓰는(신4 배치의 높이가 많이 다른) 맵 중, 칸 그림은 구4 번호로 그리되 바닥은 신4 배치가 그 자리에 깐 것으로 까는 맵.
+# 번호마다 하나뿐인 기본 바닥(floor_table)은 투명한 데가 있는 칸에서 다른 방의 바닥으로 비친다.
+LAYOUT_FLOOR = {
+    # 브리작 창고: 신4 는 통·병 상자를 치우고 푸른 벽돌 바닥만 깔았다. 기본 바닥으로는 통 밑에 청록 조각, 병 상자 위에 흰
+    # 조각, 빈 바닥에 철망이 나온다.
+    'F#15',
+    'G#84',    # 같은 배치 205 (G#83)
 }
 # 손으로 그린 칸 그림: custom/<구4 맵>.png(칸당 16×16, 왼쪽 위가 origin 칸)와 custom/<구4 맵>.txt
 #   origin <x> <y>      그림 왼쪽 위 칸
@@ -2062,6 +2078,22 @@ def main(argv):
                 rec.tofile(os.path.join(out, 'deco', deco + '.bin'))
                 deco_recs[deco] = rec
                 deco_done[deco] = int(ok.sum())
+        if deco == '-' and mt in LAYOUT_FLOOR:
+            deco = '%s_%d' % (mt.replace('#', '_'), bl[1])
+            if deco not in deco_done:
+                o, oh, _, _, oe = old_cells(O.rec(w[0]))
+                lay_ = layouts[bl[1]]
+                lf = lay_[..., 8] | lay_[..., 9] << 8
+                key = np.where(o >= 0x8000, 0x8000 | ((o >> 6) & 0x1ff), (o >> 6) & 0xff)
+                ft = floor_table(ts, cp)
+                base = np.vectorize(lambda k: ft.get(int(k), 0xffff))(key)
+                use = (oh == lay_[..., 0]) & ~oe & (lf != 0) & (lf != 0xffff) & (lf != base) & (base != 0xfffd)
+                # 엔진은 장식 없는 칸에 같은 구4 값의 첫 장식 칸 그림을 빌려 주므로, 그런 값의 나머지 칸은 기본 바닥을 직접 적는다
+                same = ~use & ~oe & np.isin(o, np.unique(o[use]))
+                none = np.full_like(o, 0xffff)
+                rec = np.stack([o, np.where(use, lf, base), np.where(use | same, key, 0xfffe), none, none], -1).astype('<u2')
+                rec.tofile(os.path.join(out, 'deco', deco + '.bin'))
+                deco_done[deco] = int(use.sum())
         o = old_cells(O.rec(w[0]))[0]
         cp_arr = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16).astype(np.int32)
         so, names = sign_overlays(o, cp_arr, ts_old, old_t[..., 3] > 128)

@@ -339,6 +339,18 @@ COPY_PICTURE = {
         ((61, 55), (64, 55), 1, 2),
     ],
 }
+# 바닥은 신4 배치 그대로 두고 칸 레이어만 구4 칸 번호의 신4 그림으로 그리는 칸: 구4 맵 → [(x, y), ...]. 신4 가 치운 구4 물건은
+# 높이 마스크가 달라 구4 번호로 그리지만, 그 옆 그림자 칸은 마스크가 같아 신4 배치의 빈 바닥이 되어 그림자가 물건 칸
+# 경계에서 잘린다. COPY_PICTURE 와 같은 단계에서 적용.
+OLD_NUMBER = {
+    'D#7': [
+        # 세타 술통 왼쪽 그림자(구4 원본 타일 2, 신4 2 도 같은 그림자). 장식을 쓰는 장면은 항만 D#3 뿐
+        (113, 22), (113, 24), (115, 25), (70, 57), (70, 59), (51, 72),
+        # 창고 남쪽 겹친 두 술통이 만나는 칸(합성 f6 = 뒤 술통 오른쪽 밑 + 앞 술통 오른쪽 위): 신4 는 이 자리에 다른 술통의
+        # 왼쪽 밑(합성 84)을 두어 앞 술통이 잘리고 검은 그림자 네모가 남는다
+        (120, 25),
+    ],
+}
 # 칸 그림의 칸 레이어 자리에 신4 합성의 한 레이어 타일을 둠: 구4 맵 → [((놓을 x, y), (가져올 x, y), 레이어), ...].
 # 놓을 칸의 칸 레이어는 완전히 투명한 원본 타일이어야 한다(바닥은 그대로). COPY_PICTURE 뒤에 적용.
 PUT_TILE = {
@@ -2027,7 +2039,7 @@ def main(argv):
                     return floor.flat[j], main.flat[j], top.flat[j]
                 spot_new, spot_copy = NEW_SPOT.get(mt, ()), COPY_PICTURE.get(mt, ())
                 custom = load_custom(mt)
-                if spot_new or spot_copy or PUT_TILE.get(mt) or WATER_UNDER.get(mt) or custom:
+                if spot_new or spot_copy or OLD_NUMBER.get(mt) or PUT_TILE.get(mt) or WATER_UNDER.get(mt) or custom:
                     before = lenders()
                     pics = {}
                     for (sx, sy), (dx, dy), cw, ch in spot_copy:
@@ -2036,6 +2048,9 @@ def main(argv):
                                 pics[dy + j_, dx + i_] = drawn(sy + j_, sx + i_, before)
                     for x, y in spot_new:
                         pics[y, x] = (lay_floor[y, x], new_main[y, x], lay_top[y, x])
+                    for x, y in OLD_NUMBER.get(mt, ()):
+                        f_, _, t_ = drawn(y, x, before)
+                        pics[y, x] = (f_, int(key[y, x]), t_)
                     for (x, y), (sx, sy), l_ in PUT_TILE.get(mt, ()):
                         f_, m_, t_ = pics.get((y, x)) or drawn(y, x, before)
                         sf, sm, st = drawn(sy, sx, before)

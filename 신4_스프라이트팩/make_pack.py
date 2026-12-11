@@ -70,9 +70,20 @@ MAPS = {k: np.array([m[str(i)][0] for i in range(12)])
                                    else os.path.join(RES, 'recolor_maps.json'))).items()}
 
 
+# 오두막(신4 타일셋 1)의 색 → 푸른 오두막(타일셋 362, 진실의 섬 영상 D#59)의 색: 두 타일셋의 같은 픽셀로 맞춘 일차식
+# (평균 오차 채널마다 3~6). 행 = 결과 R G B, 열 = 원래 R G B, 상수
+HUT_BLUE = np.array([[0.129, 0.008, 0.019, -8.56],
+                     [0.021, 0.368, 0.103, 1.28],
+                     [0.063, -0.139, 0.865, 34.49]], np.float32)
+
+
 def recolor(a, kind):
-    """신4 색 → 가장 가까운 구4 색 → 회상판 색 (decisions.py 와 같은 식)."""
+    """신4 색 → 가장 가까운 구4 색 → 회상판 색 (decisions.py 와 같은 식). hut = 푸른 오두막 색(HUT_BLUE)."""
     out = a.copy()
+    if kind == 'hut':
+        c = a[..., :3].astype(np.float32) @ HUT_BLUE[:, :3].T + HUT_BLUE[:, 3]
+        out[..., :3] = np.clip(np.round(c), 0, 255).astype(np.uint8)
+        return out
     d = ((a[..., :3].astype(np.float32)[..., None, :] - PAL) ** 2 * np.array([2, 4, 3])).sum(-1)
     out[..., :3] = PAL[MAPS[kind][d.argmin(-1)]].astype(np.uint8)
     return out
@@ -83,7 +94,7 @@ def parse_use(s):
     m = re.match(r'((?:CHR|COMMON|BATTLE)#\d+)', s.strip())
     if not m:
         return None
-    v = 'sepia' if '세피아' in s else 'blue' if '파랑' in s else ''
+    v = 'sepia' if '세피아' in s else 'blue' if '파랑' in s else 'hut' if '푸른 오두막' in s else ''
     return m.group(1), v
 
 

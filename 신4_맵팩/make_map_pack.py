@@ -37,6 +37,8 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
                     따름, OLD_ANIM_OVER), 빼는 색은 구4 가 그린 바탕
   maps.tsv          motes <구4 장면> <칩 수> <주기> <무작위 몫> <높이> <거리> <흔들림> <흔들림 속도> <나타남> <사라짐> <그림> <x,y;…>:
                     그 칸들에서 떠오르는 빛 구슬(배치 효과표 종류 3, 엔진 map_pack.h), motes/그림.png = 칩 한 줄
+  maps.tsv          spray <구4 장면> <프레임 수> <가로 칩> <세로 칩> <왼쪽> <위> <그림> <x,y;…>:
+                    그 칸들의 분수에서 퍼지는 물(배치 효과표 종류 17, 엔진 map_pack.h), spray/그림.png = 한 줄에 한 프레임(꼭지 뒤쪽 절반, 앞쪽 절반)
   water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
   water/sea.png, water/sea_pal.png  효과 종류 24(이계 공간)의 빛 그림 256×256(값은 빨강)과 색 512×64(알파 = 불투명도)
   tiles/tNNN.png    타일셋, 16타일씩 한 줄, RGBA
@@ -63,6 +65,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   changes.tsv       장면마다 문장 덮기·바닥 무늬 맞추기로 바꾼 자리(이어진 칸 덩어리의 가운데 칸과 칸 수)
 """
 import hashlib
+import itertools
 import math
 import os
 import struct
@@ -1707,6 +1710,64 @@ def effect_motes(N, lay):
     return out
 
 
+# 분수 꼭지 칸(ED4_XP.exe 4da7c0, 효과표 종류 17 의 e[1] 로 고름): 0 = 필딘, 1 = 마법학교. 표의 픽셀 좌표는 칸의 가운데 위.
+FOUNTAINS = {0: [(64, 50), (107, 25)], 1: [(88, 66)]}
+SPRAY_FRAMES, SPRAY_COLS, SPRAY_ROWS, SPRAY_LEFT, SPRAY_UP = 64, 7, 8, 3, 3
+
+
+def effect_fountains(N, lay):
+    """배치 효과표 종류 17 항목(428900)의 분수 꼭지 칸."""
+    return [c for e in layout_effects(N, lay, 17) for c in FOUNTAINS.get(e[1], ())]
+
+
+def fountain_sheet(N):
+    """분수 물 장막의 프레임(428a70, 3D 가속일 때): 꼭지 둘레로 점 16개짜리 고리 8겹. 고리 t = i/8 의 반지름은 t(20 + 30t),
+    높이는 t(100 - 116t) 픽셀이고, 그림 EFFECT.DAT 22(256×256 ARGB4444)가 한 프레임에 4줄씩 밖으로 흐른다. 맨 바깥 고리는
+    투명하다. 64 프레임이면 처음으로 돌아온다. 한 줄에 한 프레임: 인물이 사이에 설 수 있게 꼭지 뒤쪽 절반과 앞쪽 절반을 따로
+    SPRAY_COLS × SPRAY_ROWS 칩씩."""
+    raw = np.frombuffer(N.entry('EFFECT.DAT', 0x22), '<u2', 256 * 256, 8).reshape(256, 256).astype(np.int32)
+    tex = np.stack([raw >> s & 15 for s in (8, 4, 0, 12)], -1) / 15.0
+    w, h = SPRAY_COLS * 16, SPRAY_ROWS * 16
+    cx, cy = SPRAY_LEFT * 16 + 8, SPRAY_UP * 16
+    X, Y = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
+    # 뒤쪽·앞쪽 절반마다 그리는 차례대로 (덮는 픽셀, 그림 열, 줄, 불투명도)
+    parts = ([], [])
+    for i in range(8):
+        for j in range(16):
+            q = []
+            for a, b in ((i, j), (i, j + 1), (i + 1, j), (i + 1, j + 1)):
+                t, an = a / 8, b * np.pi / 8
+                r, up = t * (20 + 30 * t), t * (100 - 116 * t)
+                q.append((cx + np.cos(an) * r, cy + np.sin(an) * r - up, b / 16, t, float(a < 8)))
+            for p0, p1, p2 in ((q[0], q[1], q[2]), (q[1], q[3], q[2])):
+                d = (p1[0] - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (p1[1] - p0[1])
+                if abs(d) < 1e-6:
+                    continue
+                k1 = ((X - p0[0]) * (p2[1] - p0[1]) - (p2[0] - p0[0]) * (Y - p0[1])) / d
+                k2 = ((p1[0] - p0[0]) * (Y - p0[1]) - (X - p0[0]) * (p1[1] - p0[1])) / d
+                k0 = 1 - k1 - k2
+                m = (k0 >= 0) & (k1 >= 0) & (k2 >= 0)
+                if m.any():
+                    parts[j < 8].append((m,) + tuple((k0 * p0[n] + k1 * p1[n] + k2 * p2[n])[m] for n in (2, 3, 4)))
+    out = np.zeros((SPRAY_FRAMES * 16, 2 * SPRAY_ROWS * w, 4), np.uint8)
+    for f, half in itertools.product(range(SPRAY_FRAMES), range(2)):
+        col, al = np.zeros((h, w, 3)), np.zeros((h, w))             # 색은 불투명도를 곱한 값
+        off = (255 - f * 4) / 256
+        for m, u, v, a in parts[half]:
+            c = tex[((v + off) * 256).astype(int) & 255, (u * 256).astype(int) & 255]
+            a = c[:, 3] * a
+            col[m] = col[m] * (1 - a)[:, None] + c[:, :3] * a[:, None]
+            al[m] = al[m] * (1 - a) + a
+        # 엔진은 섞는 색을 조합마다 기억하므로 색과 불투명도를 16단계로 줄인다
+        rgb = np.round(col / np.maximum(al, 1e-6)[..., None] * 15).clip(0, 15) * 17
+        pic = np.concatenate([rgb, np.round(al * 15)[..., None] * 17], -1).astype(np.uint8)
+        pic[pic[..., 3] == 0] = 0
+        for r in range(SPRAY_ROWS):
+            x = (half * SPRAY_ROWS + r) * w
+            out[f * 16:f * 16 + 16, x:x + w] = pic[r * 16:r * 16 + 16]
+    return out
+
+
 def effect_objects(N, lay):
     """배치 효과표 종류 4 항목(41c0e0): 신4 가 그 칸에 물건 그림(EFFECT.DAT)을 세우고 프레임을 돌린다(잘 신전 F#22 의
     용 조각 몸통과 불꽃). e[1..3] = 칸 x·y·높이, e[4] = 그림(4d981c 표: 0 = 칩 EFFECT.DAT 0, 프레임 EFFECT.DAT 1),
@@ -2843,6 +2904,13 @@ def main(argv):
             os.makedirs(os.path.join(out, 'motes'), exist_ok=True)
             Image.fromarray(np.concatenate(list(chips), 1), 'RGBA').save(os.path.join(out, 'motes', '%d.png' % bl[1]))
             lines.append('motes\t%s\t%s\t%d\t%s' % (tag(rid), '\t'.join(map(str, val)), bl[1], cells))
+        spouts = effect_fountains(N, bl[1]) if bl and deco != '-' else []
+        if spouts:
+            os.makedirs(os.path.join(out, 'spray'), exist_ok=True)
+            if not os.path.exists(os.path.join(out, 'spray', 'fountain.png')):
+                Image.fromarray(fountain_sheet(N), 'RGBA').save(os.path.join(out, 'spray', 'fountain.png'))
+            lines.append('spray\t%s\t%d\t%d\t%d\t%d\t%d\tfountain\t%s' % (
+                tag(rid), SPRAY_FRAMES, SPRAY_COLS, SPRAY_ROWS, SPRAY_LEFT, SPRAY_UP, ';'.join('%d,%d' % c for c in spouts)))
         if OLD_ANIM_OVER.get(mt):
             oi_ = old_tile_index(ts_old)
             for x, y in OLD_ANIM_OVER[mt]:
@@ -2939,6 +3007,7 @@ def main(argv):
         f.write('#   oldanim <구4 장면> <x> <y> <레이어> <빼는 색 비트>  (신4 그림 위 구4 op 24 레이어)\n')
         f.write('#   water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <water/ 의 원본>  (엔진이 그리는 신4 물)\n')
         f.write('#   motes <구4 장면> <값 9개> <motes/ 의 그림> <x,y;…>  (떠오르는 빛 구슬, 효과 종류 3)\n')
+        f.write('#   spray <구4 장면> <프레임 수> <가로> <세로> <왼쪽> <위> <spray/ 의 그림> <x,y;…>  (분수 물, 효과 종류 17)\n')
         f.write('#   sea <구4 장면> <water/ 의 그림>  (엔진이 그리는 효과 종류 24)\n')
         f.write('\n'.join(lines) + '\n')
     with open(os.path.join(out, 'report.tsv'), 'w', encoding='utf-8-sig') as f:

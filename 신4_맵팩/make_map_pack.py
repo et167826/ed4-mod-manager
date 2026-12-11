@@ -227,11 +227,11 @@ WATER_TILES = {
     13: {0xbb, 0xca, 0x9b, 0xab, 0x55, 0x8e},
 }
 # 구4 에서 물인 칸 값: 구4 맵 → 칸 값(원본 타일 번호, 합성은 0x8000|번호). 물 높이(0, 물보라는 1)의 이 칸은 구4 타일로 그린다.
-# 바로아는 섬·건물 둘레 물길의 그늘 진 물(69·6d·6e·6f·7d·7e·7f·9b)과 물결(bb·ca, 합성 1ea·1ec·1ee)을 신4 가 물에 잠긴
-# 벽돌 벽·돌 바닥으로 다시 그린 곳이 있어, 신4 그림으로 두면 물 대신 벽과 돌이 보인다. 물에 닿은 벽 밑동(59·49 등)은
-# 신4 벽 그대로.
+# 바로아는 섬·건물 둘레 물길의 그늘 진 물(6e·6f·7e·7f·9b)과 물결(bb·ca, 합성 1ea·1ec·1ee)을 신4 가 돌 바닥으로 다시 그린
+# 곳이 있어, 신4 그림으로 두면 물 대신 돌이 보인다. 벽에 닿은 그늘 물 69·6d·7d 는 신4 가 같은 번호를 불투명한 어두운 벽돌로
+# 다시 그려 벽이 물가까지 이어지므로 벽 밑동(59·49 등)처럼 신4 그대로 둔다.
 # 장식 파일이 없는 장면(신4 배치가 달라 칸 번호로만 그리는 장면)은 keep 파일에 이 칸을 통째로 구4 로 그리는 줄을 넣는다.
-_BARROA_WATER = {0x69, 0x6d, 0x6e, 0x6f, 0x7d, 0x7e, 0x7f, 0x9b, 0xbb, 0xca, 0x81ea, 0x81ec, 0x81ee}
+_BARROA_WATER = {0x6e, 0x6f, 0x7e, 0x7f, 0x9b, 0xbb, 0xca, 0x81ea, 0x81ec, 0x81ee}
 WATER_OLD = {
     'D#6': _BARROA_WATER,
 }
@@ -377,6 +377,10 @@ COPY_PICTURE = {
         ((87, 32), (87, 28), 2, 1),
         # 남동쪽 마법 길드 줄(신4 그림): MAGIC 간판 오른쪽(64, 55~56)에 왼쪽 끝과 같은 크림색 블록을 하나 더
         ((61, 55), (64, 55), 1, 2),
+        # 남동쪽 물길 끝(68~69, 65~68): 구4 는 물, 신4 는 나무 상자로 덮었다(높이가 달라 구4 타일로 남음). 같은 값의 신4 물 칸
+        # 그림으로: 그늘 9b·1ea 는 북쪽 물길 (56, 31~32), 맨물 bb 는 바로 위 (69, 63), 오른쪽 그늘 ca 는 (73, 59).
+        ((56, 31), (68, 65), 1, 2), ((69, 63), (68, 67), 1, 1), ((69, 63), (68, 68), 1, 1), ((69, 63), (69, 65), 1, 1),
+        ((73, 59), (69, 66), 1, 1), ((73, 59), (69, 67), 1, 1), ((73, 59), (69, 68), 1, 1),
     ],
 }
 # 바닥은 신4 배치 그대로 두고 칸 레이어만 구4 칸 번호의 신4 그림으로 그리는 칸: 구4 맵 → [(x, y), ...]. 신4 가 치운 구4 물건은
@@ -484,15 +488,6 @@ TWO_TILES = {
 PUT_TILE = {
     # 바로아 북동쪽 화분(위 COPY_PICTURE)의 꽃 윗부분: (70,34) 합성 190 의 레이어 4(꽃), 뒤의 벽돌 레이어는 빼고
     'D#6': [((67, 35), (70, 34), 4)],
-}
-# 물 위에 선 신4 물건(기둥머리·화분): 구4 칸은 물(합성 레이어 0 의 구4 물 타일) 위 물건인데, 신4 는 그 자리가 마른 바닥이라
-# 물건 뒤로 신4 돌바닥이 비친다. 구4 맵 → [(x, y), ...]. 구4 물 타일 위에 그 칸의 신4 그림(바닥 빼고)을 얹은 새 타일로 그린다.
-# COPY_PICTURE·PUT_TILE 뒤, 손그림(custom) 앞에 적용.
-WATER_UNDER = {
-    # 바로아 서쪽 물길 남쪽 벽 위 돌기둥 둘과 화분(45 줄), 북동쪽 물길 둑 기둥(56,35)
-    'D#6': [(33, 45), (40, 45), (41, 45), (56, 35)]
-    # 서쪽 물길 남쪽 벽 윗단(46 줄): 구4 는 물 위 벽, 신4 벽 그림 위쪽 빈 몇 픽셀로 돌바닥이 비침
-    + [(x, 46) for x in [*range(8, 17), *range(23, 33), *range(34, 40), 54, 55]],
 }
 # 장식을 안 쓰는(신4 배치의 높이가 많이 다른) 맵 중, 칸 그림은 구4 번호로 그리되 바닥은 신4 배치가 그 자리에 깐 것으로 까는 맵.
 # 번호마다 하나뿐인 기본 바닥(floor_table)은 투명한 데가 있는 칸에서 다른 방의 바닥으로 비친다.
@@ -2485,7 +2480,7 @@ def main(argv):
                     under[y, x] = (L_, edge)
                     lost[y, x] = 'under'
                 deco_lost[deco] = lost
-                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or PUT_TILE.get(mt) or WATER_UNDER.get(mt) or custom:
+                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or PUT_TILE.get(mt) or custom:
                     pics = {}
                     for (y, x), why in lost.items():
                         f_, m_, t_ = drawn(y, x, before)
@@ -2533,23 +2528,6 @@ def main(argv):
                         tiles_ = N.tiles(ts)
                         assert m_ < 0x8000 and tiles_[m_][..., 3].max() == 0 and sm & 0x8000 and sm < 0xfffd
                         pics[y, x] = (f_, int(comps[cp][sm & 0x7fff][l_]), t_)
-                    if WATER_UNDER.get(mt):
-                        tiles_ = N.tiles(ts)
-                        ocomp_ = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16)
-                        first_extra = (len(tiles_) + 15) // 16 * 16
-                        for x, y in WATER_UNDER[mt]:
-                            v = int(o[y, x])
-                            assert v >= 0x8000 and ocomp_[(v >> 6) & 0x1ff][0], (mt, x, y)
-                            chip = old_t[int(ocomp_[(v >> 6) & 0x1ff][0])].astype(np.float32)
-                            f_, m_, t_ = pics.get((y, x)) or drawn(y, x, before)
-                            assert m_ < 0xfffd, (mt, x, y)
-                            ups = [int(t) for t in comps[cp][m_ & 0x7fff][:14] if t] if m_ & 0x8000 else [m_]
-                            for t in ups + ([t_ & 0xffff] if t_ != 0xffff else []):
-                                a_ = tiles_[t][..., 3:4].astype(np.float32) / 255
-                                chip[..., :3] = chip[..., :3] * (1 - a_) + tiles_[t][..., :3] * a_
-                            chip[..., 3] = 255
-                            extra_tiles[ts].append(chip.astype(np.uint8))
-                            pics[y, x] = (0xffff, first_extra + len(extra_tiles[ts]) - 1, 0xffff)
                     if custom:
                         first_extra = (len(N.tiles(ts)) + 15) // 16 * 16
                         for (x, y), chip in custom.items():

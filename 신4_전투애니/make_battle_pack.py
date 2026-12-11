@@ -14,6 +14,8 @@
   cmd 11       배경색(구4 FF b1 비트 80): R = 프레임 칸, G = dx 아래 바이트, B = dy 아래 바이트 (8비트)
 시퀀스 고르기: 파티(#13~25)는 같은 번호. 그 밖은 프레임 목록이 같은 신4 시퀀스, 없으면
 아직 안 쓴 것 중 프레임 목록이 가장 비슷한 것(비율 0.6 이상), 그래도 없으면 같은 번호. 구4 에서 빈 시퀀스는 비워 둔다.
+신4 에 짝 시퀀스가 없지만 구4 시퀀스의 프레임이 신4 레이아웃에 모두 그려져 있으면 구4 시퀀스를 신4 그림으로
+재생한다(#158 네프티스 통한의 일격).
 
 사용: python make_battle_pack.py <출력 폴더>
 """
@@ -86,8 +88,12 @@ def frames_of(s):
     return [e[1] for e in s if e[0] == 'f']
 
 
-def pick(ol, oseqs, nseqs):
-    """구4 시퀀스마다 쓸 신4 시퀀스 번호 (None = 빈 시퀀스). 실패하면 이유 문자열."""
+def drawn(grid, f):
+    return f < 32 and any(v != 0xffff for v in grid[f * 192:(f + 1) * 192])
+
+
+def pick(ol, oseqs, nseqs, grid):
+    """구4 시퀀스마다 쓸 신4 시퀀스 번호 (None = 빈 시퀀스, 'old' = 구4 시퀀스 그대로). 실패하면 이유 문자열."""
     out, notes = [], []
     for k, o in enumerate(oseqs):
         fo = frames_of(o)
@@ -109,6 +115,8 @@ def pick(ol, oseqs, nseqs):
             out.append(best[1]); notes.append('%d~신%d(%.2f)' % (k, best[1], best[0])); continue
         if k < len(nseqs) and nseqs[k]:
             out.append(k); notes.append('%d=신%d(다름)' % (k, k)); continue
+        if all(drawn(grid, f) for f in fo):
+            out.append('old'); notes.append('%d=구4 시퀀스' % k); continue
         return None, '시퀀스 %d 짝 없음' % k
     return out, ' '.join(notes)
 
@@ -291,13 +299,13 @@ def main(out):
             grid, nseqs = new_layout(nl)
         except Exception as e:
             rows.append((tag, 'old', '-', '-', '신4 읽기 실패 %s' % e)); continue
-        sel, note = pick(ol, oseqs, nseqs)
+        sel, note = pick(ol, oseqs, nseqs, grid)
         if sel is None:
             rows.append((tag, 'old', '-', '-', note)); continue
-        bad = [e for k in sel if k is not None for e in nseqs[k] if e[0] == 'f' and e[1] >= 32]
+        scripts = [[] if j is None else oseqs[k] if j == 'old' else nseqs[j] for k, j in enumerate(sel)]
+        bad = [e for s in scripts for e in s if e[0] == 'f' and e[1] >= 32]
         if bad:
             rows.append((tag, 'old', '-', '-', '프레임 번호 32 이상')); continue
-        scripts = [nseqs[k] if k is not None else [] for k in sel]
         fixed = []
         for k in range(len(scripts)):
             if scripts[k] and k < len(oseqs):

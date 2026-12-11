@@ -19,6 +19,8 @@
 (derive_by_tiles): 같은 번호 타일끼리 모양 상관이 MATCH_MIN 이상이면 밝기 순위로 색을 맞추고, 아닌 타일은 구4 색 그대로.
 모양으로 다른 번호·다른 타일셋의 타일을 찾아 맞추는 것은 모양이 우연히 비슷한 엉뚱한 타일(마을 돌바닥 ↔ 동굴 등)을
 골라 색이 틀어져서 쓰지 않는다. 둘 다 없으면 그 장면은 뺀다(구4 색 그대로).
+그늘진 타일(shaded_pairs: 다른 타일의 픽셀을 검정으로 솎아 어둡게 한 판)의 색이 어긋나면 밝은 쪽 타일의 색을 쓴다. 구4 에서는 두 타일이 한
+팔레트라 늘 같은 색인데, 따로 맞추면 신4 가 그림자를 다른 자리에 둔 만큼 어긋난다(필딘 왕궁 기둥 옆 바닥 그림자가 회색).
 """
 import struct
 
@@ -34,6 +36,10 @@ LAYOUT_MIN = 0.6
 TILE_SPREAD, MATCH_MIN, SET_MIN, TILE_WEIGHT = 50.0, 0.5, 0.6, 32.0
 # 칸 평균색이 가운데 값에서 이 거리(RGB) 넘게 떨어지면 다른 것을 그린 칸
 OUTLIER, MAJORITY = 20.0, 0.3
+# 그늘진 타일: 검정이 아닌 픽셀 중 밝은 타일과 같은 비율, 그 비율이 색 구성만으로 나올 값보다 높은 정도, 같거나 더 어두운
+# 픽셀 비율, 더 많은 검정 픽셀 수, 볼 만한 타일의 검정 픽셀 상한(그늘진 쪽·밝은 쪽), 색이 어긋났다고 볼 밝기 배수와 색조 차이
+SHADE_SAME, SHADE_OVER, SHADE_DARK, SHADE_BLACK, SHADE_FULL, SHADE_LIT = 0.6, 0.4, 0.97, 20, 246, 170
+SHADE_BRIGHT, SHADE_TONE = 1.15, 0.05
 
 
 def c4to8(v):
@@ -232,6 +238,51 @@ def derive_by_tiles(ts, new_tiles, corr):
     return {}, per, len(got)
 
 
+def shaded_pairs(ts):
+    """{그늘진 타일: 밝은 타일}. 색 15(투명)가 있는 타일은 보지 않는다."""
+    T, L = old_indices(ts), lum(old_palette(ts))
+    black = (T == 0).sum((1, 2))
+    whole = ~(T == 15).any((1, 2))
+    share = np.stack([(T == i).mean((1, 2)) for i in range(1, 15)], 1)
+    out = {}
+    for t in np.nonzero(whole & (black <= SHADE_FULL))[0]:
+        a, lit, best = T[t], T[t] != 0, None
+        for u in np.nonzero(whole & (black <= SHADE_LIT) & (black + SHADE_BLACK <= black[t]))[0]:
+            same = a == T[u]
+            s = float(same[lit].mean())
+            chance = float((share[u] * share[t]).sum() / max(share[t].sum(), 1e-6))
+            if s >= SHADE_SAME and s - chance >= SHADE_OVER and (same | (L[a] <= L[T[u]] + 1)).mean() >= SHADE_DARK \
+                    and (best is None or s > best[0]):
+                best = (s, int(u))
+        if best:
+            out[int(t)] = best[1]
+    return out
+
+
+def shade_colours(ts, base, per):
+    """per 에서 색이 어긋난 그늘진 타일의 색을 밝은 쪽 타일의 색으로 바꾼다: 같은 픽셀을 두 색으로 칠했을 때 그늘진 쪽이
+    SHADE_BRIGHT 배 넘게 밝고 색조도 SHADE_TONE 넘게 다른 것만. 나머지는 신4 가 제대로 그늘지게 그린 색이라 그대로 둔다."""
+    pairs, T, pal = shaded_pairs(ts), old_indices(ts), old_palette(ts)
+    for i, c in base.items():
+        pal[i] = c
+    src = dict(per)
+
+    def painted(t, at):
+        return np.stack([src.get((t, i), pal[i]) for i in range(16)])[T[at]][T[at] != 0].mean(0)
+    for t, u in pairs.items():
+        while u in pairs:    # 검정이 더 적은 쪽으로만 이어지므로 끝난다
+            u = pairs[u]
+        if not any((u, i) in src for i in range(1, 15)):
+            continue
+        a, b = painted(t, t), painted(u, t)
+        if lum(a) <= SHADE_BRIGHT * lum(b) or np.abs(a / max(a.sum(), 1) - b / max(b.sum(), 1)).max() <= SHADE_TONE:
+            continue
+        for i in range(15):
+            if (u, i) in src:
+                old = src.get((t, i), pal[i])
+                per[t, i] = old if i == 0 and lum(np.asarray(old)) < lum(np.asarray(src[u, i])) else src[u, i]
+
+
 def layout_match(m, N, lay):
     """구4 맵과 신4 배치 lay 에서 높이·칸 값이 같은 칸의 비율. 빈 칸과 맵의 1/5 넘게 깔린 칸 값(맵 바깥을 채운 칸)은
     세지 않는다."""
@@ -269,6 +320,7 @@ def choose(items, ts, N, by_layout, closest, numbered):
             per.setdefault(k, v)
         notes.append('배치 %d(신4 타일셋 %d, 칸 일치 %.2f)' % (lay, nts, same))
     if base is not None:
+        shade_colours(ts, base, per)
         return base, per, '배치 맞추기: ' + ', '.join(notes)
     score, nts, corr = tile_pairs(ts, numbered)
     if nts is None:
@@ -276,6 +328,7 @@ def choose(items, ts, N, by_layout, closest, numbered):
     if score < SET_MIN:
         return None, None, '같은 번호의 신4 타일셋 %d 의 모양이 구4 와 다름(상관 %.2f)' % (nts, score)
     base, per, n = derive_by_tiles(ts, numbered[nts], corr)
+    shade_colours(ts, base, per)
     return base, per, '같은 번호 타일 맞추기(신4 타일셋 %d, 상관 %.2f, 타일 %d)' % (nts, score, n)
 
 

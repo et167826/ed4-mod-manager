@@ -35,6 +35,8 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
                     시나리오 op 0c). 합성 c 칸은 c + 걸음×i 프레임으로 그린다(엔진 map_pack.h)
   maps.tsv          oldanim <구4 장면> <x> <y> <레이어> <빼는 색 비트>: 신4 그림 위에 얹는 구4 합성 레이어(op 24 프레임을
                     따름, OLD_ANIM_OVER), 빼는 색은 구4 가 그린 바탕
+  maps.tsv          motes <구4 장면> <칩 수> <주기> <무작위 몫> <높이> <거리> <흔들림> <흔들림 속도> <나타남> <사라짐> <그림> <x,y;…>:
+                    그 칸들에서 떠오르는 빛 구슬(배치 효과표 종류 3, 엔진 map_pack.h), motes/그림.png = 칩 한 줄
   water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
   water/sea.png, water/sea_pal.png  효과 종류 24(이계 공간)의 빛 그림 256×256(값은 빨강)과 색 512×64(알파 = 불투명도)
   tiles/tNNN.png    타일셋, 16타일씩 한 줄, RGBA
@@ -1659,31 +1661,58 @@ def layout_anims(N, lay):
     return out
 
 
-def effect_objects(N, lay):
-    """배치 효과표 종류 4 항목(41c0e0): 신4 가 그 칸에 물건 그림(EFFECT.DAT)을 세우고 프레임을 돌린다(잘 신전 F#22 의
-    용 조각 몸통과 불꽃). e[1..3] = 칸 x·y·높이, e[4] = 그림(4d981c 표: 0 = 칩 EFFECT.DAT 0, 프레임 EFFECT.DAT 1),
-    e[6] 첫 프레임, e[7] 위상, e[8] 프레임 수, e[9] 주기, e[10] 멈춤.
-    41c280: i = (t/주기 + 위상) % (프레임 수 + 멈춤 - 1), 프레임 수 - 1 까지만.
-    칩 832바이트 = 16행 × (u16 마스크, u16, u16 RGB555 ×16) + 알파 16×16. 프레임 = i16 4열 × 4줄(줄 0 = 맨 아래),
-    열 1 이 칸 x, 줄 0 이 칸 y.
-    ([({(x, y): 엔진 프레임마다의 칩 번호}, 주기)], 칩 (n,16,16,4))."""
-    b = N.map(lay)
-    off = 4 + 128000
-    if not b or len(b) < off + 4:
-        return [], None
-    n = struct.unpack_from('<I', b, off)[0]
-    if len(b) < off + 4 + n * 0x44:
-        return [], None
-    items = [struct.unpack_from('<17i', b, off + 4 + k * 0x44) for k in range(n)]
-    items = [e for e in items if e[0] == 4 and e[4] == 0]
-    if not items:
-        return [], None
-    raw = np.frombuffer(N.entry('EFFECT.DAT', 0), np.uint8).reshape(-1, 832)
+def effect_chips(N, i):
+    """EFFECT.DAT i 번의 칩 (n,16,16,4) RGBA. 칩 832바이트 = 16행 × (u16 마스크, u16, u16 RGB555 ×16) + 알파 16×16."""
+    raw = np.frombuffer(N.entry('EFFECT.DAT', i), np.uint8).reshape(-1, 832)
     px = raw[:, :576].copy().view('<u2').reshape(-1, 16, 18).astype(np.int32)
     chips = np.zeros((len(raw), 16, 16, 4), np.uint8)
     for c, sh in enumerate((10, 5, 0)):
         chips[..., c] = ((px[..., 2:] >> sh) & 31) * 255 // 31
     chips[..., 3] = np.where((px[..., :1] >> (15 - np.arange(16))) & 1, 0, raw[:, 576:].reshape(-1, 16, 16))
+    return chips
+
+
+def layout_effects(N, lay, kind):
+    """배치 효과표에서 종류 kind 항목의 i32 17개(e[0] = 종류)."""
+    b = N.map(lay)
+    off = 4 + 128000
+    if not b or len(b) < off + 4:
+        return []
+    n = struct.unpack_from('<I', b, off)[0]
+    if len(b) < off + 4 + n * 0x44:
+        return []
+    items = [struct.unpack_from('<17i', b, off + 4 + k * 0x44) for k in range(n)]
+    return [e for e in items if e[0] == kind]
+
+
+def effect_motes(N, lay):
+    """배치 효과표 종류 3 항목(4293f0): 바닥이 표시 타일 e[11] 인 칸마다 빛 구슬이 하나씩 되풀이해 떠오른다(이둔 신전 B#49).
+    e[1] 첫 칩, e[2] 칩 수(EFFECT.DAT 4), e[3] 주기, e[4] 주기에서 빼는 무작위 몫 %, e[5]·e[6] 높이·떠오르는 거리(칸),
+    e[7] 좌우 흔들림, e[8] 흔들림 주기, e[9] 나타남이 끝나는 때 %, e[10] 100 - 사라짐이 시작하는 때 %.
+    표시 타일은 칸 그림 밑에 깔려 안 보인다. [(maps.tsv motes 줄의 값들, 칩)]."""
+    out = []
+    for e in layout_effects(N, lay, 3):
+        a = N.layout(lay)
+        ys, xs = np.nonzero((a[..., 8] | a[..., 9] << 8) == e[11])
+        if not len(xs):
+            continue
+        val = (e[2], e[3], max(1, e[3] * e[4] // 100), e[5] * 16, e[6] * 16, e[7], 256 // e[8],
+               (e[9] << 16) // 100, ((100 - e[10]) << 16) // 100)
+        out.append((val, effect_chips(N, 4)[e[1]:e[1] + e[2]], ';'.join('%d,%d' % c for c in zip(xs.tolist(), ys.tolist()))))
+    return out
+
+
+def effect_objects(N, lay):
+    """배치 효과표 종류 4 항목(41c0e0): 신4 가 그 칸에 물건 그림(EFFECT.DAT)을 세우고 프레임을 돌린다(잘 신전 F#22 의
+    용 조각 몸통과 불꽃). e[1..3] = 칸 x·y·높이, e[4] = 그림(4d981c 표: 0 = 칩 EFFECT.DAT 0, 프레임 EFFECT.DAT 1),
+    e[6] 첫 프레임, e[7] 위상, e[8] 프레임 수, e[9] 주기, e[10] 멈춤.
+    41c280: i = (t/주기 + 위상) % (프레임 수 + 멈춤 - 1), 프레임 수 - 1 까지만.
+    프레임 = i16 4열 × 4줄(줄 0 = 맨 아래), 열 1 이 칸 x, 줄 0 이 칸 y.
+    ([({(x, y): 엔진 프레임마다의 칩 번호}, 주기)], 칩 (n,16,16,4))."""
+    items = [e for e in layout_effects(N, lay, 4) if e[4] == 0]
+    if not items:
+        return [], None
+    chips = effect_chips(N, 0)
     frames = np.frombuffer(N.entry('EFFECT.DAT', 1), '<i2').reshape(-1, 4, 4)
     out = []
     for e in items:
@@ -2803,6 +2832,10 @@ def main(argv):
         if bl:
             for c, (f, st, per, pa) in sorted(anims_.items()):
                 lines.append('anim\t%s\t%d\t%d\t%d\t%d\t%d' % (tag(rid), c, f, st, per, pa))
+        for val, chips, cells in effect_motes(N, bl[1]) if bl and deco != '-' else ():
+            os.makedirs(os.path.join(out, 'motes'), exist_ok=True)
+            Image.fromarray(np.concatenate(list(chips), 1), 'RGBA').save(os.path.join(out, 'motes', '%d.png' % bl[1]))
+            lines.append('motes\t%s\t%s\t%d\t%s' % (tag(rid), '\t'.join(map(str, val)), bl[1], cells))
         if OLD_ANIM_OVER.get(mt):
             oi_ = old_tile_index(ts_old)
             for x, y in OLD_ANIM_OVER[mt]:
@@ -2898,6 +2931,7 @@ def main(argv):
         f.write('#   anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>  (신4 타일 애니메이션)\n')
         f.write('#   oldanim <구4 장면> <x> <y> <레이어> <빼는 색 비트>  (신4 그림 위 구4 op 24 레이어)\n')
         f.write('#   water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <water/ 의 원본>  (엔진이 그리는 신4 물)\n')
+        f.write('#   motes <구4 장면> <값 9개> <motes/ 의 그림> <x,y;…>  (떠오르는 빛 구슬, 효과 종류 3)\n')
         f.write('#   sea <구4 장면> <water/ 의 그림>  (엔진이 그리는 효과 종류 24)\n')
         f.write('\n'.join(lines) + '\n')
     with open(os.path.join(out, 'report.tsv'), 'w', encoding='utf-8-sig') as f:

@@ -174,6 +174,10 @@ EMBLEM_NEAR = 6
 #   FLOOR_PIECE_MOST 조각 최대 칸 수, FLOOR_PLAIN 되풀이 무늬로 볼 비율
 FLOOR_PERIOD, FLOOR_JOIN, FLOOR_CUT, FLOOR_OPEN, FLOOR_MINOR, FLOOR_EMPTY = 6, 0.7, 0.8, 0.5, 0.3, 0.05
 FLOOR_PIECE_MOST, FLOOR_PLAIN = 300, 0.7
+# 그늘진 타일(shaded_tiles): 밝은 타일에 대한 평균 밝기 비율 상한, 무늬 상관 하한, 오차 상한(0~255)
+SHADE_MOST, SHADE_CORR, SHADE_ERR = 0.85, 0.96, 8.0
+# 물건 타일로 볼 불투명 픽셀 수 하한(shadow_once, LostShade)
+OBJECT_PIXELS = 16
 # 신4 가 안 쓰는 번호라 구4 로 그릴 덩어리 최소 칸 수
 STALE_MIN = 8
 # 자리표시·바닥 없는 칸 채우기(fill_placeholders, fill_floor): 그림을 찾는 거리
@@ -348,6 +352,8 @@ COPY_PICTURE = {
 # 높이 마스크가 달라 구4 번호로 그리지만, 그 옆 그림자 칸은 마스크가 같아 신4 배치의 빈 바닥이 되어 그림자가 물건 칸
 # 경계에서 잘린다. COPY_PICTURE 와 같은 단계에서 적용.
 OLD_NUMBER = {
+    # 브리작 북서쪽 창고 마당의 나무 상자 윗면 둘(신4 배치에 이 상자 그림이 없어 LostShade 의 위아래 짝에 안 걸림)
+    'F#7': [(44, 25), (45, 25), (43, 29), (44, 29)],
     'D#7': [
         # 세타 술통 왼쪽 그림자(구4 원본 타일 2, 신4 2 도 같은 그림자). 장식을 쓰는 장면은 항만 D#3 뿐
         (113, 22), (113, 24), (115, 25), (70, 57), (70, 59), (51, 72),
@@ -371,16 +377,13 @@ OLD_NUMBER = {
         (15, 69), (16, 69), (57, 70), (16, 71), (17, 71), (58, 72), (59, 72),
     ],
 }
-# 그림자가 두 번 겹치는 타일: 신4 타일셋 → {타일}. 제 그림자가 그려진 타일(술통 왼쪽 밑 2d: 왼쪽 아래 검정 반투명)이 온 칸
-# 그림자 타일(한 가지 불투명도의 검정 반투명) 위에 놓인 합성에서는 그 그림자를 뺀 사본 타일을 쓴다. 신4 도 두 번 겹쳐
-# 술통 밑에 더 검은 초승달이 생긴다.
-SHADOW_ONCE = {
-    386: {0x2d},    # 세타 항만 D#3
-    466: {0x2d},    # 세타 본 마을 D#2
-    13: {0x2d},     # 바로아 D#0·D#1
-    14: {0x2d},     # D#14
-    8: {0xfb},      # 보른 B#0·B#1
-    357: {0xfb},    # 뉴보른 B#2·B#3
+# 구4 물건에 딸린 그림자·조각을 되살리는 규칙(LostShade)에서 빼는 것: 구4 맵 → 칸 (x, y) 또는 칸 번호. None 은 맵 전체.
+LOST_SKIP = {
+    'A#1': {(49, 18)},               # 울트 풀숲: 신4 풀숲은 둘레 풀밭에 녹아들어 그림자 네모만 뜬다
+    'B#5': {(94, 65), (110, 72)},    # 뉴보른 부두: 구4 는 높은 통, 신4 는 납작한 생선 바구니
+    'A#17': {0x80dc},                # 필딘 벽 윗단: 신4 는 벽을 한 줄로 줄여 그려 윗줄이 딴 벽돌로 남는다
+    'A#18': {0x8080},
+    'D#26': None,                    # 진실의 섬 지하: 신4 가 바닥 높낮이를 고르게 다시 깐 곳
 }
 # 신4 배치가 메우거나 치운 구4 지형을 구4 칸 번호의 신4 그림으로만 그리는 칸(신4 배치의 바닥·위 레이어는 안 씀): 구4 맵 →
 # [(y, x0, x1), ...] (x1 포함 안 함). 같은 단계에서 적용. 타일셋에는 그 번호의 신4 그림이 남아 있다.
@@ -1310,25 +1313,102 @@ def shadow_pixels(t):
     return (t[..., :3].max(-1) == 0) & (t[..., 3] > 0) & (t[..., 3] < 255)
 
 
-def shadow_once(comp, tiles, which, new_tile):
-    """온 칸 그림자 타일 위에 which 의 타일을 얹은 합성에서 그 타일을 그림자 뺀 사본으로 바꾼 합성표(SHADOW_ONCE).
+def shaded_tiles(tiles):
+    """다른 타일의 그늘진 판인 불투명 타일: {타일: (밝은 타일, 열마다 어두운 정도 16개)}. 열마다 밝기 비율 하나로 맞는 것만
+    (신4 의 그늘 타일은 온 칸이 고르게 어둡거나 오른쪽으로 갈수록 어둡다)."""
+    op = [i for i in range(len(tiles)) if (tiles[i][..., 3] == 255).all() and tiles[i][..., :3].std() > 4]
+    if not op:
+        return {}
+    a = np.stack([tiles[i][..., :3] for i in op]).astype(np.float32).transpose(0, 2, 1, 3).reshape(len(op), 16, 48)
+    n = (a * a).sum(-1)
+    z = a.reshape(len(op), -1)
+    z = z - z.mean(1, keepdims=True)
+    out = {}
+    for i in range(len(op)):
+        k = np.einsum('cp,jcp->jc', a[i], a) / np.maximum(n, 1)        # a[i] ≈ k × a[j]
+        near = np.nonzero((k.mean(1) < SHADE_MOST) & (k.max(1) <= 1.02) & (k.min(1) > 0.2)
+                          & ((k[:, 1:] - k[:, :-1]).max(1) < 0.06))[0]
+        best = None
+        for j in near:
+            f = a[j] * k[j][:, None]
+            err = float(np.sqrt(((a[i] - f) ** 2).mean()))
+            f_, g_ = f - f.mean(), a[i] - a[i].mean()
+            corr = float((f_ * g_).sum() / max(np.sqrt((f_ ** 2).sum() * (g_ ** 2).sum()), 1))
+            if corr >= SHADE_CORR and err < SHADE_ERR and (best is None or err < best[0]):
+                best = (err, op[j], np.clip(1 - k[j], 0, 1))
+        if best:
+            out[op[i]] = best[1:]
+    return out
+
+
+def shadow_once(comp, tiles, flags, shaded, new_tile):
+    """합성 안에서 두 번 겹치는 그림자를 한 겹으로 한 합성표. 물건 타일에 제 그림자(검정 반투명)가 그려져 있는데 밑 레이어도
+    그림자이거나 그늘진 바닥(shaded_tiles)이면 신4 는 둘을 겹쳐 그려 물건 밑에 더 검은 조각이 생긴다(술통 밑 초승달). 그
+    픽셀이 둘 중 진한 쪽 하나만큼만 어둡도록 불투명도를 줄인 사본 타일을 쓴다. 온통 그림자인 타일끼리 겹친 것은 벽 밑
+    그늘처럼 일부러 둔 것으로 보고 그대로 둔다. 엔진 물을 쓰는 타일(플래그 06)이 든 합성은 불투명도가 물 슬롯 번호라 뺀다.
     new_tile(그림) 은 새 타일 번호를 준다."""
     comp, copies = comp.copy(), {}
     for row in comp:
-        under = False
-        for l in range(14):
+        ls = [l for l in range(14) if row[l] and row[l] < len(tiles)]
+        if len(ls) < 2 or any(flags[int(row[l])] & 0x06 for l in ls):
+            continue
+        dark = np.zeros((16, 16), np.float32)
+        for l in ls:
             t = int(row[l])
-            if not t or t >= len(tiles):
-                continue
-            if t in which and under:
-                if t not in copies:
+            al = tiles[t][..., 3].astype(np.float32) / 255
+            own = shadow_pixels(tiles[t])
+            if own.any() and (al == 1).sum() >= OBJECT_PIXELS:
+                once = np.where(own, np.maximum(0, 1 - (1 - al) / np.maximum(1 - dark, 1 / 255)), al)
+                if ((al - once) > 0.05).sum() >= 4:
                     c = tiles[t].copy()
-                    c[shadow_pixels(c)] = 0
-                    copies[t] = new_tile(c)
-                row[l] = copies[t]
-            elif shadow_pixels(tiles[t]).all() and len(np.unique(tiles[t][..., 3])) == 1:
-                under = True
+                    c[..., 3] = np.where(own, np.round(once * 255), c[..., 3]).astype(np.uint8)
+                    c[c[..., 3] == 0] = 0
+                    if (t, c.tobytes()) not in copies:
+                        copies[t, c.tobytes()] = new_tile(c)
+                    row[l] = copies[t, c.tobytes()]
+            floor_dark = np.broadcast_to(shaded[t][1], (16, 16)) if t in shaded else 0
+            dark = np.where(own, np.maximum(dark, al), np.where(al == 1, floor_dark, dark))
     return comp
+
+
+class LostShade:
+    """신4 배치가 치운 구4 물건은 구4 번호로 그리는데, 그 물건에 딸린 칸 중 높이 마스크가 신4 와 같은 칸(왼쪽 그림자, 상자
+    윗면)은 신4 배치의 빈 바닥이 되어 그림자나 물건이 잘린다. 그런 칸을 찾는다."""
+
+    def __init__(self, tiles, comp, shaded):
+        self.tiles, self.comp, self.shaded = tiles, comp, shaded
+
+    def layers(self, v):
+        v = int(v)
+        if v >= 0xfffd:
+            return []
+        if v & 0x8000:
+            k = v & 0x7fff
+            return [int(t) for t in self.comp[k][:14] if t and t < len(self.tiles)] if k < len(self.comp) else []
+        return [v] if v < len(self.tiles) else []
+
+    def clear(self, v):
+        """아무것도 그리지 않는 칸 값."""
+        return all(self.tiles[t][..., 3].max() == 0 for t in self.layers(v))
+
+    def shadow(self, v):
+        """그림자만 그리는 칸 값."""
+        ls = self.layers(v)
+        al = [self.tiles[t] for t in ls if self.tiles[t][..., 3].max()]
+        return bool(al) and all((shadow_pixels(t) | (t[..., 3] == 0)).all() for t in al)
+
+    def object(self, v):
+        """바닥이 아닌 물건이 있는 칸 값: 일부만 불투명한 타일이 든 합성."""
+        return bool(int(v) & 0x8000) and any(
+            OBJECT_PIXELS <= (self.tiles[t][..., 3] == 255).sum() < 256 for t in self.layers(v))
+
+    def lost(self, key, shown, top):
+        """구4 번호 key 는 그림자인데 그려지는 shown 에는 없음."""
+        if top != 0xffff or shown >= 0xfffd or key == shown:
+            return False
+        if self.shadow(key):
+            return self.clear(shown)
+        return key in self.shaded and self.shaded[key][0] == shown
 
 
 def tile_clear(N, ts):
@@ -1620,6 +1700,23 @@ def main(argv):
 
     waters, flags_of, anim_cache = {}, {}, {}
 
+    def shade_of(ts):
+        if ts not in shades:
+            shades[ts] = shaded_tiles(N.tiles(ts))
+        return shades[ts]
+
+    def stacked(cp):
+        """이 합성표를 쓰는 신4 배치들에서 위아래로 맞닿은 칸 값 짝 {(위, 아래)}."""
+        if cp not in pairs_of:
+            k = set()
+            for lay, a in layouts.items():
+                if any(c == cp for _, c in by_layout[lay]):
+                    nh, nv, nc = new_cells(a)
+                    m = np.where(nc, 0x8000 | nv, nv)
+                    k |= set(zip(m[:-1].ravel().tolist(), m[1:].ravel().tolist()))
+            pairs_of[cp] = k
+        return pairs_of[cp]
+
     def engine_water(ts, cp):
         if (ts, cp) not in waters:
             if ts not in flags_of:
@@ -1737,14 +1834,15 @@ def main(argv):
         floors[ts, cp] = t
         return t
 
-    tiles_done, comp_done, water_done, flags_done = set(), set(), set(), set()
+    tiles_done, comp_done, water_done, flags_done = set(), {}, set(), set()
+    shades, pairs_of = {}, {}
     deco_recs, deco_blank, deco_clash = {}, {}, {}
     deco_removed, deco_emblem, deco_floor, deco_stale, deco_fill, deco_nofloor = {}, {}, {}, {}, {}, {}
     deco_raised, deco_attached, deco_level, deco_water = {}, {}, {}, {}
     deco_nonblock, deco_cuttop, deco_moved, deco_oldarea = {}, {}, {}, {}
     deco_newwater = {}
     deco_oldobj = {}
-    deco_objects, deco_newspot = {}, {}
+    deco_objects, deco_newspot, deco_lost = {}, {}, {}
     extra_tiles = defaultdict(list)
     emblems, boards = Emblems(N), Emblems(N, BOARD_REFS)
     deco_done = {}
@@ -1807,17 +1905,7 @@ def main(argv):
                 img[(k // 16) * 16:(k // 16) * 16 + 16, (k % 16) * 16:(k % 16) * 16 + 16] = t[k]
             Image.fromarray(img, 'RGBA').save(os.path.join(out, 'tiles', 't%03d.png' % ts))
             tiles_done.add(ts)
-        if cp not in comp_done:
-            cp_out = comps[cp]
-            if ts in SHADOW_ONCE:
-                def new_tile(c):
-                    extra_tiles[ts].append(c)
-                    return (len(N.tiles(ts)) + 15) // 16 * 16 + len(extra_tiles[ts]) - 1
-                cp_out = shadow_once(comps[cp], N.tiles(ts), SHADOW_ONCE[ts], new_tile)
-            with open(os.path.join(out, 'comp', 'c%03d.txt' % cp), 'w', encoding='ascii') as f:
-                for row in cp_out:
-                    f.write(' '.join('%x' % v for v in row[:14]) + '\n')
-            comp_done.add(cp)
+        comp_done.setdefault(cp, set()).add(ts)
         floor_need.add((ts, cp))
         deco = '-'
         if use_deco:
@@ -2158,9 +2246,42 @@ def main(argv):
                     return floor.flat[j], main.flat[j], top.flat[j]
                 spot_new, spot_copy = NEW_SPOT.get(mt, ()), COPY_PICTURE.get(mt, ())
                 custom = load_custom(mt)
-                if spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or PUT_TILE.get(mt) or WATER_UNDER.get(mt) or custom:
-                    before = lenders()
+                # 구4 물건에 딸린 그림자·물건 조각이 신4 빈 바닥이 된 칸(LostShade)
+                before = lenders()
+                ls_ = LostShade(N.tiles(ts), comps[cp], shade_of(ts))
+                lost = {}
+
+                def kept(yy, xx):
+                    """신4 배치에 없는 구4 칸 번호의 물건이 그려지는 칸."""
+                    k_ = int(key[yy, xx])
+                    return (not oe[yy, xx] and int(new_main[yy, xx]) != k_ and not ls_.clear(k_) and not ls_.shadow(k_)
+                            and k_ not in shade_of(ts) and int(drawn(yy, xx, before)[1]) == k_)
+                skip_ = LOST_SKIP.get(mt, ())
+                for y, x in zip(*np.nonzero((main < 0xfffd) & ~oe)) if skip_ is not None else ():
+                    k_, m_ = int(key[y, x]), int(main[y, x])
+                    if k_ == m_ or k_ in skip_ or (x, y) in skip_:
+                        continue
+                    if x + 1 < W and ls_.lost(k_, m_, top[y, x]) and kept(y, x + 1):
+                        lost[y, x] = 'shade'
+                    elif (y + 1 < H and k_ & 0x8000 and top[y, x] == 0xffff and not ls_.clear(k_) and not ls_.shadow(k_)
+                          and (ls_.clear(m_) or ls_.shadow(m_)) and kept(y + 1, x)
+                          and (k_, int(key[y + 1, x])) in stacked(cp)):
+                        lost[y, x] = 'part'
+                # 장식을 안 쓰는 칸이 바닥 없는 그림을 빌려 와 합성 번호와 같은 원본 타일이 비치는 칸: 신4 배치의 바닥을 깐다
+                for y, x in zip(*np.nonzero((main == 0xfffe) & ~oe & (oh == nh) & (lay_floor != 0xffff))):
+                    f_, m_, t_ = drawn(y, x, before)
+                    if f_ == 0xffff and m_ & 0x8000 and m_ < 0x8100 and int(m_) == int(key[y, x]) and ls_.object(m_):
+                        lost[y, x] = 'floor'
+                deco_lost[deco] = lost
+                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or PUT_TILE.get(mt) or WATER_UNDER.get(mt) or custom:
                     pics = {}
+                    for (y, x), why in lost.items():
+                        f_, m_, t_ = drawn(y, x, before)
+                        if why == 'floor':
+                            pics[y, x] = (lay_floor[y, x], m_, t_)
+                        else:
+                            k_ = int(key[y, x])
+                            pics[y, x] = (f_, k_, t_)
                     for (sx, sy), (dx, dy), cw, ch in spot_copy:
                         for j_ in range(ch):
                             for i_ in range(cw):
@@ -2288,7 +2409,11 @@ def main(argv):
                             ('구4 막는 물건 자리에 신4 물건을 옮겨 그림', deco_moved.get(deco, ())),
                             ('부서진 구4 구역은 구4 타일로', deco_oldarea.get(deco, ())),
                             ('신4 가 뺀 구4 물건을 얹음', [(y, x) for x, y in deco_objects.get(deco, {})]),
-                            ('홀로 튀는 칸·옮겨 그린 칸', deco_newspot.get(deco, ()))):
+                            ('홀로 튀는 칸·옮겨 그린 칸',
+                             [c for c in deco_newspot.get(deco, ()) if c not in deco_lost.get(deco, {})]),
+                            ('구4 물건에 딸린 그림자', [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'shade']),
+                            ('구4 물건의 잘린 조각', [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'part']),
+                            ('바닥 없는 빌린 칸에 바닥', [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'floor'])):
             for x, y, n in spots(cells):
                 change_report.append((tag(rid), kind, x, y, n))
         lines.append('scene\t%s\t%d\t%d\t%s\t%s' % (tag(rid), ts, cp, deco, keep))
@@ -2406,6 +2531,18 @@ def main(argv):
         f.write('장면\t맵\t구4 타일셋\t색 파일(- = 구4 색 그대로)\t방법 또는 뺀 까닭\n')
         for r in palette_report:
             f.write('\t'.join(map(str, r)) + '\n')
+    for cp, tss in sorted(comp_done.items()):
+        rows_ = comps[cp]
+        if len(tss) == 1:    # 타일셋 여럿이 같이 쓰는 합성표는 새 타일 번호를 맞출 수 없어 그대로
+            ts = min(tss)
+
+            def new_tile(c):
+                extra_tiles[ts].append(c)
+                return (len(N.tiles(ts)) + 15) // 16 * 16 + len(extra_tiles[ts]) - 1
+            rows_ = shadow_once(rows_, N.tiles(ts), tile_flags(N, ts), shade_of(ts), new_tile)
+        with open(os.path.join(out, 'comp', 'c%03d.txt' % cp), 'w', encoding='ascii') as f:
+            for row in rows_:
+                f.write(' '.join('%x' % v for v in row[:14]) + '\n')
     # 손으로 그린 칸 그림(CUSTOM_DIR)은 타일셋 PNG 끝에 붙인다
     for ts, chips in extra_tiles.items():
         pth = os.path.join(out, 'tiles', 't%03d.png' % ts)

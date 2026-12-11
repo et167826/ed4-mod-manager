@@ -182,6 +182,13 @@ SHADE_MOST, SHADE_CORR, SHADE_ERR = 0.85, 0.96, 8.0
 OBJECT_PIXELS = 16
 # 신4 가 안 쓰는 번호라 구4 로 그릴 덩어리 최소 칸 수
 STALE_MIN = 8
+# 번호로만 그리는 칸의 바닥(number_floors): FLOOR_SEEN 바닥이 비치는 픽셀 비율, FLOOR_AROUND 이웃 중 바닥이 있는 칸 비율,
+# FLOOR_SHARE 견줄 이웃 바닥의 최소 비율, FLOOR_FAR 딴 바닥으로 볼 평균색 차이, FLOOR_LIKE 같은 바닥 무늬로 볼 평균색 차이
+FLOOR_SEEN, FLOOR_AROUND, FLOOR_SHARE, FLOOR_FAR, FLOOR_LIKE = 0.05, 0.6, 0.08, 40, 12
+# 그중 바닥을 채우지 않는 합성: 신4 합성표 → {번호}
+FLOOR_NONE = {
+    95: {0x81ad},    # 바로아 성 앞(D#14) 기둥 몸통: 양옆 틈의 검정이 벽 그늘
+}
 # 자리표시·바닥 없는 칸 채우기(fill_placeholders, fill_floor): 그림을 찾는 거리
 FILL_NEAR = 4
 # 신4 그림으로 바꾸지 않고 구4 물건을 그대로 두는 자리: 구4 맵 → [(x, y), ...]
@@ -1070,6 +1077,59 @@ def fill_floor(floor, main, top, key, ft):
     return [(int(y), int(x)) for y, x in src]
 
 
+def number_floors(scenes, ft, comp, tiles, wet):
+    """구4 칸 번호만으로 그리는 칸(장식 없는 장면)의 기본 바닥을 구4 맵의 이웃 칸 바닥에 맞춘다: {번호: 바닥 타일}.
+    기본 바닥(floor_table)은 신4 배치에서 센 것이라, 신4 배치가 안 쓰는 합성은 바닥이 없어 번호가 같은 원본 타일이 물건 뒤로
+    비치고(항구 술병 상자 da 의 마개 둘레), 신4 가 다른 곳에 쓴 합성은 그곳의 바닥이 나온다(같은 상자 2b).
+    scenes: [(칸 번호, 바닥, 번호로 그리는 칸인가)] 격자들. wet(번호): 엔진이 물을 그리는 칸(바닥은 안 보임). 바닥이 비치는 합성마다 이웃 8칸(같은 번호 제외)의 바닥을 세어,
+    바닥이 있는 이웃이 FLOOR_AROUND 이상일 때 바닥이 없거나 이웃 바닥들과 색이 동떨어진 것만 가장 많은 바닥으로 바꾼다.
+    물건에 가려 안 보이는 바닥은 엉뚱한 타일일 수 있어 비치는 비율만큼만 세고, 색이 비슷한 바닥끼리 한 무늬로 묶어 고른다.
+    물·빈 공간 위의 합성은 이웃에도 바닥이 없어 그대로 남는다."""
+    alpha = tiles[..., 3].astype(np.float32) / 255
+    mean = (tiles[..., :3] * alpha[..., None]).mean((1, 2))
+    seen = {}
+
+    def open_(k):
+        """칸 번호 k(합성 또는 원본 타일)에서 바닥이 비치는 픽셀 비율."""
+        if k not in seen:
+            c = np.ones((16, 16), np.float32)
+            for t in (comp[k & 0x7fff][:14] if (k & 0x7fff) < len(comp) else ()) if k & 0x8000 else (k,):
+                if t and t < len(alpha):
+                    c = c * (1 - alpha[t])
+            seen[k] = float((c > 0.05).mean())
+        return seen[k]
+
+    def hole(k):
+        """바닥이 없어 번호가 같은 원본 타일이 비치는 합성."""
+        return 0x8000 <= k < 0x8100 and ft.get(k, 0xffff) == 0xffff and open_(k) > FLOOR_SEEN and alpha[k & 0xff].any()
+    votes, total, floored = defaultdict(Counter), Counter(), Counter()
+    for key, fl, num in scenes:
+        for y, x in zip(*np.nonzero(num & (key >= 0x8000))):
+            k = int(key[y, x])
+            for j in range(max(y - 1, 0), min(y + 2, H)):
+                for i in range(max(x - 1, 0), min(x + 2, W)):
+                    n = int(key[j, i])
+                    if n == k or num[j, i] and hole(n):
+                        continue
+                    total[k] += 1
+                    if 0 <= fl[j, i] < 0xfffd:
+                        floored[k] += 1
+                        # 장식 칸(num 아님)의 그림은 구4 번호와 다를 수 있어 다 보이는 것으로 친다
+                        votes[k][int(fl[j, i])] += (0 if wet(n) else open_(n)) if num[j, i] else 1
+    out = {}
+    for k, c in votes.items():
+        f = ft.get(k, 0xffff)
+        seen_ = sum(c.values())
+        if f == 0xfffd or open_(k) <= FLOOR_SEEN or not seen_ or floored[k] < FLOOR_AROUND * total[k]:
+            continue
+        near = [a for a, n in c.items() if n >= FLOOR_SHARE * seen_]
+        if f == 0xffff or near and min(np.abs(mean[f] - mean[a]).max() for a in near) > FLOOR_FAR:
+            like = {a: sum(n for b, n in c.items() if np.abs(mean[a] - mean[b]).max() <= FLOOR_LIKE) for a in c}
+            best = max(like.values())
+            out[k] = max((a for a in c if like[a] >= 0.9 * best), key=lambda a: (c[a], -a))
+    return out
+
+
 def floor_textures(surf, cand):
     """땅 타일 → 무늬 번호. 위아래·옆으로 붙은 횟수가 두 타일 중 적은 쪽 개수의 FLOOR_JOIN 이상인 타일끼리 한 무늬
     (되풀이 무늬의 타일들, 깔개와 그 테두리·둘레 바닥). 무늬가 다른 땅이 맞닿은 경계는 그보다 훨씬 드물다."""
@@ -1851,6 +1911,7 @@ def main(argv):
     lines = []
     swaps = defaultdict(list)
     floor_need = set()
+    by_number = defaultdict(dict)    # (타일셋, 합성표) → {(맵, 장식): (장면, 칸 번호, 바닥, 번호로 그리는 칸)}
     agree_cache = {}
     keep_report, clash_report, change_report = [], [], []
     ships = []
@@ -2395,6 +2456,20 @@ def main(argv):
             fixed = [int((c & (rec[..., 0] == o)).sum()) for c in deco_clash[deco]]
         else:
             fixed = [0, 0]
+        if deco == '-' or rec is not None:
+            fl_ = np.vectorize(lambda k: ft.get(int(k), 0xffff))(key)
+            num_ = ~empty
+            for x, y in so:
+                num_[y, x] &= bool(so[x, y])
+            if rec is not None:
+                src_ = {}
+                for j in np.nonzero(rec[..., 2].ravel() != 0xfffe)[0].tolist():
+                    src_.setdefault(int(rec[..., 0].flat[j]), j)
+                at_ = np.vectorize(lambda v: src_.get(int(v), -1))(o)
+                at_ = np.where(at, np.arange(W * H).reshape(H, W), at_)
+                fl_ = np.where(at_ >= 0, rec[..., 1].ravel()[at_], fl_)
+                num_ &= at_ < 0
+            by_number[ts, cp].setdefault((mt, deco), (tag(rid), key, np.where(empty, 0xffff, fl_), num_))
         clash_report.append((tag(rid), fixed[0], fixed[1], int((vclash & (vm & ~om != 0)).sum()),
                              int((vclash & (om & ~vm != 0)).sum())))
         keep_report.append((tag(rid), mt, tt, ts, ' '.join('%s %d' % e for e in sorted(names.items())),
@@ -2520,8 +2595,16 @@ def main(argv):
                                    why.get(t, note)))
 
     for ts, cp in sorted(floor_need):
+        ft = dict(floor_table(ts, cp))
+        near = number_floors([g[1:] for g in by_number[ts, cp].values()], ft, comps[cp], N.tiles(ts),
+                             lambda k: engine_water(ts, cp).mask(k, pair_slots(ts, cp)) is not None)
+        near = {k: f_ for k, f_ in near.items() if k not in FLOOR_NONE.get(cp, ())}
+        for tag_, key, _, num in by_number[ts, cp].values():
+            for x, y, n in spots(list(zip(*np.nonzero(num & np.isin(key, list(near)))))):
+                change_report.append((tag_, '번호로 그리는 칸의 바닥을 이웃 바닥으로', x, y, n))
+        ft.update(near)
         with open(os.path.join(out, 'floor', 't%03d_c%03d.txt' % (ts, cp)), 'w', encoding='ascii') as f:
-            for k, fl in sorted(floor_table(ts, cp).items()):
+            for k, fl in sorted(ft.items()):
                 if fl != 0xffff:
                     f.write('%x %x\n' % (k, fl))
 

@@ -392,7 +392,16 @@ LOST_SKIP = {
     'B#5': {(94, 65), (110, 72)},    # 뉴보른 부두: 구4 는 높은 통, 신4 는 납작한 생선 바구니
     'A#17': {0x80dc},                # 필딘 벽 윗단: 신4 는 벽을 한 줄로 줄여 그려 윗줄이 딴 벽돌로 남는다
     'A#18': {0x8080},
+    'C#33': {(19, 61)},              # 나무 상자 윗면: 신4 번호 그림이 투명해 바닥이 곧 상자 윗면 노릇을 한다
+    'G#93': {(19, 61)},
+    'D#7': {(x, y) for x in range(39, 43) for y in range(72, 75)},    # 세타 항만 남쪽에 빽빽이 쌓은 술통
     'D#26': None,                    # 진실의 섬 지하: 신4 가 바닥 높낮이를 고르게 다시 깐 곳
+}
+# 구4 번호로 그리는 물건 뒤로 이어져야 하는 땅 테두리 타일: 구4 맵 → {신4 타일}. 신4 배치가 물건을 치운 칸의 그림에 이 타일이
+# 있으면 물건 밑 바닥에 함께 깐다(세타 항만 물가의 돌 테두리 위에 걸친 술통).
+# 옆 칸에 테두리가 보이는 칸만.
+EDGE_UNDER = {
+    'D#7': {0x70, 0x71, 0x72, 0x81, 0x82},
 }
 # 신4 배치가 메우거나 치운 구4 지형을 구4 칸 번호의 신4 그림으로만 그리는 칸(신4 배치의 바닥·위 레이어는 안 씀): 구4 맵 →
 # [(y, x0, x1), ...] (x1 포함 안 함). 같은 단계에서 적용. 타일셋에는 그 번호의 신4 그림이 남아 있다.
@@ -1112,7 +1121,7 @@ def number_floors(scenes, ft, comp, tiles, wet):
                     if n == k or num[j, i] and hole(n):
                         continue
                     total[k] += 1
-                    if 0 <= fl[j, i] < 0xfffd:
+                    if 0 <= fl[j, i] < len(tiles):    # 덧붙인 타일(테두리까지 구운 바닥)은 세지 않음
                         floored[k] += 1
                         # 장식 칸(num 아님)의 그림은 구4 번호와 다를 수 있어 다 보이는 것으로 친다
                         votes[k][int(fl[j, i])] += (0 if wet(n) else open_(n)) if num[j, i] else 1
@@ -2339,6 +2348,58 @@ def main(argv):
                     f_, m_, t_ = drawn(y, x, before)
                     if f_ == 0xffff and m_ & 0x8000 and m_ < 0x8100 and int(m_) == int(key[y, x]) and ls_.object(m_):
                         lost[y, x] = 'floor'
+                # 구4 번호로 그리는 물건이 빌려 온 그림·기본 바닥의 딴 바닥 위에 선 칸: 이웃에 보이는 바닥이 신4 배치의 바닥과 같으면
+                # 그 바닥을, 배치에 땅 테두리가 있으면(EDGE_UNDER) 테두리까지 깐다
+                tl_, edges_ = N.tiles(ts), EDGE_UNDER.get(mt, ())
+                al_ = tl_[..., 3:].astype(np.float32) / 255
+                tone = (tl_[..., :3] * al_).mean((1, 2))
+
+                def bare(m_, t_):
+                    """칸·위 레이어 사이로 바닥이 보이는 픽셀 비율."""
+                    c = np.ones((16, 16), np.float32)
+                    for q in (comps[cp][m_ & 0x7fff][:14] if m_ & 0x8000 else [m_]) if m_ < 0xfffd else ():
+                        if q and q < len(al_):
+                            c = c * (1 - al_[int(q)][..., 0])
+                    if t_ != 0xffff:
+                        c = c * (1 - al_[int(t_) & 0x3fff][..., 0])
+                    return float((c > 0.05).mean())
+
+                def edged(m_, t_):
+                    m_ = int(m_)
+                    qs = (comps[cp][m_ & 0x7fff][:14] if m_ & 0x8000 else [m_]) if m_ < 0xfffd else ()
+                    return any(q in edges_ for q in qs) or t_ != 0xffff and (int(t_) & 0x3fff) in edges_
+                under = {}
+                for y, x in zip(*np.nonzero((oh == nh) & ~oe & (key >= 0x8000) & (new_main != key)
+                                            & (lay_floor != 0) & (lay_floor < len(tl_)))):
+                    f_, m_, t_ = (int(v) for v in drawn(y, x, before))
+                    if (y, x) in lost or skip_ is None or (x, y) in skip_ or m_ != key[y, x] or f_ >= len(tl_) or ls_.clear(m_) or ls_.shadow(m_) \
+                            or bare(m_, t_) <= FLOOR_SEEN:
+                        continue
+                    # 첫 레이어(구4 의 땅)가 신4 에서 투명하거나 그림자인 합성만: 땅 위에 선 물건
+                    lead = next((int(q) for q in comps[cp][m_ & 0x7fff][:14] if q), 0)
+                    if not (ls_.clear(lead) or ls_.shadow(lead)):
+                        continue
+                    L_, n_ = int(lay_floor[y, x]), int(new_main[y, x])
+                    tiles_ = [int(q) for q in (comps[cp][n_ & 0x7fff][:14] if n_ & 0x8000 else [n_]) if q]
+                    tiles_ += [int(lay_top[y, x]) & 0x3fff] if lay_top[y, x] != 0xffff else []
+                    edge = [q for q in tiles_ if q in edges_]
+                    if edge and not any(edged(*drawn(j, i, before)[1:]) for j, i in
+                                        ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)) if 0 <= j < H and 0 <= i < W):
+                        continue
+                    if not edge:
+                        if np.abs(tone[f_] - tone[L_]).max() <= FLOOR_FAR:
+                            continue
+                        like = far = 0
+                        for j in range(max(y - 1, 0), min(y + 2, H)):
+                            for i in range(max(x - 1, 0), min(x + 2, W)):
+                                fn, mn, tn = (int(v) for v in drawn(j, i, before))
+                                if (j, i) != (y, x) and fn < len(tl_) and bare(mn, tn) > 0.3:
+                                    like += np.abs(tone[fn] - tone[L_]).max() <= FLOOR_LIKE
+                                    far += np.abs(tone[fn] - tone[f_]).max() <= FLOOR_LIKE
+                        if like < 2 or like <= far:
+                            continue
+                    under[y, x] = (L_, edge)
+                    lost[y, x] = 'under'
                 deco_lost[deco] = lost
                 if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or PUT_TILE.get(mt) or WATER_UNDER.get(mt) or custom:
                     pics = {}
@@ -2346,6 +2407,15 @@ def main(argv):
                         f_, m_, t_ = drawn(y, x, before)
                         if why == 'floor':
                             pics[y, x] = (lay_floor[y, x], m_, t_)
+                        elif why == 'under':
+                            f_, edge = under[y, x]
+                            if edge:
+                                chip = tl_[f_].astype(np.float32)
+                                for q in edge:
+                                    chip[..., :3] = chip[..., :3] * (1 - al_[q]) + tl_[q][..., :3] * al_[q]
+                                extra_tiles[ts].append(chip.round().astype(np.uint8))
+                                f_ = (len(tl_) + 15) // 16 * 16 + len(extra_tiles[ts]) - 1
+                            pics[y, x] = (f_, m_, t_)
                         else:
                             k_ = int(key[y, x])
                             pics[y, x] = (f_, k_, t_)
@@ -2494,7 +2564,9 @@ def main(argv):
                              [c for c in deco_newspot.get(deco, ()) if c not in deco_lost.get(deco, {})]),
                             ('구4 물건에 딸린 그림자', [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'shade']),
                             ('구4 물건의 잘린 조각', [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'part']),
-                            ('바닥 없는 빌린 칸에 바닥', [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'floor'])):
+                            ('바닥 없는 빌린 칸에 바닥', [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'floor']),
+                            ('구4 물건 밑 바닥·땅 테두리를 신4 배치대로',
+                             [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'under'])):
             for x, y, n in spots(cells):
                 change_report.append((tag(rid), kind, x, y, n))
         lines.append('scene\t%s\t%d\t%d\t%s\t%s' % (tag(rid), ts, cp, deco, keep))

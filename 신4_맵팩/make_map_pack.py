@@ -295,7 +295,11 @@ NEW_AREA = {
 }
 # 장식을 안 쓰는 칸이 다른 자리 그림을 빌려 와 홀로 튀는 칸을 신4 배치 그림으로: 구4 맵 → [(x, y), ...].
 # 아래 COPY_PICTURE 와 함께 다른 규칙을 다 적용한 뒤에 그리고, 이 칸들이 다른 칸이 빌려 가던 그림을 바꾸지 않게 한다.
+_SAGE_TREE = [(65, 4), (66, 5), (67, 6), (67, 7), (68, 7)]
 NEW_SPOT = {
+    # 현자의 관 북서쪽 나무 밑동: 구4 잎 가장자리 칸의 빌려 온 그림이 밝은 풀빛 네모로 튄다
+    'A#36': _SAGE_TREE,
+    'G#113': _SAGE_TREE,
     # 바로아 북동쪽 돌 턱 밑 (67,38): 구4 는 화분 받침 밑동(합성 153), 신4 는 청록 바닥
     'D#6': [(67, 38)],
     # 필딘 남쪽 물길 북쪽 벽돌 벽(x 28~47, 60~64 줄): 왼쪽 끝 물 칸(28, 65)이 신4 배치와 높이가 달라 물건으로 잡히고, 거기
@@ -439,6 +443,18 @@ OLD_PICTURE = {
         (20, 122, 124), (21, 121, 122), (21, 124, 125),
         (33, 120, 122), (34, 120, 122), (35, 120, 122), (36, 120, 122), (37, 120, 122),
     ],
+}
+# 신4 배치가 구4 지형을 메우고 딴 높이로 다시 지은 구역을 구4 모양으로: 구4 맵 → [((x0, y0, x1, y1), 땅, {칸 값: 땅}, {칸 값: 그릴 칸 값}),
+# ...] (x1·y1 은 포함 안 함). 구역 안에서 신4 배치와 값·높이가 같은 칸은 신4 배치 그림 그대로, 다른 칸은 구4 칸 번호의 신4 그림을
+# 땅 무늬 위에 그린다. 땅은 4×4 칸 무늬의 왼쪽 위 타일(x·y 를 4 로 나눈 나머지 자리). OLD_PICTURE 와 같은 단계에서 적용.
+_SAGE_LAND = (0x1c8, {0x80ff: 0x1cc}, {0x80d1: 0x80d0, 0x81b2: 0x80d0})
+_SAGE_CAVE = [((71, 0, 87, 9), *_SAGE_LAND), ((71, 9, 84, 14), *_SAGE_LAND)]
+OLD_LAND = {
+    # 현자의 관 북쪽 동굴 입구와 그 앞 철문: 신4 배치 184 는 동굴을 벼랑으로 메우고 문을 치웠다. 타일셋 7 에는 동굴 그림이
+    # 번호 그대로 남아 있다. 땅은 흙 1c8, 풀밭 칸(합성 ff)만 풀 1cc.
+    # 동굴 천장 끝 d1·1b2 의 신4 타일 55 는 밑이 풀 테두리로 잘린 벼랑 밑동이라, 어둠으로 흐려지는 d0(타일 54)으로
+    'A#36': _SAGE_CAVE,
+    'G#113': _SAGE_CAVE,    # 엔딩(G#112), 같은 배치
 }
 # 안 쓰는 타일을 빨갛게 칠해 둔 신4 타일셋: {타일셋: 같은 번호의 제 색 그림이 있는 타일셋}. 빨간 타일만 바꾼다.
 RED_TILES = {
@@ -2434,7 +2450,7 @@ def main(argv):
                     under[y, x] = (L_, edge)
                     lost[y, x] = 'under'
                 deco_lost[deco] = lost
-                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or PUT_TILE.get(mt) or WATER_UNDER.get(mt) or custom:
+                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or PUT_TILE.get(mt) or WATER_UNDER.get(mt) or custom:
                     pics = {}
                     for (y, x), why in lost.items():
                         f_, m_, t_ = drawn(y, x, before)
@@ -2464,6 +2480,16 @@ def main(argv):
                     for y, x0, x1 in OLD_PICTURE.get(mt, ()):
                         for x in range(x0, x1):
                             pics[y, x] = (0xffff, int(key[y, x]), 0xffff)
+                    for (x0, y0, x1, y1), land, land_by, swap in OLD_LAND.get(mt, ()):
+                        for y in range(y0, y1):
+                            for x in range(x0, x1):
+                                if oe[y, x]:
+                                    continue
+                                k_ = int(key[y, x])
+                                if k_ == new_main[y, x] and oh[y, x] == nh[y, x]:
+                                    pics[y, x] = (lay_floor[y, x], k_, lay_top[y, x])
+                                else:
+                                    pics[y, x] = (land_by.get(k_, land) + y % 4 * 16 + x % 4, swap.get(k_, k_), 0xffff)
                     for (x, y), f_, m_ in TWO_TILES.get(mt, ()):
                         pics[y, x] = (f_, m_, 0xffff)
                     for (x, y), (sx, sy), l_ in PUT_TILE.get(mt, ()):

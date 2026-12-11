@@ -38,7 +38,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   maps.tsv          motes <구4 장면> <칩 수> <주기> <무작위 몫> <높이> <거리> <흔들림> <흔들림 속도> <나타남> <사라짐> <그림> <x,y;…>:
                     그 칸들에서 떠오르는 빛 구슬(배치 효과표 종류 3, 엔진 map_pack.h), motes/그림.png = 칩 한 줄
   maps.tsv          spray <구4 장면> <프레임 수> <가로 칩> <세로 칩> <왼쪽> <위> <그림> <x,y;…>:
-                    그 칸들의 분수에서 퍼지는 물(배치 효과표 종류 17, 엔진 map_pack.h), spray/그림.png = 한 줄에 한 프레임(꼭지 뒤쪽 절반, 앞쪽 절반)
+                    그 칸들의 분수에서 퍼지는 물(배치 효과표 종류 17, 엔진 map_pack.h), spray/그림.png = 한 줄에 한 프레임
   water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
   water/sea.png, water/sea_pal.png  효과 종류 24(이계 공간)의 빛 그림 256×256(값은 빨강)과 색 512×64(알파 = 불투명도)
   tiles/tNNN.png    타일셋, 16타일씩 한 줄, RGBA
@@ -65,7 +65,6 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   changes.tsv       장면마다 문장 덮기·바닥 무늬 맞추기로 바꾼 자리(이어진 칸 덩어리의 가운데 칸과 칸 수)
 """
 import hashlib
-import itertools
 import math
 import os
 import struct
@@ -1723,15 +1722,14 @@ def effect_fountains(N, lay):
 def fountain_sheet(N):
     """분수 물 장막의 프레임(428a70, 3D 가속일 때): 꼭지 둘레로 점 16개짜리 고리 8겹. 고리 t = i/8 의 반지름은 t(20 + 30t),
     높이는 t(100 - 116t) 픽셀이고, 그림 EFFECT.DAT 22(256×256 ARGB4444)가 한 프레임에 4줄씩 밖으로 흐른다. 맨 바깥 고리는
-    투명하다. 64 프레임이면 처음으로 돌아온다. 한 줄에 한 프레임: 인물이 사이에 설 수 있게 꼭지 뒤쪽 절반과 앞쪽 절반을 따로
-    SPRAY_COLS × SPRAY_ROWS 칩씩."""
+    투명하다. 64 프레임이면 처음으로 돌아온다. 한 줄에 한 프레임, SPRAY_COLS × SPRAY_ROWS 칩."""
     raw = np.frombuffer(N.entry('EFFECT.DAT', 0x22), '<u2', 256 * 256, 8).reshape(256, 256).astype(np.int32)
     tex = np.stack([raw >> s & 15 for s in (8, 4, 0, 12)], -1) / 15.0
     w, h = SPRAY_COLS * 16, SPRAY_ROWS * 16
     cx, cy = SPRAY_LEFT * 16 + 8, SPRAY_UP * 16
     X, Y = np.meshgrid(np.arange(w) + 0.5, np.arange(h) + 0.5)
-    # 뒤쪽·앞쪽 절반마다 그리는 차례대로 (덮는 픽셀, 그림 열, 줄, 불투명도)
-    parts = ([], [])
+    # 그리는 차례대로 (덮는 픽셀, 그림 열, 줄, 불투명도)
+    parts = []
     for i in range(8):
         for j in range(16):
             q = []
@@ -1748,12 +1746,12 @@ def fountain_sheet(N):
                 k0 = 1 - k1 - k2
                 m = (k0 >= 0) & (k1 >= 0) & (k2 >= 0)
                 if m.any():
-                    parts[j < 8].append((m,) + tuple((k0 * p0[n] + k1 * p1[n] + k2 * p2[n])[m] for n in (2, 3, 4)))
-    out = np.zeros((SPRAY_FRAMES * 16, 2 * SPRAY_ROWS * w, 4), np.uint8)
-    for f, half in itertools.product(range(SPRAY_FRAMES), range(2)):
+                    parts.append((m,) + tuple((k0 * p0[n] + k1 * p1[n] + k2 * p2[n])[m] for n in (2, 3, 4)))
+    out = np.zeros((SPRAY_FRAMES * 16, SPRAY_ROWS * w, 4), np.uint8)
+    for f in range(SPRAY_FRAMES):
         col, al = np.zeros((h, w, 3)), np.zeros((h, w))             # 색은 불투명도를 곱한 값
         off = (255 - f * 4) / 256
-        for m, u, v, a in parts[half]:
+        for m, u, v, a in parts:
             c = tex[((v + off) * 256).astype(int) & 255, (u * 256).astype(int) & 255]
             a = c[:, 3] * a
             col[m] = col[m] * (1 - a)[:, None] + c[:, :3] * a[:, None]
@@ -1763,8 +1761,7 @@ def fountain_sheet(N):
         pic = np.concatenate([rgb, np.round(al * 15)[..., None] * 17], -1).astype(np.uint8)
         pic[pic[..., 3] == 0] = 0
         for r in range(SPRAY_ROWS):
-            x = (half * SPRAY_ROWS + r) * w
-            out[f * 16:f * 16 + 16, x:x + w] = pic[r * 16:r * 16 + 16]
+            out[f * 16:f * 16 + 16, r * w:(r + 1) * w] = pic[r * 16:r * 16 + 16]
     return out
 
 

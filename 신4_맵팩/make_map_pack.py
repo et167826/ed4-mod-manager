@@ -272,6 +272,9 @@ WATER_OBJECTS = {
     'B#21': [(0, 0, 128, 80)],
 }
 WATER_BARE = 0.97
+# 구4 의 마른 바닥 칸을 신4 물로 바꾸는 규칙(아래 new_water)에서 빼는 구4 맵. 얼음 동굴(C#11~13)은 엔진 물이 얼음 바닥의 빛이고,
+# 신4 가 얼음 무늬를 다른 모양으로 다시 깔아 무늬의 가장자리 칸만 바뀌면 세로 띠가 생긴다.
+DRY_FLOOR_SKIP = {'C#15'}
 # 신4 배치 그림을 그대로 그리는 구역: 구4 맵 → [(x0, y0, x1, y1), ...]. 구4 와 신4 의 짜임이 달라 장식을 안 쓰는 칸이
 # 다른 자리 그림을 빌려 와 조각이 뒤섞이는 곳.
 NEW_AREA = {
@@ -298,6 +301,8 @@ NEW_SPOT = {
     # 필딘 남쪽 물길 북쪽 벽돌 벽(x 28~47, 60~64 줄): 왼쪽 끝 물 칸(28, 65)이 신4 배치와 높이가 달라 물건으로 잡히고, 거기
     # 이어진 벽 전체가 구4 번호 그림이 된다. 벽 윗단 번호 c·d 의 신4 타일은 빈 검정이라 벽 중간에 검은 띠가 생긴다.
     'A#17': [(x, y) for y in range(60, 65) for x in range(28, 48)],
+    # 발크드 지하도 남쪽 물웅덩이의 아랫줄: 구4 는 위로 지나가는 바닥의 앞 모서리(합성 174, 마스크 1), 신4 는 물
+    'E#36': [(75, 50), (76, 50), (77, 50), (78, 50), (81, 50), (82, 50), (83, 50), (84, 50)],
 }
 # 신4 가 그린 칸 그림을 다른 칸에 옮겨 그림: 구4 맵 → [((원래 x, y), (옮길 x, y), 너비, 높이), ...]. 옮기는 그림은
 # 원래 칸이 엔진에서 그려지는 그대로(빌려 오는 칸이면 빌려 온 그림).
@@ -369,6 +374,8 @@ COPY_PICTURE = {
 # 높이 마스크가 달라 구4 번호로 그리지만, 그 옆 그림자 칸은 마스크가 같아 신4 배치의 빈 바닥이 되어 그림자가 물건 칸
 # 경계에서 잘린다. COPY_PICTURE 와 같은 단계에서 적용.
 OLD_NUMBER = {
+    # 발크드 지하도 남쪽 물길을 건너는 자리(높이 4): 왼쪽 (78, 51)은 바닥인데 신4 배치는 오른쪽 이 칸에 물을 둔다
+    'E#36': [(81, 51)],
     # 브리작 북서쪽 창고 마당의 나무 상자 윗면 둘(신4 배치에 이 상자 그림이 없어 LostShade 의 위아래 짝에 안 걸림)
     'F#7': [(44, 25), (45, 25), (43, 29), (44, 29)],
     'D#7': [
@@ -2130,6 +2137,14 @@ def main(argv):
                     for y, x in zip(*np.nonzero((main == 0xfffe) & ~oe & ~new_water & (new_main < 0xfffd))):
                         if ft_w.get(int(key[y, x]), 0xffff) != 0xfffd:
                             continue
+                        v = int(new_main[y, x])
+                        if (engine_water(ts, cp).mask(v, d_slots) is not None
+                                and d_cov(lay_floor_[y, x], v, lay_top_[y, x]) >= KEEP_BELOW):
+                            new_water[y, x] = True
+                    # 구4 는 마른 바닥(마스크 없음)이고 신4 는 같은 높이의 그 자리에 물을 채운 칸(발크드 지하도 E#35 의 수로).
+                    # 칸 번호로 그리면 신4 물길 안에 마른 돌바닥 네모가 남는다.
+                    for y, x in zip(*np.nonzero((main == 0xfffe) & ~oe & ~new_water & (om == 0) & (oh == nh) & (new_main < 0xfffd)
+                                              & (mt not in DRY_FLOOR_SKIP))):
                         v = int(new_main[y, x])
                         if (engine_water(ts, cp).mask(v, d_slots) is not None
                                 and d_cov(lay_floor_[y, x], v, lay_top_[y, x]) >= KEEP_BELOW):

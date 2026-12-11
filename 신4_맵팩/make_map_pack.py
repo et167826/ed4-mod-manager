@@ -102,6 +102,8 @@ NO_NEW4_LOOK = {'C#8', 'D#71'}
 WATER_LOW_MASK = 0x20
 # 신4 칸 그림이 이 비율보다 덜 덮으면 구4 타일로 그린다(물·폭포 자리표시)
 KEEP_BELOW = 0.5
+# 이 불투명도 이상인 픽셀은 덮은 것으로 센다. 신4 의 그려 넣은 물 타일(필딘 A#14 분수 40·50)은 알파 242/255 = 0.949 다.
+COVER_OPAQUE = 0.94
 
 # 신4 그림으로 바꾸지 않고 구4 그대로 두는 장면(장소별). 신4 배치가 같아도 신4 그림이 구4 와 어울리지 않는 곳.
 EXCLUDED = {
@@ -277,6 +279,9 @@ NEW_AREA = {
     # 그리면 신4 타일셋에 남은 옛 조각(검은 동굴 안·물방울·물결)과 신4 물이 칸마다 섞인다. 구4·신4 모두 벼랑과 막힌 물
     # 칸(마스크 있음)에 둘러싸인 못이다.
     'A#1': [(33, 6, 42, 17)],
+    # 필딘 왕궁 앞 분수(A#14) 가운데 단: 구4 는 금빛 장식 기둥 여섯과 앞으로 떨어지는 물줄기, 신4 는 기둥과 물줄기 없이 흰 돌
+    # 단과 연둣빛 물이라 기둥·갈색 바닥·구4 물이 칸마다 섞였다. 둘레가 물이고 높이는 구4·신4 가 같다.
+    'A#17': [(103, 22, 112, 33)],
     # 바로아 북동쪽 무기점 건물 왼쪽 줄: 구4 는 야자 화분을 둔 돌 턱 계단, 신4 는 청록 돌길과 건물 기둥이라 갈색 바닥
     # 조각·벽돌·화분이 섞여 그려졌다
     'D#6': [(66, 25, 69, 38)],
@@ -1635,7 +1640,7 @@ class EngineWater:
 
 
 class Coverage:
-    """신4 칸 그림이 덮는 비율(바닥·칸·위 레이어를 겹친 불투명도 95% 이상인 픽셀). 신4 의 물·폭포 칸은
+    """신4 칸 그림이 덮는 비율(바닥·칸·위 레이어를 겹친 불투명도 COVER_OPAQUE 이상인 픽셀). 신4 의 물·폭포 칸은
     거의 투명한 자리표시 타일이고 그림은 exe 가 따로 그리므로, 덮는 비율이 낮은 칸은 구4 타일로 둔다.
     반투명한 그림자 타일만 있고 밑에 바닥이 없는 칸(물 위 다리 그림자 등)도 덮지 못한 것으로 센다.
     water(EngineWater)·slots 를 주면 엔진이 신4 물을 그리는 픽셀은 덮인 것으로 센다.
@@ -1678,7 +1683,7 @@ class Coverage:
         for t in ts:
             if t < len(self.a):
                 clear *= 1 - self.a[t]
-        cover = (1 - clear) >= (0.05 if seen else 0.95)
+        cover = (1 - clear) >= (0.05 if seen else COVER_OPAQUE)
         wm = self.water.mask(main, self.slots) if self.water is not None else None
         if wm is not None:
             cover |= wm
@@ -2116,6 +2121,16 @@ def main(argv):
                         k_ = int(key[y, x])
                         if not unused[y, x] and k_ not in NEW_WATER_OLD.get(mt, ()):
                             continue
+                        if (engine_water(ts, cp).mask(v, d_slots) is not None
+                                and d_cov(lay_floor_[y, x], v, lay_top_[y, x]) >= KEEP_BELOW):
+                            new_water[y, x] = True
+                    # 칸 번호의 신4 그림이 물 자리표시라 구4 물 타일로 그려질 칸(floor_table fffd). 짝을 쓰는 배치마다 채우는 물
+                    # 슬롯이 달라 번호로는 물을 못 그려도, 이 배치는 그 자리에 물을 채우면 신4 배치 그림으로 그린다(스코티아굴 E#43 물가 네모).
+                    ft_w = floor_table(ts, cp)
+                    for y, x in zip(*np.nonzero((main == 0xfffe) & ~oe & ~new_water & (new_main < 0xfffd))):
+                        if ft_w.get(int(key[y, x]), 0xffff) != 0xfffd:
+                            continue
+                        v = int(new_main[y, x])
                         if (engine_water(ts, cp).mask(v, d_slots) is not None
                                 and d_cov(lay_floor_[y, x], v, lay_top_[y, x]) >= KEEP_BELOW):
                             new_water[y, x] = True

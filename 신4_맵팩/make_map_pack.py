@@ -266,6 +266,8 @@ NEW_AREA = {
     # 바로아 북동쪽 무기점 건물 왼쪽 줄: 구4 는 야자 화분을 둔 돌 턱 계단, 신4 는 청록 돌길과 건물 기둥이라 갈색 바닥
     # 조각·벽돌·화분이 섞여 그려졌다
     'D#6': [(66, 25, 69, 38)],
+    # 진실의 섬 마당(D#22) 구멍 둘레 포장길: 구멍으로 내려가는 비탈(합성 마스크)이라 장식을 안 쓰고 구4 그림으로 남는다
+    'D#25': [(108, 24, 119, 38), (110, 38, 116, 43)],
 }
 # 장식을 안 쓰는 칸이 다른 자리 그림을 빌려 와 홀로 튀는 칸을 신4 배치 그림으로: 구4 맵 → [(x, y), ...].
 # 아래 COPY_PICTURE 와 함께 다른 규칙을 다 적용한 뒤에 그리고, 이 칸들이 다른 칸이 빌려 가던 그림을 바꾸지 않게 한다.
@@ -376,6 +378,34 @@ SHADOW_ONCE = {
     14: {0x2d},     # D#14
     8: {0xfb},      # 보른 B#0·B#1
     357: {0xfb},    # 뉴보른 B#2·B#3
+}
+# 신4 배치가 메우거나 치운 구4 지형을 구4 칸 번호의 신4 그림으로만 그리는 칸(신4 배치의 바닥·위 레이어는 안 씀): 구4 맵 →
+# [(y, x0, x1), ...] (x1 포함 안 함). 같은 단계에서 적용. 타일셋에는 그 번호의 신4 그림이 남아 있다.
+OLD_PICTURE = {
+    # 진실의 섬 마당(D#22)의 무너진 구멍: 신4 는 포장길로 메웠다. 구멍 아래의 포장길은 NEW_AREA
+    'D#25': [(25, 114, 118), (26, 111, 119), (27, 110, 119), (28, 109, 119), (29, 109, 118), (30, 110, 117),
+             (31, 110, 113)],
+    'D#26': [
+        # 진실의 섬 지하(D#23·D#24): 그 구멍 밑에 쌓인 흙더미(신4 는 빈 바닥)
+        (69, 95, 96), (69, 102, 103), (71, 99, 102), (72, 94, 96), (72, 98, 103), (73, 92, 103), (74, 92, 103),
+        (75, 92, 102), (76, 92, 93),
+        # 그 위 한 단 낮은 바닥의 북쪽 계단 턱과 오른쪽 그늘
+        (66, 95, 99), (67, 95, 99), (68, 95, 99), (69, 96, 99),
+        # 통로 북동쪽 구석의 한 단 높은 턱(x 113~116): 신4 는 평지로 만들어 높이가 다른 칸만 조각으로 남는다
+        (50, 113, 117), (51, 113, 117), (52, 114, 117), (53, 115, 117),
+    ],
+}
+# 안 쓰는 타일을 빨갛게 칠해 둔 신4 타일셋: {타일셋: 같은 번호의 제 색 그림이 있는 타일셋}. 빨간 타일만 바꾼다.
+RED_TILES = {
+    358: 22,    # 진실의 섬 지하 ← 진실의 섬 마당(흙더미 94·e9·ea·f9·fa·dc·14e·14f, 돌 a2)
+}
+# 그중 같은 번호의 그림이 서로 다른 타일: {타일: 색을 따올 타일}. 빨간 그림의 모양에 그 타일의 색을 입힌다.
+RED_PAINT = {0x76: 0xa2}    # 흙더미 옆 돌
+# 타일 두 장(바닥, 칸)으로 직접 그리는 칸: 구4 맵 → [((x, y), 바닥 타일, 칸 타일), ...]. OLD_PICTURE 뒤에 적용.
+TWO_TILES = {
+    # 진실의 섬 지하 흙더미 왼쪽 아래 모서리: 구4 합성 53 의 모서리 타일 32 는 신4 에서 마당의 누런 흙이라, 신4 배치가 그 자리에
+    # 둔 바위 테두리 1f 를 흙더미 94 위에
+    'D#26': [((92, 75), 0x94, 0x1f)],
 }
 # 칸 그림의 칸 레이어 자리에 신4 합성의 한 레이어 타일을 둠: 구4 맵 → [((놓을 x, y), (가져올 x, y), 레이어), ...].
 # 놓을 칸의 칸 레이어는 완전히 투명한 원본 타일이어야 한다(바닥은 그대로). COPY_PICTURE 뒤에 적용.
@@ -599,6 +629,22 @@ class New:
         black = m & most[:, None, None]
         out[black] = (0, 0, 0, 255)
         out[m & ~black, 3] = 0
+        if i in RED_TILES:
+            src = self.tiles(RED_TILES[i])
+            v, c = out[..., 3] > 0, out[..., :3].astype(np.int32)
+            red = (np.abs(c[..., 1] - c[..., 2]) < 10) & (c[..., 0] - c[..., 1] > 60)
+            for t in np.nonzero(v.any((1, 2)) & ((red & v).sum((1, 2)) >= 0.5 * v.sum((1, 2))))[0]:
+                if t < len(src) and ((src[t][..., 3] > 0) != v[t]).mean() < 0.05:
+                    out[t] = src[t]
+                elif t in RED_PAINT:
+                    # 같은 번호가 다른 그림: 밝기 순서를 맞춰 RED_PAINT 타일의 색으로
+                    k = RED_PAINT[t]
+                    pal = src[k][v[k]][:, :3]
+                    pal = pal[np.argsort(pal.astype(np.int32).sum(1), kind='stable')]
+                    lum = c[t].sum(-1)
+                    ref_ = np.sort(c[k].sum(-1)[v[k]])
+                    at_ = np.searchsorted(ref_, lum[v[t]], 'right') + np.searchsorted(ref_, lum[v[t]], 'left')
+                    out[t][v[t], :3] = pal[np.minimum(at_ // 2, len(pal) - 1)]
         return out
 
     def comp(self, i):
@@ -2097,7 +2143,7 @@ def main(argv):
                     return floor.flat[j], main.flat[j], top.flat[j]
                 spot_new, spot_copy = NEW_SPOT.get(mt, ()), COPY_PICTURE.get(mt, ())
                 custom = load_custom(mt)
-                if spot_new or spot_copy or OLD_NUMBER.get(mt) or PUT_TILE.get(mt) or WATER_UNDER.get(mt) or custom:
+                if spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or PUT_TILE.get(mt) or WATER_UNDER.get(mt) or custom:
                     before = lenders()
                     pics = {}
                     for (sx, sy), (dx, dy), cw, ch in spot_copy:
@@ -2109,6 +2155,11 @@ def main(argv):
                     for x, y in OLD_NUMBER.get(mt, ()):
                         f_, _, t_ = drawn(y, x, before)
                         pics[y, x] = (lay_floor[y, x] if f_ == 0xffff else f_, int(key[y, x]), t_)
+                    for y, x0, x1 in OLD_PICTURE.get(mt, ()):
+                        for x in range(x0, x1):
+                            pics[y, x] = (0xffff, int(key[y, x]), 0xffff)
+                    for (x, y), f_, m_ in TWO_TILES.get(mt, ()):
+                        pics[y, x] = (f_, m_, 0xffff)
                     for (x, y), (sx, sy), l_ in PUT_TILE.get(mt, ()):
                         f_, m_, t_ = pics.get((y, x)) or drawn(y, x, before)
                         sf, sm, st = drawn(sy, sx, before)

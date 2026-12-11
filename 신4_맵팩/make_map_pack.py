@@ -1640,6 +1640,11 @@ def script_anims(b, ncomp):
     return out
 
 
+# 시나리오 op 0c 에 있으나 다음 프레임 번호에 다른 그림이 든 합성: 신4 합성표 → 합성. 마법학교 분수 꼭지 2e 는 신4 배치 214 에
+# 놓이지 않아(그 칸은 원본 타일 c8) 신4 에서는 돌지 않는 줄이고, 2f 는 나무판이다. 구4 번호로 그리는 C#41 칸은 멈춘 꼭지로 둔다.
+ANIM_SKIP = {80: (0x2e,)}
+
+
 def layout_anims(N, lay):
     """배치 효과표 종류 0 항목(4573d0 → 457290): e[1] 합성부터 한 줄 16개로 e[2]×e[3] 덩어리, 프레임 e[4], 걸음 e[2],
     주기 e[5], 멈춤 e[6]. [(합성, 프레임 수, 걸음, 주기, 멈춤)]."""
@@ -2018,6 +2023,8 @@ def main(argv):
         for c, f, st, per, pa in layout_anims(N, lay):
             out[c] = (f, st, per, pa)
         out = {c: a for c, a in out.items() if c + a[1] * (a[0] - 1) < ncomp and a[0] - 1 + a[3] >= 1}
+        for c in ANIM_SKIP.get(cp, ()):
+            out.pop(c, None)
         anim_cache[lay, ts, cp] = out
         return out
 

@@ -1956,13 +1956,20 @@ def main(argv):
             continue
         _, oh, ov, oc, oe = old_cells(m)
         best = None
+        old_rgba = old_tiles_rgba(O.rec(w[2]))
+
+        def shade_dist(lay):
+            return min(colour_dist(old_rgba, N.tiles(t)) for t, _ in by_layout[lay])
         for lay, a in layouts.items():
             nh, nv, nc = new_cells(a)
             hm = oh == nh
             cm = (ov == nv) & (oc == nc)
             sc = float((hm & cm).mean())
             # 같은 점수면 시나리오가 많이 쓰는 배치(이벤트 전용 사본보다 본 맵)
-            if best is None or (round(sc, 3), len(by_layout[lay])) > (round(best[0], 3), len(by_layout[best[1]])):
+            # 일치하는 칸 수까지 같으면 구4 타일과 색이 가까운 배치(칸이 똑같고 색만 다른 이둔 제단 B#53 과 스코티아 제단 E#47)
+            new_, old_ = (round(sc, 3), len(by_layout[lay])), best and (round(best[0], 3), len(by_layout[best[1]]))
+            if best is None or new_ > old_ or (
+                    new_ == old_ and sc == best[0] and sc >= SAME_MIN and shade_dist(lay) < shade_dist(best[1])):
                 best = (sc, lay, float(hm.mean()), float(cm.mean()))
         best_layout[mt] = best
     print('구4 맵 %d 대조' % len(best_layout), flush=True)

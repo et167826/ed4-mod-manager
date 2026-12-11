@@ -487,6 +487,14 @@ TWO_TILES = {
         ((120, 38), 0x9, 0x9), ((121, 38), 0xa, 0xa), ((120, 39), 0x9, 0x9), ((121, 39), 0x9, 0x9),
     ],
 }
+# 신4 가 큰 화단 하나로 합친 구4 화단들을 구4 자리·너비대로 나누어 그리는 곳: 구4 맵 → (신4 화단 네모 (x0, y0, x1, y1),
+# 테두리 픽셀 너비, 길바닥 무늬를 가져올 왼쪽 칸 수(가로 주기), 나무 줄 (y0, y1), [(왼쪽 픽셀 x, 오른쪽 픽셀 x, 신4 나무 첫 칸,
+# 칸 수, 옮긴 나무 첫 칸), ...]). 바닥(길·테두리·흙)은 칸마다 한 장으로 합친 새 타일, 나무는 신4 위 레이어 그대로 옮긴다.
+# 화단 바로 아랫줄(y1)은 난간 틈으로 보이는 바닥만 바꾼다.
+SPLIT_BED = {
+    # 구4 는 화단 둘 사이로 지나다니고, 신4 는 나무 두 그루가 선 큰 화단 하나라 왼쪽 나무 밑동이 구4 번호 벽돌에 덮이고 테두리가 끊긴다
+    'B#5': ((93, 27, 108, 30), 8, 3, (23, 30), [(1532, 1604, 94, 6, 95), (1660, 1732, 100, 6, 103)]),
+}
 # 칸 그림의 칸 레이어 자리에 신4 합성의 한 레이어 타일을 둠: 구4 맵 → [((놓을 x, y), (가져올 x, y), 레이어), ...].
 # 놓을 칸의 칸 레이어는 완전히 투명한 원본 타일이어야 한다(바닥은 그대로). COPY_PICTURE 뒤에 적용.
 PUT_TILE = {
@@ -2490,7 +2498,7 @@ def main(argv):
                     under[y, x] = (L_, edge)
                     lost[y, x] = 'under'
                 deco_lost[deco] = lost
-                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or PUT_TILE.get(mt) or custom:
+                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or PUT_TILE.get(mt) or SPLIT_BED.get(mt) or custom:
                     pics = {}
                     for (y, x), why in lost.items():
                         f_, m_, t_ = drawn(y, x, before)
@@ -2538,6 +2546,45 @@ def main(argv):
                         tiles_ = N.tiles(ts)
                         assert m_ < 0x8000 and tiles_[m_][..., 3].max() == 0 and sm & 0x8000 and sm < 0xfffd
                         pics[y, x] = (f_, int(comps[cp][sm & 0x7fff][l_]), t_)
+                    if mt in SPLIT_BED:
+                        (x0, y0, x1, y1), edge_, step, (ty0, ty1), beds = SPLIT_BED[mt]
+                        assert tl_[1][..., 3].max() == 0     # 빈 칸 레이어로 쓰는 타일 1
+                        def strip(xs, t3):
+                            """t3(y, x) 의 타일을 이어 붙인 그림(화단 줄과 그 아랫줄)."""
+                            return np.concatenate([np.concatenate([tl_[t3(y, x)] for x in xs], 1) for y in range(y0, y1 + 1)])
+
+                        def on_floor(y, x):
+                            return int(new_main[y, x]) if y < y1 and new_main[y, x] < len(tl_) else 1
+
+                        def lay_on(low, up):
+                            al = up[..., 3:].astype(np.float32) / 255
+                            c = low.copy()
+                            c[..., :3] = (low[..., :3] * (1 - al) + up[..., :3] * al).round().astype(np.uint8)
+                            return c
+
+                        def ground(y, x):
+                            return int(lay_floor[y, x])
+                        bx0, bx1 = min(x0, beds[0][0] // 16), max(x1, (beds[-1][1] + 15) // 16)
+                        bed_ = lay_on(strip(range(x0, x1), ground), strip(range(x0, x1), on_floor))
+                        shade_ = strip([x0 - 1], on_floor)     # 화단 왼쪽 그림자
+                        for side in (slice(0, edge_), slice(-edge_, None)):
+                            bed_[-16:, side] = bed_[-32:-16, side]
+                        land_ = strip([x0 - step + (x - x0) % step for x in range(bx0, bx1)], ground)
+                        for px0, px1, *_ in beds:
+                            at = slice(px0 - bx0 * 16 - 16, px0 - bx0 * 16)
+                            land_[:, at] = lay_on(land_[:, at], shade_)
+                            land_[:, px0 - bx0 * 16:px1 - bx0 * 16] = np.concatenate(
+                                [bed_[:, :px1 - px0 - edge_], bed_[:, -edge_:]], 1)
+                        trees = {(y, to + i): lay_top[y, fr + i] for _, _, fr, n_, to in beds for y in range(ty0, ty1) for i in range(n_)}
+                        was = {(y, fr + i) for _, _, fr, n_, _ in beds for y in range(ty0, ty1) for i in range(n_)}
+                        for y, x in sorted(set(trees) | was | {(y, x) for y in range(y0, y1 + 1) for x in range(bx0, bx1)}):
+                            f_, m_, t_ = drawn(y, x, before)
+                            if y < y1:
+                                t_ = trees.get((y, x), 0xffff)
+                            if y0 <= y <= y1:
+                                extra_tiles[ts].append(land_[(y - y0) * 16:(y - y0) * 16 + 16, (x - bx0) * 16:(x - bx0) * 16 + 16])
+                                f_ = (len(tl_) + 15) // 16 * 16 + len(extra_tiles[ts]) - 1
+                            pics[y, x] = (f_, 1 if y0 <= y < y1 else m_, t_)
                     if custom:
                         first_extra = (len(N.tiles(ts)) + 15) // 16 * 16
                         for (x, y), chip in custom.items():

@@ -551,6 +551,13 @@ PUT_TILE = {
     # 바로아 북동쪽 화분(위 COPY_PICTURE)의 꽃 윗부분: (70,34) 합성 190 의 레이어 4(꽃), 뒤의 벽돌 레이어는 빼고
     'D#6': [((67, 35), (70, 34), 4)],
 }
+# 신4 칸 그림 위에 신4 타일을 하나 더 얹음: 구4 맵 → [((x, y), 타일, 인물을 가리는 높이), ...]. COPY_PICTURE 뒤에 적용.
+# 높이는 구4 가 그 자리의 물건을 둔 레이어의 높이(칸 높이 + 레이어), 바닥 그림자는 칸 높이.
+PUT_TOP = {
+    # 필딘 왕궁 앞 큰 분수 뒤의 등잔 둘(구4 합성 183·1e1 의 레이어 4·3)과 왼쪽 그림자. 신4 는 치웠지만 구4 의 가리는 높이는
+    # 남아 있어, 그 뒤에 선 인물이 아무것도 없는 물과 돌에 가려진다. 그림은 이 분수 둘레에 신4 가 세운 은빛 등잔(11b·12b).
+    'A#17': [(c, t, z) for x in (106, 108) for c, t, z in (((x, 22), 0x11b, 16), ((x, 23), 0x12b, 15), ((x - 1, 23), 0x38, 12))],
+}
 # 장식을 안 쓰는(신4 배치의 높이가 많이 다른) 맵 중, 칸 그림은 구4 번호로 그리되 바닥은 신4 배치가 그 자리에 깐 것으로 까는 맵.
 # 번호마다 하나뿐인 기본 바닥(floor_table)은 투명한 데가 있는 칸에서 다른 방의 바닥으로 비친다.
 LAYOUT_FLOOR = {
@@ -2681,7 +2688,7 @@ def main(argv):
                     under[y, x] = (L_, edge)
                     lost[y, x] = 'under'
                 deco_lost[deco] = lost
-                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or PUT_TILE.get(mt) or OLD_LAYOUT.get(mt) or custom:
+                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or PUT_TILE.get(mt) or PUT_TOP.get(mt) or OLD_LAYOUT.get(mt) or custom:
                     pics = {}
                     for (y, x), why in lost.items():
                         f_, m_, t_ = drawn(y, x, before)
@@ -2729,6 +2736,10 @@ def main(argv):
                         tiles_ = N.tiles(ts)
                         assert m_ < 0x8000 and tiles_[m_][..., 3].max() == 0 and sm & 0x8000 and sm < 0xfffd
                         pics[y, x] = (f_, int(comps[cp][sm & 0x7fff][l_]), t_)
+                    for (x, y), t_, z_ in PUT_TOP.get(mt, ()):
+                        f_, m_, was = pics.get((y, x)) or drawn(y, x, before)
+                        assert was == 0xffff
+                        pics[y, x] = (f_, m_, t_ | z_ << TOP_SHIFT)
                     if mt in OLD_LAYOUT:
                         road, grass_at, grass, put, floor_only, no_top = OLD_LAYOUT[mt]
                         for boxes, whole in ((put, True), (floor_only, False)):

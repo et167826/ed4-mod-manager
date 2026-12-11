@@ -9,7 +9,7 @@
 - 뱃머리가 아래인 프라네토스호(D#75·F#50·F#51·G#87)는 신4 정기선 타일셋 36 을 신4 프라네토스호(389)의 색으로 바꾼다.
   두 타일셋에 같은 조각이 있으면 389 의 타일을 그대로 쓴다.
 - 정기선과 라다의 배(D#38~42·D#55)는 신4 정기선 타일셋 390·36.
-- 해적선은 신4 에 없다. D#41 왼쪽의 해적선 뱃머리는 구4 타일로 그리고, 해적선 갑판 D#50 은 여기서 다루지 않는다.
+- 해적선은 신4 에 없다. D#41 왼쪽의 해적선 뱃머리는 구4 타일로 그리고, 해적선 갑판 D#50 은 바다 칸만 신4 물로 바꾼다.
 
 구4 는 바다와 갑판 널을 합성의 바탕(레이어 0 이나 번호와 같은 원본 타일)에 그렸고, 신4 는 바다를 물 타일(엔진이 물 텍스처를
 비춤)로, 갑판 널을 바닥 레이어(3×3 칸 무늬)로 옮겼다. 바탕이 바다면 레이어 0 을 물 타일로, 아니면 갑판 널 바닥을 깐다.
@@ -22,6 +22,7 @@ from PIL import Image
 
 W, H = 128, 80
 SEA_D, SEA_F = {0x40, 0x41, 0x42}, {0x47, 0x57, 0x67, 0x60, 0x72}
+SEA_PIRATE = {2, 3}       # 구4 D#53(해적선 갑판)의 바다 타일
 # 가라앉는 배 둘레의 물거품 타일(구4 D#46 번호). 신4 타일셋에는 구4 의 바둑판 무늬가 그대로 남아 있어 흰 거품으로 바꾼다.
 FOAM = ({r | c for r in (0x40, 0x50, 0x60) for c in range(8, 14)}
         | {0x89, 0x9c, 0xbe, 0xbf, 0xc6, 0xd4, 0xd5, 0xef, 0xff})
@@ -36,10 +37,11 @@ SCENES = {
     'D#75': 'planetos', 'F#50': 'planetos', 'F#51': 'planetos', 'G#87': 'planetos',
     'D#38': 'liner', 'D#39': 'liner', 'D#40': 'liner', 'D#41': 'liner', 'D#42': 'liner',
     'D#55': 'liner_down',
+    'D#50': 'pirate',
 }
 # 방법 → 구4 격자 안쪽 타일, 신4 물을 가져올 배치, 신4 타일셋의 물 타일
 GRATE_OLD = {'planetos': 0x21, 'liner_down': 0x21, 'liner': 0x30}
-WATER_OF = {'layout': 384, 'planetos': 384, 'liner': 385, 'liner_down': 391}
+WATER_OF = {'layout': 384, 'planetos': 384, 'liner': 385, 'liner_down': 391, 'pirate': 385}
 BOWSPRIT = (slice(2, 16), slice(47, 49))   # 배치 384 위 레이어의 앞 돛대 칸
 # 신4 36 의 격자 바닥(뱃머리 갑판, 승강구). 구4 는 격자 안쪽을 타일 21 하나로 그렸고 신4 는 비우고 바닥에 깐다.
 GRATE_BOW, GRATE_HATCH = 272, 273
@@ -206,6 +208,7 @@ def build(M, O, N, out, scene_recs):
     R = lambda f, i: O.rec('ABCDEFGHIJ'.index(f) << 12 | i)
     ts_d, ts_f = R('D', 57), R('F', 57)
     old_d, old_f = M.old_tiles_rgba(ts_d), M.old_tiles_rgba(ts_f)
+    old_of = {'liner': old_f, 'pirate': M.old_tiles_rgba(R('D', 53))}
     sheets, decos, lines, report = {}, {}, [], []
 
     def sheet(kind):
@@ -218,6 +221,9 @@ def build(M, O, N, out, scene_recs):
                 s.sea = s.add(white[0x47], int(M.tile_flags(N, 389)[0x47]))
                 deck = [[white[288 + 16 * j + i] for i in range(3)] for j in range(3)]
                 s.deck = [[s.add(t) for t in row] for row in deck]
+            elif kind == 'pirate':
+                s = Sheet(old_of[kind][:256], [0] * 256)
+                s.sea = s.add(N.tiles(390)[0x47], int(M.tile_flags(N, 390)[0x47]))
             else:
                 n = 36 if kind == 'liner_down' else 390
                 tiles, flags = N.tiles(n), M.tile_flags(N, n)
@@ -237,9 +243,10 @@ def build(M, O, N, out, scene_recs):
     def picture(kind, o, cp_old):
         """구4 칸 값마다 (신4 합성 칸, 바탕이 바다인가)."""
         s = sheet(kind)
-        seas = SEA_F if kind == 'liner' else SEA_D
+        seas = {'liner': SEA_F, 'pirate': SEA_PIRATE}.get(kind, SEA_D)
+        old = old_of.get(kind, old_d)
         C = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16)
-        full = ((old_f if kind == 'liner' else old_d)[..., 3] > 0).all((1, 2))
+        full = (old[..., 3] > 0).all((1, 2))
         pics = {}
         for v in np.unique(o).tolist():
             if 0x4000 <= v < 0x8000:
@@ -260,7 +267,10 @@ def build(M, O, N, out, scene_recs):
             wet = base in seas or bool(foam)
             if wet:
                 layers = s.on_water([t if t not in seas else 0 for t in layers], row if foam else None,
-                                    old_f, base in seas or base in FOAM)
+                                    old, base in seas or base in FOAM)
+            elif kind == 'pirate':
+                pics[v] = None          # 배는 구4 타일 그대로
+                continue
             elif v < 0x4000 and base == 0:
                 layers[0] = 1           # 구4 의 검은 칸
             pics[v] = (s.cell(layers), wet, row[at:])
@@ -279,7 +289,7 @@ def build(M, O, N, out, scene_recs):
         return t
     temps = {}
 
-    sheet_no = {'planetos': 901, 'liner': 902, 'liner_down': 903}
+    sheet_no = {'planetos': 901, 'liner': 902, 'liner_down': 903, 'pirate': 904}
     for name, w in scene_recs:
         kind = SCENES[name]
         mrec, cp_old = O.rec(w[0]), O.rec(w[3])

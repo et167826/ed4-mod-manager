@@ -95,6 +95,11 @@ PALETTE_SKIP = {
     # B#19·G#108 과 같은 맵(배치 246)의 온통 푸른 판인데 신4 에는 그 판이 없어 낮 색이 된다
     'D#63': '신4 에 같은 판이 없음(B#19 맵의 푸른 판)',
 }
+# 색만 바꾸는 장면의 물 타일을 신4 물로 그리는 구4 맵(maps.tsv palwater 줄): 짝 신4 배치의 타일셋에서 물 텍스처를 쓰는 원본
+# 타일(플래그 06, 256 번 미만)이 구4 와 같은 번호·같은 그림인 곳. 필딘 왕궁 A#23 의 해자: 타일 c2~c4·d2·d3·e2·e3·f2·f3(물과
+# 물에 잠긴 벽돌)은 신4 타일셋 5 에서도 같은 번호의 반투명 타일이고, 배치 181 이 슬롯 15 에 물을 채운다.
+# 값은 물을 그리는 구역 (x0, y0, x1, y1): 왼쪽 절반(실내)의 계단 구멍(9~12, 9~10)도 같은 벽돌 타일을 써서 바깥만.
+PAL_WATER = {'A#23': (64, 0, 127, 79)}
 # 신4 에 같은 그림이 없는 장면: C#8 은 C#2 마을의 눈 덮인 판인데 신4 배치(211)에는 여름 타일셋만 있다.
 # D#71(진실의 섬에서 보는 묘지 영상)은 F#18 묘지의 온통 푸른 판인데 신4 에는 제 색 타일셋(29)만 있다
 NO_NEW4_LOOK = {'C#8', 'D#71'}
@@ -1937,6 +1942,43 @@ def main(argv):
         return t
 
     tiles_done, comp_done, water_done, flags_done = set(), {}, set(), set()
+
+    def tile_png(ts):
+        if ts in tiles_done:
+            return
+        t = N.tiles(ts)
+        n = len(t)
+        img = np.zeros((((n + 15) // 16) * 16, 256, 4), np.uint8)
+        for k in range(n):
+            img[(k // 16) * 16:(k // 16) * 16 + 16, (k % 16) * 16:(k % 16) * 16 + 16] = t[k]
+        Image.fromarray(img, 'RGBA').save(os.path.join(out, 'tiles', 't%03d.png' % ts))
+        tiles_done.add(ts)
+
+    def write_flags(ts):
+        if ts in flags_done:
+            return
+        fl_ = tile_flags(N, ts)
+        with open(os.path.join(out, 'tiles', 't%03d.flags' % ts), 'w', encoding='ascii') as f:
+            for k in np.nonzero(fl_)[0].tolist():
+                f.write('%x %x\n' % (k, int(fl_[k])))
+        cl_ = tile_clear(N, ts)
+        with open(os.path.join(out, 'tiles', 't%03d.mask' % ts), 'w', encoding='ascii') as f:
+            for k in np.nonzero(cl_.any((1, 2)))[0].tolist():
+                f.write('%x %s\n' % (k, np.packbits(cl_[k].ravel()).tobytes().hex()))
+        flags_done.add(ts)
+
+    def water_line(scene, ts, cp, l2, k, e):
+        """장면 scene(신4 짝 ts·cp)의 water 줄: 배치 l2 의 k 번째 효과 e(water_effects). 원본 그림은 처음 한 번 저장."""
+        name = '%d_%d' % (l2, k)
+        if name not in water_done:
+            os.makedirs(os.path.join(out, 'water'), exist_ok=True)
+            # 원본 칸은 그 배치의 타일셋·합성표로 그린다(WATER_LAYOUT 은 장면과 다른 짝)
+            sts, scp = (ts, cp) if (ts, cp) in by_layout[l2] else sorted(by_layout[l2])[0]
+            Image.fromarray(water_source(N, l2, N.tiles(sts), comps[scp] if scp in comps else N.comp(scp), e[9]), 'RGB').save(
+                os.path.join(out, 'water', name + '.png'))
+            water_done.add(name)
+        lines.append('water\t%s\t%s\t%s%s' % (scene, '\t'.join(str(v) for v in e[:9]), name,
+                                              '\t%d' % e[10] if e[10] else ''))
     shades, pairs_of = {}, {}
     deco_recs, deco_blank, deco_clash = {}, {}, {}
     deco_removed, deco_emblem, deco_floor, deco_stale, deco_fill, deco_nofloor = {}, {}, {}, {}, {}, {}
@@ -2004,14 +2046,7 @@ def main(argv):
         if bl and bl[0] >= 0.999 and colour_copy(old_t, N.tiles(ts)):
             report.append((tag(rid), mt, bl[1], '%.4f' % bl[0], '-', '-', '제외(구4 사본: 신4 가 다시 그리지 않음)'))
             continue
-        if ts not in tiles_done:
-            t = N.tiles(ts)
-            n = len(t)
-            img = np.zeros((((n + 15) // 16) * 16, 256, 4), np.uint8)
-            for k in range(n):
-                img[(k // 16) * 16:(k // 16) * 16 + 16, (k % 16) * 16:(k % 16) * 16 + 16] = t[k]
-            Image.fromarray(img, 'RGBA').save(os.path.join(out, 'tiles', 't%03d.png' % ts))
-            tiles_done.add(ts)
+        tile_png(ts)
         comp_done.setdefault(cp, set()).add(ts)
         floor_need.add((ts, cp))
         deco = '-'
@@ -2655,16 +2690,7 @@ def main(argv):
                         bg = int(np.bincount(oi_[t_].ravel(), minlength=16).argmax())
                         lines.append('oldanim\t%s\t%d\t%d\t%d\t%x' % (tag(rid), x, y, l, 1 << bg))
         for l2, k, e in scene_water(ts, cp, bl[1] if bl else None):
-            name = '%d_%d' % (l2, k)
-            if name not in water_done:
-                os.makedirs(os.path.join(out, 'water'), exist_ok=True)
-                # 원본 칸은 그 배치의 타일셋·합성표로 그린다(WATER_LAYOUT 은 장면과 다른 짝)
-                sts, scp = (ts, cp) if (ts, cp) in by_layout[l2] else sorted(by_layout[l2])[0]
-                Image.fromarray(water_source(N, l2, N.tiles(sts), comps[scp] if scp in comps else N.comp(scp), e[9]), 'RGB').save(
-                    os.path.join(out, 'water', name + '.png'))
-                water_done.add(name)
-            lines.append('water\t%s\t%s\t%s%s' % (tag(rid), '\t'.join(str(v) for v in e[:9]), name,
-                                                  '\t%d' % e[10] if e[10] else ''))
+            water_line(tag(rid), ts, cp, l2, k, e)
         if scene_sea(ts, cp, bl[1] if bl else None) is not None:
             if 'sea' not in water_done:
                 sp = sea_pictures(N)
@@ -2681,16 +2707,7 @@ def main(argv):
                     water_done.add('sea')
             if 'sea' in water_done:
                 lines.append('sea\t%s\tsea' % tag(rid))
-        if ts not in flags_done:
-            fl_ = tile_flags(N, ts)
-            with open(os.path.join(out, 'tiles', 't%03d.flags' % ts), 'w', encoding='ascii') as f:
-                for k in np.nonzero(fl_)[0].tolist():
-                    f.write('%x %x\n' % (k, int(fl_[k])))
-            cl_ = tile_clear(N, ts)
-            with open(os.path.join(out, 'tiles', 't%03d.mask' % ts), 'w', encoding='ascii') as f:
-                for k in np.nonzero(cl_.any((1, 2)))[0].tolist():
-                    f.write('%x %s\n' % (k, np.packbits(cl_[k].ravel()).tobytes().hex()))
-            flags_done.add(ts)
+        write_flags(ts)
         report.append((tag(rid), mt, bl[1] if bl else '-', '%.4f' % bl[0] if bl else '-',
                        '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-',
                        't%d c%d %s 합성표 일치 %.3f' % (ts, cp, deco, agree[cp])))
@@ -2721,6 +2738,17 @@ def main(argv):
             os.makedirs(os.path.join(out, 'palette'), exist_ok=True)
             palette_swap.write(os.path.join(out, 'palette', name + '.txt'), base, per)
             lines += ['palette\t%s\t%s' % (t, name) for t, _, _ in use]
+            for t, w, lay in use:
+                if tag(w[0]) not in PAL_WATER or lay is None:
+                    continue
+                ts, cp = min(by_layout[lay], key=lambda e: (colour_dist(old_t, N.tiles(e[0])), e))
+                wet = np.nonzero(tile_flags(N, ts)[:256] & 0x06)[0].tolist()
+                tile_png(ts)
+                write_flags(ts)
+                comp_done.setdefault(cp, set()).add(ts)
+                lines.append('palwater\t%s\t%d\t%d\t%s\t%d\t%d\t%d\t%d' % ((t, ts, cp, ','.join('%x' % k for k in wet)) + PAL_WATER[tag(w[0])]))
+                for k, e in water_effects(N, lay):
+                    water_line(t, ts, cp, lay, k, e)
         for t, w, _ in sc:
             palette_report.append((t, tag(w[0]), tag(tsr), name if base is not None and t not in why else '-',
                                    why.get(t, note)))
@@ -2742,6 +2770,7 @@ def main(argv):
     with open(os.path.join(out, 'maps.tsv'), 'w', encoding='utf-8') as f:
         f.write('# Lantern 신4 맵 팩 (make_map_pack.py): scene <구4 장면> <신4 타일셋> <신4 합성표> <장식> <남김>\n')
         f.write('#   palette <구4 장면> <palette/ 의 색 파일>  (구4 타일 그대로, 색만 신4 쪽으로)\n')
+        f.write('#   palwater <구4 장면> <신4 타일셋> <신4 합성표> <타일,...> <x0> <y0> <x1> <y1>  (palette 장면의 이 구역에서 이 구4 타일은 같은 번호의 신4 타일과 물로)\n')
         f.write('#   anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>  (신4 타일 애니메이션)\n')
         f.write('#   oldanim <구4 장면> <x> <y> <레이어> <빼는 색 비트>  (신4 그림 위 구4 op 24 레이어)\n')
         f.write('#   water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <water/ 의 원본>  (엔진이 그리는 신4 물)\n')

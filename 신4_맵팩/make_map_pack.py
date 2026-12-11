@@ -320,6 +320,10 @@ NEW_SPOT = {
 # 신4 가 그린 칸 그림을 다른 칸에 옮겨 그림: 구4 맵 → [((원래 x, y), (옮길 x, y), 너비, 높이), ...]. 옮기는 그림은
 # 원래 칸이 엔진에서 그려지는 그대로(빌려 오는 칸이면 빌려 온 그림).
 COPY_PICTURE = {
+    'B#4': [
+        ((123, 46), (124, 46), 1, 2),      # 보른 동쪽 성벽 윗단 오른쪽 끝: 신4 는 길이라 벽에 구멍이 난다
+        ((66, 51), (72, 25), 1, 1),        # 소드 길드 벽: 신4 는 나무에 가려 옛 그림 조각(합성 70)이 남은 칸
+    ],
     'F#7': [
         # 브리작 도구점(x 62~65, 55~57 줄): 구4 는 선반 두 줄(54~55) 밑에 벽 두 줄(56~57)과 물병 간판, 신4 는 선반을 한 줄로
         # 줄여 벽과 간판이 한 줄 위(55~56)에 있다. 높이가 같은 55 줄만 신4 그림이 되어 간판 윗부분이 두 번 나온다.
@@ -391,6 +395,10 @@ COPY_PICTURE = {
 # 높이 마스크가 달라 구4 번호로 그리지만, 그 옆 그림자 칸은 마스크가 같아 신4 배치의 빈 바닥이 되어 그림자가 물건 칸
 # 경계에서 잘린다. COPY_PICTURE 와 같은 단계에서 적용.
 OLD_NUMBER = {
+    # 윗부분이 걷기를 막지 않아 신4 배치의 빈 바닥이 되고 아랫부분만 남는 물건: 베네키아 수도원의 탁자 윗줄과 의자 둘, 바로아의 상자 윗면
+    'B#11': [(111, 40), (112, 40), (113, 40), (114, 40), (112, 43), (113, 43), (115, 43), (113, 45), (117, 46)],
+    'G#97': [(111, 40), (112, 40), (113, 40), (114, 40), (112, 43), (113, 43), (115, 43), (113, 45), (117, 46)],
+    'D#6': [(19, 65)],
     # 발크드 지하도 남쪽 물길을 건너는 자리(높이 4): 왼쪽 (78, 51)은 바닥인데 신4 배치는 오른쪽 이 칸에 물을 둔다
     'E#36': [(81, 51)],
     # 브리작 북서쪽 창고 마당의 나무 상자 윗면 둘(신4 배치에 이 상자 그림이 없어 LostShade 의 위아래 짝에 안 걸림)
@@ -421,7 +429,6 @@ OLD_NUMBER = {
 # 구4 물건에 딸린 그림자·조각을 되살리는 규칙(LostShade)에서 빼는 것: 구4 맵 → 칸 (x, y) 또는 칸 번호. None 은 맵 전체.
 LOST_SKIP = {
     'A#1': {(49, 18)},               # 울트 풀숲: 신4 풀숲은 둘레 풀밭에 녹아들어 그림자 네모만 뜬다
-    'B#5': {(94, 65), (110, 72)},    # 뉴보른 부두: 구4 는 높은 통, 신4 는 납작한 생선 바구니
     'A#17': {0x80dc},                # 필딘 벽 윗단: 신4 는 벽을 한 줄로 줄여 그려 윗줄이 딴 벽돌로 남는다
     'A#18': {0x8080},
     'C#33': {(19, 61)},              # 나무 상자 윗면: 신4 번호 그림이 투명해 바닥이 곧 상자 윗면 노릇을 한다
@@ -487,13 +494,24 @@ TWO_TILES = {
         ((120, 38), 0x9, 0x9), ((121, 38), 0xa, 0xa), ((120, 39), 0x9, 0x9), ((121, 39), 0x9, 0x9),
     ],
 }
-# 신4 가 큰 화단 하나로 합친 구4 화단들을 구4 자리·너비대로 나누어 그리는 곳: 구4 맵 → (신4 화단 네모 (x0, y0, x1, y1),
-# 테두리 픽셀 너비, 길바닥 무늬를 가져올 왼쪽 칸 수(가로 주기), 나무 줄 (y0, y1), [(왼쪽 픽셀 x, 오른쪽 픽셀 x, 신4 나무 첫 칸,
-# 칸 수, 옮긴 나무 첫 칸), ...]). 바닥(길·테두리·흙)은 칸마다 한 장으로 합친 새 타일, 나무는 신4 위 레이어 그대로 옮긴다.
-# 화단 바로 아랫줄(y1)은 난간 틈으로 보이는 바닥만 바꾼다.
-SPLIT_BED = {
-    # 구4 는 화단 둘 사이로 지나다니고, 신4 는 나무 두 그루가 선 큰 화단 하나라 왼쪽 나무 밑동이 구4 번호 벽돌에 덮이고 테두리가 끊긴다
-    'B#5': ((93, 27, 108, 30), 8, 3, (23, 30), [(1532, 1604, 94, 6, 95), (1660, 1732, 100, 6, 103)]),
+# 신4 가 구4 에 없는 나무·큰 흰 화단으로 바꾼 자리를 구4 배치대로 그리는 곳: 구4 맵 → (길바닥 첫 타일 (가로·세로 3 칸 주기, 세로 한
+# 줄 = 16 번), 풀 {칸 번호: 풀밭 타일 [짝수 줄, 홀수 줄] 의 [짝수 칸, 홀수 칸]} 에 쓸 칸 번호와 타일, 칸 네모 [(x0, y0, x1, y1, 길
+# 무늬의 첫 칸 x % 3)], 바닥만 길로 바꾸는 네모(같은 꼴), 위 레이어(나뭇잎)만 빼는 네모 [(x0, y0, x1, y1)]).
+# 칸 네모의 칸 레이어는 구4 칸 번호의 신4 그림(나무 울타리 화단·계선주·바위).
+OLD_LAYOUT = {
+    'B#4': (0x18a, {0xd7, 0x6b, 0x7b}, ((0x123, 0x123), (0x123, 0x123)), [
+        (119, 33, 124, 45, 1), (119, 45, 120, 47, 1),                            # 동쪽 길가의 세로 화단 둘
+        (71, 27, 77, 30, 1), (71, 30, 72, 32, 1), (76, 30, 77, 32, 1),            # 소드 길드 간판 뒤: 구4 는 빈 길
+        (115, 61, 120, 63, 0), (115, 63, 124, 70, 0), (115, 70, 120, 72, 0),      # 남동쪽 모퉁이: 구4 는 바위 둘레의 빈 길
+        (124, 45, 125, 46, 1),                                                    # 성벽 윗단 오른쪽 끝
+    ], [(72, 30, 76, 31, 1), (120, 70, 125, 71, 0)], [(71, 23, 77, 27), (120, 70, 121, 71)]),
+    'B#5': (0x18a, {0xd7, 0x6b, 0x7b, 0xf9, 0xf8, 0xf7, 0xeb}, ((0x1ba, 0x1bb), (0x1ca, 0x1cb)), [
+        (93, 27, 109, 30, 2),                                                     # 여관 뒤 가로 화단 둘
+        (65, 29, 72, 34, 2),                                                      # 물가 ㄱ자 화단
+        (94, 64, 97, 66, 2), (108, 67, 110, 69, 2), (111, 71, 113, 72, 2), (110, 72, 113, 73, 2),    # 부두 계선주 넷
+        (99, 78, 101, 79, 0), (98, 79, 101, 80, 0),
+        (107, 30, 108, 31, 2),                                                    # 난간 틈의 흰 화단 테두리
+    ], [(94, 30, 108, 31, 2)], [(94, 23, 109, 27), (66, 26, 72, 29)]),
 }
 # 칸 그림의 칸 레이어 자리에 신4 합성의 한 레이어 타일을 둠: 구4 맵 → [((놓을 x, y), (가져올 x, y), 레이어), ...].
 # 놓을 칸의 칸 레이어는 완전히 투명한 원본 타일이어야 한다(바닥은 그대로). COPY_PICTURE 뒤에 적용.
@@ -2498,7 +2516,7 @@ def main(argv):
                     under[y, x] = (L_, edge)
                     lost[y, x] = 'under'
                 deco_lost[deco] = lost
-                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or PUT_TILE.get(mt) or SPLIT_BED.get(mt) or custom:
+                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or PUT_TILE.get(mt) or OLD_LAYOUT.get(mt) or custom:
                     pics = {}
                     for (y, x), why in lost.items():
                         f_, m_, t_ = drawn(y, x, before)
@@ -2546,45 +2564,24 @@ def main(argv):
                         tiles_ = N.tiles(ts)
                         assert m_ < 0x8000 and tiles_[m_][..., 3].max() == 0 and sm & 0x8000 and sm < 0xfffd
                         pics[y, x] = (f_, int(comps[cp][sm & 0x7fff][l_]), t_)
-                    if mt in SPLIT_BED:
-                        (x0, y0, x1, y1), edge_, step, (ty0, ty1), beds = SPLIT_BED[mt]
-                        assert tl_[1][..., 3].max() == 0     # 빈 칸 레이어로 쓰는 타일 1
-                        def strip(xs, t3):
-                            """t3(y, x) 의 타일을 이어 붙인 그림(화단 줄과 그 아랫줄)."""
-                            return np.concatenate([np.concatenate([tl_[t3(y, x)] for x in xs], 1) for y in range(y0, y1 + 1)])
-
-                        def on_floor(y, x):
-                            return int(new_main[y, x]) if y < y1 and new_main[y, x] < len(tl_) else 1
-
-                        def lay_on(low, up):
-                            al = up[..., 3:].astype(np.float32) / 255
-                            c = low.copy()
-                            c[..., :3] = (low[..., :3] * (1 - al) + up[..., :3] * al).round().astype(np.uint8)
-                            return c
-
-                        def ground(y, x):
-                            return int(lay_floor[y, x])
-                        bx0, bx1 = min(x0, beds[0][0] // 16), max(x1, (beds[-1][1] + 15) // 16)
-                        bed_ = lay_on(strip(range(x0, x1), ground), strip(range(x0, x1), on_floor))
-                        shade_ = strip([x0 - 1], on_floor)     # 화단 왼쪽 그림자
-                        for side in (slice(0, edge_), slice(-edge_, None)):
-                            bed_[-16:, side] = bed_[-32:-16, side]
-                        land_ = strip([x0 - step + (x - x0) % step for x in range(bx0, bx1)], ground)
-                        for px0, px1, *_ in beds:
-                            at = slice(px0 - bx0 * 16 - 16, px0 - bx0 * 16)
-                            land_[:, at] = lay_on(land_[:, at], shade_)
-                            land_[:, px0 - bx0 * 16:px1 - bx0 * 16] = np.concatenate(
-                                [bed_[:, :px1 - px0 - edge_], bed_[:, -edge_:]], 1)
-                        trees = {(y, to + i): lay_top[y, fr + i] for _, _, fr, n_, to in beds for y in range(ty0, ty1) for i in range(n_)}
-                        was = {(y, fr + i) for _, _, fr, n_, _ in beds for y in range(ty0, ty1) for i in range(n_)}
-                        for y, x in sorted(set(trees) | was | {(y, x) for y in range(y0, y1 + 1) for x in range(bx0, bx1)}):
-                            f_, m_, t_ = drawn(y, x, before)
-                            if y < y1:
-                                t_ = trees.get((y, x), 0xffff)
-                            if y0 <= y <= y1:
-                                extra_tiles[ts].append(land_[(y - y0) * 16:(y - y0) * 16 + 16, (x - bx0) * 16:(x - bx0) * 16 + 16])
-                                f_ = (len(tl_) + 15) // 16 * 16 + len(extra_tiles[ts]) - 1
-                            pics[y, x] = (f_, 1 if y0 <= y < y1 else m_, t_)
+                    if mt in OLD_LAYOUT:
+                        road, grass_at, grass, put, floor_only, no_top = OLD_LAYOUT[mt]
+                        for boxes, whole in ((put, True), (floor_only, False)):
+                            for x0, y0, x1, y1, first in boxes:
+                                for y in range(y0, y1):
+                                    for x in range(x0, x1):
+                                        k_, (_, m_, t_) = int(key[y, x]), pics.get((y, x)) or drawn(y, x, before)
+                                        f_ = road + (y + 1) % 3 * 16 + (x - first) % 3
+                                        if whole:
+                                            if k_ & 0xff in grass_at:
+                                                f_ = grass[y % 2][x % 2]
+                                            # 56(맨땅의 그늘)은 신4 타일셋에 그림이 없어 길의 그늘 2 로
+                                            m_, t_ = 2 if k_ == 0x56 else k_, 0xffff
+                                        pics[y, x] = (f_, m_, t_)
+                        for x0, y0, x1, y1 in no_top:
+                            for y in range(y0, y1):
+                                for x in range(x0, x1):
+                                    pics[y, x] = (pics.get((y, x)) or drawn(y, x, before))[:2] + (0xffff,)
                     if custom:
                         first_extra = (len(N.tiles(ts)) + 15) // 16 * 16
                         for (x, y), chip in custom.items():

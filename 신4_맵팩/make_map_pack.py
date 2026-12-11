@@ -41,7 +41,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   tiles/tNNN.mask   줄마다 '타일 비트'(16진, 비트 256개 = 64자리, 픽셀 0 이 첫 자리 맨 위 비트): 플래그 0x20 타일의
                     색 비트 15 픽셀(합성 겹치기에서 밑 레이어를 지우는 자리)
   tiles/tNNN.flags  줄마다 '타일 플래그'(16진): 타일 첫 u16 낮은 바이트의 물 비트 0x66(없는 타일은 줄 없음)
-  comp/cNNN.txt     합성표 1024줄, 줄마다 레이어 14개(16진 u16)
+  comp/cNNN.txt     합성표 1024줄, 줄마다 레이어 14개(16진 u16). 배치 효과표 종류 4 의 물건을 얹은 합성은 그 뒤에 덧붙는다
   floor/tNNN_cNNN.txt  칸 값 → 기본 바닥 타일(신4 배치 통계): 줄마다 '키 바닥'(16진, 키 = 합성이면 0x8000|번호,
                     원본이면 번호), 바닥 fffd = 그 값은 구4 타일로 그림
   deco/<맵>_<배치>.bin  128×80 칸 × u16 5개(구4 원래 칸 값, 바닥, 칸, 위, 위 레이어 깊이): 칸 = 0x8000|합성 번호 /
@@ -61,6 +61,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   changes.tsv       장면마다 문장 덮기·바닥 무늬 맞추기로 바꾼 자리(이어진 칸 덩어리의 가운데 칸과 칸 수)
 """
 import hashlib
+import math
 import os
 import struct
 import sys
@@ -1658,6 +1659,47 @@ def layout_anims(N, lay):
     return out
 
 
+def effect_objects(N, lay):
+    """배치 효과표 종류 4 항목(41c0e0): 신4 가 그 칸에 물건 그림(EFFECT.DAT)을 세우고 프레임을 돌린다(잘 신전 F#22 의
+    용 조각 몸통과 불꽃). e[1..3] = 칸 x·y·높이, e[4] = 그림(4d981c 표: 0 = 칩 EFFECT.DAT 0, 프레임 EFFECT.DAT 1),
+    e[6] 첫 프레임, e[7] 위상, e[8] 프레임 수, e[9] 주기, e[10] 멈춤.
+    41c280: i = (t/주기 + 위상) % (프레임 수 + 멈춤 - 1), 프레임 수 - 1 까지만.
+    칩 832바이트 = 16행 × (u16 마스크, u16, u16 RGB555 ×16) + 알파 16×16. 프레임 = i16 4열 × 4줄(줄 0 = 맨 아래),
+    열 1 이 칸 x, 줄 0 이 칸 y.
+    ([({(x, y): 엔진 프레임마다의 칩 번호}, 주기)], 칩 (n,16,16,4))."""
+    b = N.map(lay)
+    off = 4 + 128000
+    if not b or len(b) < off + 4:
+        return [], None
+    n = struct.unpack_from('<I', b, off)[0]
+    if len(b) < off + 4 + n * 0x44:
+        return [], None
+    items = [struct.unpack_from('<17i', b, off + 4 + k * 0x44) for k in range(n)]
+    items = [e for e in items if e[0] == 4 and e[4] == 0]
+    if not items:
+        return [], None
+    raw = np.frombuffer(N.entry('EFFECT.DAT', 0), np.uint8).reshape(-1, 832)
+    px = raw[:, :576].copy().view('<u2').reshape(-1, 16, 18).astype(np.int32)
+    chips = np.zeros((len(raw), 16, 16, 4), np.uint8)
+    for c, sh in enumerate((10, 5, 0)):
+        chips[..., c] = ((px[..., 2:] >> sh) & 31) * 255 // 31
+    chips[..., 3] = np.where((px[..., :1] >> (15 - np.arange(16))) & 1, 0, raw[:, 576:].reshape(-1, 16, 16))
+    frames = np.frombuffer(N.entry('EFFECT.DAT', 1), '<i2').reshape(-1, 4, 4)
+    out = []
+    for e in items:
+        cycle = e[8] + e[10] - 1
+        # 엔진의 타일 애니메이션은 위상이 2 로 정해져 있어(Scene::pack_cell) 그만큼 돌려 놓는다
+        order = [e[6] + min((i - 2 + e[7]) % cycle, e[8] - 1) for i in range(cycle)]
+        cells = {}
+        for c in range(4):
+            for r in range(4):
+                t = [int(frames[f, c, r]) for f in order]
+                if max(t) >= 0:
+                    cells[e[1] + c - 1, e[2] - r] = t
+        out.append((cells, e[9]))
+    return out, chips
+
+
 def anim_frames(anims, v):
     """칸 값 v(합성이면 0x8000|번호)가 애니메이션 동안 보이는 칸 값들."""
     if v >= 0xfffd or not v & 0x8000 or (v & 0x7fff) not in anims:
@@ -2040,6 +2082,8 @@ def main(argv):
     deco_oldobj = {}
     deco_objects, deco_newspot, deco_lost = {}, {}, {}
     extra_tiles = defaultdict(list)
+    # 효과표 종류 4 물건을 얹은 합성(합성표 끝에 덧붙임): {합성표: [(밑 합성, 칩 그림 또는 None)]}, {(합성표, 프레임들, 주기): 번호}
+    extra_comps, effect_rows = defaultdict(list), {}
     emblems, boards = Emblems(N), Emblems(N, BOARD_REFS)
     deco_done = {}
     lines = []
@@ -2623,6 +2667,25 @@ def main(argv):
                             j = before[v]
                             floor[y, x], main[y, x], top[y, x] = floor.flat[j], main.flat[j], top.flat[j]
                     deco_newspot[deco] = [(y, x) for y, x in pics]
+                # 신4 가 물건 그림으로 세우는 것(효과표 종류 4): 그 칸 합성의 맨 위 레이어에 얹은 합성을 프레임마다 만든다
+                objects, chips = effect_objects(N, lay)
+                for cells, per in objects:
+                    for (x, y), nums in cells.items():
+                        m_ = int(main[y, x])
+                        if m_ != new_main[y, x] or not m_ & 0x8000 or m_ >= 0xfffd:
+                            continue
+                        m_ &= 0x7fff
+                        f_, st_, per_, pa_ = d_anims.get(m_, (1, 0, per, 1))
+                        if per_ != per:    # 밑 합성의 주기가 다르면 물건만 움직인다
+                            f_, st_, pa_ = 1, 0, 1
+                        cyc_ = f_ - 1 + pa_
+                        n_ = math.lcm(cyc_, len(nums))
+                        row = tuple((m_ + st_ * min(i % cyc_, f_ - 1), nums[i % len(nums)]) for i in range(n_))
+                        if (cp, row, per) not in effect_rows:
+                            k_ = effect_rows[cp, row, per] = len(comps[cp]) + len(extra_comps[cp])
+                            extra_comps[cp] += [(v_, chips[t_] if t_ >= 0 else None) for v_, t_ in row]
+                            d_anims[k_] = (n_, 1, per, 1)    # scene_anims 의 표: 이 배치 장면의 anim 줄로 나간다
+                        main[y, x] = 0x8000 | effect_rows[cp, row, per]
                 depth = np.where(top == 0xffff, 0xffff, top >> TOP_SHIFT)
                 rec = np.stack([o, floor, main, top & 0xffff, depth], -1).astype('<u2')
                 rec.tofile(os.path.join(out, 'deco', deco + '.bin'))
@@ -2847,6 +2910,7 @@ def main(argv):
             f.write('\t'.join(map(str, r)) + '\n')
     for cp, tss in sorted(comp_done.items()):
         rows_ = comps[cp]
+        assert len(tss) == 1 or cp not in extra_comps
         if len(tss) == 1:    # 타일셋 여럿이 같이 쓰는 합성표는 새 타일 번호를 맞출 수 없어 그대로
             ts = min(tss)
 
@@ -2854,6 +2918,22 @@ def main(argv):
                 extra_tiles[ts].append(c)
                 return (len(N.tiles(ts)) + 15) // 16 * 16 + len(extra_tiles[ts]) - 1
             rows_ = shadow_once(rows_, N.tiles(ts), tile_flags(N, ts), shade_of(ts), new_tile)
+            if cp in extra_comps:
+                base_ = (len(N.tiles(ts)) + 15) // 16 * 16
+                baked, more = {}, []
+                for v_, chip in extra_comps[cp]:
+                    row = rows_[v_].tolist()
+                    if chip is not None:
+                        l_ = max(l for l in range(14) if row[l])
+                        key_ = row[l_], chip.tobytes()
+                        if key_ not in baked:
+                            under = N.tiles(ts)[row[l_]] if row[l_] < base_ else extra_tiles[ts][row[l_] - base_]
+                            im_ = Image.fromarray(under, 'RGBA')
+                            im_.alpha_composite(Image.fromarray(chip, 'RGBA'))
+                            baked[key_] = new_tile(np.array(im_))
+                        row[l_] = baked[key_]
+                    more.append(row)
+                rows_ = np.concatenate([rows_, np.array(more, rows_.dtype)])
         with open(os.path.join(out, 'comp', 'c%03d.txt' % cp), 'w', encoding='ascii') as f:
             for row in rows_:
                 f.write(' '.join('%x' % v for v in row[:14]) + '\n')

@@ -349,7 +349,28 @@ OLD_NUMBER = {
         # 창고 남쪽 겹친 두 술통이 만나는 칸(합성 f6 = 뒤 술통 오른쪽 밑 + 앞 술통 오른쪽 위): 신4 는 이 자리에 다른 술통의
         # 왼쪽 밑(합성 84)을 두어 앞 술통이 잘리고 검은 그림자 네모가 남는다
         (120, 25),
+        # 창고 술통 왼쪽 밑(합성 84): 빌려 오는 첫 장식 칸(19,11)에 바닥이 없어 갈색·검정 원본 타일 84 가 비친다
+        (118, 11), (123, 27), (121, 28),
+        # 그 밖에 구4 물건(병 상자·나무 상자·기둥·술통)이 남은 자리의 왼쪽 그림자(구4 원본 타일 2·14·16·23, 신4 도 같은 그림자).
+        # 오른쪽 칸의 물건을 신4 가 치우거나 옮긴 곳만
+        (86, 7), (115, 8), (32, 9), (35, 10), (32, 11), (69, 11), (81, 11), (33, 12), (30, 13),
+        (37, 13), (55, 15), (109, 17), (81, 18), (38, 19), (99, 19), (59, 20), (13, 21), (98, 21),
+        (90, 22), (123, 23), (23, 24), (56, 24), (19, 25), (25, 25), (29, 25), (57, 25), (22, 26),
+        (119, 28), (82, 31), (78, 32), (82, 32), (34, 42), (21, 45), (18, 46), (21, 47), (33, 49),
+        (33, 50), (57, 51), (23, 53), (72, 54), (33, 55), (48, 55), (73, 56), (84, 57), (48, 58),
+        (58, 64), (7, 66), (58, 66), (81, 66), (87, 66), (50, 67), (7, 68), (57, 69), (8, 70),
+        (14, 70), (15, 72), (12, 73), (57, 73), (84, 73), (12, 74), (12, 75),
+        # 구4 나무 상자 윗면(합성 1d0·1d1, 마스크가 없어 신4 빈 바닥이 됨): 아랫면(원본 타일 ac·ad)만 남은 곳
+        (13, 17), (14, 17), (124, 22), (125, 22), (24, 23), (25, 23), (26, 24), (27, 24), (30, 24),
+        (31, 24), (23, 25), (24, 25), (58, 50), (59, 50), (49, 54), (50, 54), (54, 66), (55, 66),
+        (15, 69), (16, 69), (57, 70), (16, 71), (17, 71), (58, 72), (59, 72),
     ],
+}
+# 그림자가 두 번 겹치는 타일: 신4 타일셋 → {타일}. 제 그림자가 그려진 타일(술통 왼쪽 밑 2d: 왼쪽 아래 검정 반투명)이 온 칸
+# 그림자 타일(한 가지 불투명도의 검정 반투명) 위에 놓인 합성에서는 그 그림자를 뺀 사본 타일을 쓴다. 신4 도 두 번 겹쳐
+# 술통 밑에 더 검은 초승달이 생긴다.
+SHADOW_ONCE = {
+    386: {0x2d},    # 세타 항만 D#3
 }
 # 칸 그림의 칸 레이어 자리에 신4 합성의 한 레이어 타일을 둠: 구4 맵 → [((놓을 x, y), (가져올 x, y), 레이어), ...].
 # 놓을 칸의 칸 레이어는 완전히 투명한 원본 타일이어야 한다(바닥은 그대로). COPY_PICTURE 뒤에 적용.
@@ -1218,6 +1239,32 @@ def water_object(t):
     return (o & nb).sum() >= 0.95 * n
 
 
+def shadow_pixels(t):
+    """타일(16×16 RGBA)의 그림자 픽셀: 검정 반투명."""
+    return (t[..., :3].max(-1) == 0) & (t[..., 3] > 0) & (t[..., 3] < 255)
+
+
+def shadow_once(comp, tiles, which, new_tile):
+    """온 칸 그림자 타일 위에 which 의 타일을 얹은 합성에서 그 타일을 그림자 뺀 사본으로 바꾼 합성표(SHADOW_ONCE).
+    new_tile(그림) 은 새 타일 번호를 준다."""
+    comp, copies = comp.copy(), {}
+    for row in comp:
+        under = False
+        for l in range(14):
+            t = int(row[l])
+            if not t or t >= len(tiles):
+                continue
+            if t in which and under:
+                if t not in copies:
+                    c = tiles[t].copy()
+                    c[shadow_pixels(c)] = 0
+                    copies[t] = new_tile(c)
+                row[l] = copies[t]
+            elif shadow_pixels(tiles[t]).all() and len(np.unique(tiles[t][..., 3])) == 1:
+                under = True
+    return comp
+
+
 def tile_clear(N, ts):
     """타일마다 지우는 픽셀(16×16 bool): 플래그 0x20 타일의 색 u16 비트 15 픽셀. 합성 겹치기(4843b4)에서 그 픽셀은
     겹친 픽셀을 불투명도 0 으로 만든다(물가 밑 마른 땅 자리에서 칸의 물 레이어를 지움, 엔진 map_pack.h)."""
@@ -1695,8 +1742,14 @@ def main(argv):
             Image.fromarray(img, 'RGBA').save(os.path.join(out, 'tiles', 't%03d.png' % ts))
             tiles_done.add(ts)
         if cp not in comp_done:
+            cp_out = comps[cp]
+            if ts in SHADOW_ONCE:
+                def new_tile(c):
+                    extra_tiles[ts].append(c)
+                    return (len(N.tiles(ts)) + 15) // 16 * 16 + len(extra_tiles[ts]) - 1
+                cp_out = shadow_once(comps[cp], N.tiles(ts), SHADOW_ONCE[ts], new_tile)
             with open(os.path.join(out, 'comp', 'c%03d.txt' % cp), 'w', encoding='ascii') as f:
-                for row in comps[cp]:
+                for row in cp_out:
                     f.write(' '.join('%x' % v for v in row[:14]) + '\n')
             comp_done.add(cp)
         floor_need.add((ts, cp))
@@ -2050,7 +2103,7 @@ def main(argv):
                         pics[y, x] = (lay_floor[y, x], new_main[y, x], lay_top[y, x])
                     for x, y in OLD_NUMBER.get(mt, ()):
                         f_, _, t_ = drawn(y, x, before)
-                        pics[y, x] = (f_, int(key[y, x]), t_)
+                        pics[y, x] = (lay_floor[y, x] if f_ == 0xffff else f_, int(key[y, x]), t_)
                     for (x, y), (sx, sy), l_ in PUT_TILE.get(mt, ()):
                         f_, m_, t_ = pics.get((y, x)) or drawn(y, x, before)
                         sf, sm, st = drawn(sy, sx, before)

@@ -312,7 +312,8 @@ NEW_SPOT = {
     'D#6': [(67, 38)],
     # 필딘 남쪽 물길 북쪽 벽돌 벽(x 28~47, 60~64 줄): 왼쪽 끝 물 칸(28, 65)이 신4 배치와 높이가 달라 물건으로 잡히고, 거기
     # 이어진 벽 전체가 구4 번호 그림이 된다. 벽 윗단 번호 c·d 의 신4 타일은 빈 검정이라 벽 중간에 검은 띠가 생긴다.
-    'A#17': [(x, y) for y in range(60, 65) for x in range(28, 48)],
+    # A#14 방의 촛대 받침 (13, 20)과 그 그림자: 신4 가 받침 칸을 한 단 높여 빈 바닥으로 빠진다.
+    'A#17': [(x, y) for y in range(60, 65) for x in range(28, 48)] + [(12, 20), (13, 20)],
     # 발크드 지하도 남쪽 물웅덩이의 아랫줄: 구4 는 위로 지나가는 바닥의 앞 모서리(합성 174, 마스크 1), 신4 는 물
     'E#36': [(75, 50), (76, 50), (77, 50), (78, 50), (81, 50), (82, 50), (83, 50), (84, 50)],
 }
@@ -2425,6 +2426,12 @@ def main(argv):
                           and (ls_.clear(m_) or ls_.shadow(m_)) and kept(y + 1, x)
                           and (k_, int(key[y + 1, x])) in stacked(cp)):
                         lost[y, x] = 'part'
+                    elif (x + 1 < W and m_ == new_main[y, x] and ls_.lost(m_, k_, top[y, x]) and not ls_.clear(new_main[y, x + 1])
+                          and not ls_.shadow(new_main[y, x + 1]) and int(new_main[y, x + 1]) not in shade_of(ts)
+                          and new_main[y, x + 1] < 0xfffd and ls_.clear(drawn(y, x + 1, before)[1])
+                          and drawn(y, x + 1, before)[2] == 0xffff):
+                        # 거꾸로, 신4 에만 있는 물건은 안 그리는데 그 왼쪽 그림자만 신4 배치대로 남은 칸
+                        lost[y, x] = 'stray'
                 # 장식을 안 쓰는 칸이 바닥 없는 그림을 빌려 와 합성 번호와 같은 원본 타일이 비치는 칸: 신4 배치의 바닥을 깐다
                 for y, x in zip(*np.nonzero((main == 0xfffe) & ~oe & (oh == nh) & (lay_floor != 0xffff))):
                     f_, m_, t_ = drawn(y, x, before)
@@ -2638,6 +2645,8 @@ def main(argv):
                             ('홀로 튀는 칸·옮겨 그린 칸',
                              [c for c in deco_newspot.get(deco, ()) if c not in deco_lost.get(deco, {})]),
                             ('구4 물건에 딸린 그림자', [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'shade']),
+                            ('안 그리는 신4 물건의 그림자를 뺌',
+                             [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'stray']),
                             ('구4 물건의 잘린 조각', [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'part']),
                             ('바닥 없는 빌린 칸에 바닥', [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'floor']),
                             ('구4 물건 밑 바닥·땅 테두리를 신4 배치대로',

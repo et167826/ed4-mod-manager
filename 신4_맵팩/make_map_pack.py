@@ -1164,11 +1164,11 @@ def fill_placeholders(floor, main, top, key, ft):
     return [(int(y), int(x)) for y, x in src]
 
 
-def fill_floor(floor, main, top, key, ft):
+def fill_floor(floor, main, top, key, ft, keep=None):
     """장식을 쓰지 않는 칸(fffe) 중 기본 바닥표에 바닥이 없는(신4 배치가 그 번호를 쓰지 않아 통계가 없는) 칸은 신4 합성만
     바닥 없이 그려져, 반투명 그림자 픽셀이 검게 나온다(세타 창고 술통 옆 검은 초승달·잘린 모서리). 그런 칸을 장식
     칸으로 바꿔 구4 칸 값의 신4 합성·타일을 그대로 쓰고, 바닥은 FILL_NEAR 칸 안의 가장 가까운(같은 줄 우선) 바닥 있는
-    칸의 바닥을 깐다. 바꾼 칸 목록."""
+    칸의 바닥을 깐다. 바꾼 칸 목록. keep 칸은 바꾸지 않는다."""
     def floor_at(y, x):
         if main[y, x] == 0xfffd:
             return None
@@ -1177,7 +1177,7 @@ def fill_floor(floor, main, top, key, ft):
             return None if f in (0xffff, 0xfffd) else f
         return None if floor[y, x] == 0xffff else int(floor[y, x])
     src = {}
-    for y, x in zip(*np.nonzero(main == 0xfffe)):
+    for y, x in zip(*np.nonzero((main == 0xfffe) & (True if keep is None else ~keep))):
         k = int(key[y, x])
         if ft.get(k, 0xffff) != 0xffff:
             continue
@@ -2426,13 +2426,23 @@ def main(argv):
                 # 그림이 없음) 칸 번호로 그려지는데, 그 번호의 신4 합성이 이 합성표의 신4 배치들이 어디에도 쓰지 않는 타일로만
                 # 된 칸은 구4 타일로 그린다. 합성표·타일셋에 남은 옛 조각이라 엉뚱한 그림이 나온다(스코티아굴 E#43 (68,61):
                 # 구4 등잔 불꽃 합성 104(마스크 101)의 신4 합성 104 는 어느 배치도 안 쓰는 파란 네모 타일 105 한 장).
+                # 빌릴 그림이 있는 칸도 바닥표에 없는 번호라 fill_floor 가 칸 번호 그림으로 바꾸면 옛 조각이 그대로 나온다
+                # (스코티아굴 E#43 문 앞 (15,42)·(17,42): 구4 합성 1f0(바닥 11, 마스크 1)의 신4 합성 1f0 은 파란 자리표시 타일
+                # 105). 그런 칸은 높이가 신4 와 같으면 신4 배치 그림(그 자리의 길 가장자리 144·145)으로, 아니면 장식 안 쓰는
+                # 칸으로 두어 엔진이 같은 값 장식 칸의 그림을 빌려 그리게 한다(fill_floor 도 건드리지 않음).
                 lend = np.isin(o, np.unique(o[main != 0xfffe]))
                 stale_pic = np.zeros((H, W), bool)
                 ut_ = used_tiles(cp)
-                for y, x in zip(*np.nonzero((main == 0xfffe) & unused & (om != 0) & ~oe & ~new_water & ~lend)):
+                for y, x in zip(*np.nonzero((main == 0xfffe) & unused & (om != 0) & ~oe & ~new_water)):
                     k_ = int(key[y, x])
                     ls_ = [int(t) for t in comps[cp][k_ & 0x7fff][:14] if t] if k_ & 0x8000 and (k_ & 0x7fff) < len(comps[cp]) else []
                     stale_pic[y, x] = bool(ls_) and not any(t in ut_ for t in ls_)
+                lent_stale = stale_pic & lend
+                stale_pic &= ~lend
+                as_new = lent_stale & (oh == nh) & (new_main < 0xfffd)
+                floor = np.where(as_new, lay_floor_, floor)
+                main = np.where(as_new, new_main, main)
+                top = np.where(as_new, lay_top_, top)
                 old_obj = stale_pic
                 main = np.where(old_obj, 0xfffd, main)
                 deco_oldobj[deco] = list(zip(*np.nonzero(old_obj)))
@@ -2460,7 +2470,7 @@ def main(argv):
                 deco_water[deco] = list(zip(*np.nonzero(water)))
                 main = np.where(water, 0xfffd, main)
                 deco_fill[deco] = fill_placeholders(floor, main, top, key, floor_table(ts, cp))
-                deco_nofloor[deco] = fill_floor(floor, main, top, key, floor_table(ts, cp))
+                deco_nofloor[deco] = fill_floor(floor, main, top, key, floor_table(ts, cp), lent_stale)
                 deco_floor[deco] = floor_fragments(floor, main, top, o, N.tiles(ts))
                 cpa = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16).astype(np.int32)
                 signs = sign_overlays(o, cpa, ts_old, old_t[..., 3] > 128)[0]

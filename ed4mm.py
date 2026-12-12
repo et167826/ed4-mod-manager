@@ -1865,25 +1865,39 @@ class Build:
         return ok
 
     def free_signal(self, mod, key, count, start=0x3c):
-        """연속 count 개 신호 값이 원본·다른 모드와 안 겹치는 첫 값 (start 부터 위로, 없으면 0x10 부터)."""
+        """연속 count 개 신호 값이 원본·이미 신고된 값(같은 모드 것도)·이 모드가 이 장면의 [[thread]]·[[room_enter]] signals 에
+        적은 값과 안 겹치는 첫 값 (start 부터 위로, 없으면 0x10 부터). 스레드 신고는 걷기 배정보다 나중에 처리되므로 미리 읽어 피함
+        — 안 그러면 걷기가 같은 모드 스레드의 신호를 켜서 그 스레드의 장면이 조건 없이 돎."""
         van = self.__dict__.setdefault('van_signals', {})
         if key not in van:
             van[key] = scene_signals(self.record(*key))
         own = self.__dict__.get('signal_owner', {}).get(key, {})
-        taken = lambda v: v in van[key] or own.get(v, mod.name) != mod.name
+        mine = self.thread_signals(mod, key)
+        taken = lambda v: v in van[key] or v in own or v in mine
         for a in list(range(start, 0x60 - count + 1)) + list(range(0x10, start)):
             if not any(taken(v) for v in range(a, a + count)):
                 return a
         return None
 
-    def free_talk_signal(self, key):
-        """대사 안 걷기용 연속 신호 2개: 원본·어느 모드(같은 모드 포함)도 안 쓰는 첫 값 (0x3c 부터)."""
+    @staticmethod
+    def thread_signals(mod, key):
+        """이 모드가 장면 key 의 [[thread]]·[[room_enter]] signals 에 적은 값."""
+        out = set()
+        for x in mod.threads or []:
+            f, i = x['scene'].split('#')
+            if (file_key(f), int(i)) == key:
+                out.update(x.get('signals', []))
+        return out
+
+    def free_talk_signal(self, mod, key):
+        """대사 안 걷기용 연속 신호 2개: 원본·어느 모드(같은 모드 포함)도 안 쓰고, 이 모드의 그 장면 스레드 signals 에도 없는 첫 값 (0x3c 부터)."""
         van = self.__dict__.setdefault('van_signals', {})
         if key not in van:
             van[key] = scene_signals(self.record(*key))
         own = self.__dict__.get('signal_owner', {}).get(key, {})
+        mine = self.thread_signals(mod, key)
         for a in list(range(0x3c, 0x5f)) + list(range(0x10, 0x3c)):
-            if not any(v in van[key] or v in own for v in (a, a + 1)):
+            if not any(v in van[key] or v in own or v in mine for v in (a, a + 1)):
                 return a
         return None
 
@@ -2056,7 +2070,7 @@ class Build:
         pgs, wks = talk_walks(pages)
         sigs, fix = [], []
         for w in wks:
-            sig = w.get('signal') or self.free_talk_signal(key)
+            sig = w.get('signal') or self.free_talk_signal(mod, key)
             if sig is None or not self.claim_signals(mod, key, (sig, sig + 1), where + ' 걷기'):
                 raise LookupError('걷기에 쓸 빈 신호 값이 없거나 겹침')
             conts = []

@@ -350,11 +350,6 @@ LAYOUT_AREA = {
 # 신4 가 그린 칸 그림을 다른 칸에 옮겨 그림: 구4 맵 → [((원래 x, y), (옮길 x, y), 너비, 높이), ...]. 옮기는 그림은
 # 원래 칸이 엔진에서 그려지는 그대로(빌려 오는 칸이면 빌려 온 그림).
 COPY_PICTURE = {
-    'F#35': [
-        # 카나피아 F#34 남쪽 방 계단(x 78~80, 69~74 줄): 밝은 돌 블록과 어두운 바닥이 대각선으로 번갈아 내려가는 계단인데
-        # (78, 69)·(80, 71)·(80, 73)이 어두운 바닥으로 빠졌다. 같은 계단의 밝은 돌 블록(79, 70) 그림으로.
-        ((79, 70), (78, 69), 1, 1), ((79, 70), (80, 71), 1, 1), ((79, 70), (80, 73), 1, 1),
-    ],
     'B#4': [
         ((123, 46), (124, 46), 1, 2),      # 보른 동쪽 성벽 윗단 오른쪽 끝: 신4 는 길이라 벽에 구멍이 난다
         ((66, 51), (72, 25), 1, 1),        # 소드 길드 벽: 신4 는 나무에 가려 옛 그림 조각(합성 70)이 남은 칸
@@ -534,6 +529,10 @@ def _shrine_lamps(flame):
 
 # 타일 두 장(바닥, 칸)으로 직접 그리는 칸: 구4 맵 → [((x, y), 바닥 타일, 칸 타일), ...]. OLD_PICTURE 뒤에 적용.
 TWO_TILES = {
+    # 카나피아 F#34 남쪽 방 계단(x 78~80, 69~74 줄): 밝은 돌 블록과 어두운 바닥이 대각선으로 번갈아 내려가는 계단인데
+    # (78, 69)·(80, 71)·(80, 73)이 어두운 바닥으로 빠졌다. 밝은 돌 블록 타일 a3(합성 18 의 레이어 2)을 바닥으로 깐다(합성 레이어로 두면
+    # 그 깊이로 인물 위에 그려진다).
+    'F#35': [((78, 69), 0xa3, 0xffff), ((80, 71), 0xa3, 0xffff), ((80, 73), 0xa3, 0xffff)],
     'A#48': _shrine_lamps(0x821c),
     'B#50': _shrine_lamps(0x8218),
     # 등잔 밑동 둘에는 신4 빛기둥의 윗부분(합성 271·274)이 겹친다
@@ -2750,7 +2749,7 @@ def main(argv):
                     under[y, x] = (L_, edge)
                     lost[y, x] = 'under'
                 deco_lost[deco] = lost
-                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or PUT_TILE.get(mt) or PUT_TOP.get(mt) or OLD_LAYOUT.get(mt) or custom:
+                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or TWO_TILES.get(mt) or PUT_TILE.get(mt) or PUT_TOP.get(mt) or OLD_LAYOUT.get(mt) or custom:
                     pics = {}
                     for (y, x), why in lost.items():
                         f_, m_, t_ = drawn(y, x, before)

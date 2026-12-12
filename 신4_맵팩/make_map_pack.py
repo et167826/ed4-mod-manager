@@ -2428,8 +2428,10 @@ def main(argv):
                 # 구4 등잔 불꽃 합성 104(마스크 101)의 신4 합성 104 는 어느 배치도 안 쓰는 파란 네모 타일 105 한 장).
                 # 빌릴 그림이 있는 칸도 바닥표에 없는 번호라 fill_floor 가 칸 번호 그림으로 바꾸면 옛 조각이 그대로 나온다
                 # (스코티아굴 E#43 문 앞 (15,42)·(17,42): 구4 합성 1f0(바닥 11, 마스크 1)의 신4 합성 1f0 은 파란 자리표시 타일
-                # 105). 그런 칸은 높이가 신4 와 같으면 신4 배치 그림(그 자리의 길 가장자리 144·145)으로, 아니면 장식 안 쓰는
-                # 칸으로 두어 엔진이 같은 값 장식 칸의 그림을 빌려 그리게 한다(fill_floor 도 건드리지 않음).
+                # 105). 그런 칸은 높이가 신4 와 같으면 신4 배치 그림(길 가장자리 144·145)으로 그리고, 그 칸에서 퍼져 구4 번호로
+                # 돌려 놓았던 붙은 칸(attached: 길 가장자리 아래 줄들) 중 구4 가 원본 타일(맨바닥)인 칸도 다른 물건에 붙지
+                # 않았으면 신4 배치 그림으로 되돌린다.
+                # 높이가 다르면 장식 안 쓰는 칸으로 두어 엔진이 같은 값 장식 칸의 그림을 빌려 그리게 한다(fill_floor 도 건드리지 않음).
                 lend = np.isin(o, np.unique(o[main != 0xfffe]))
                 stale_pic = np.zeros((H, W), bool)
                 ut_ = used_tiles(cp)
@@ -2440,8 +2442,13 @@ def main(argv):
                 lent_stale = stale_pic & lend
                 stale_pic &= ~lend
                 as_new = lent_stale & (oh == nh) & (new_main < 0xfffd)
+                back = np.zeros((H, W), bool)
+                for comp_ in blobs(seed | attached):
+                    ys, xs = map(np.array, zip(*comp_))
+                    if as_new[ys, xs].any() and not (seed[ys, xs] & ~as_new[ys, xs]).any():
+                        back[ys, xs] = attached[ys, xs] & (o[ys, xs] < 0x4000)
                 floor = np.where(as_new, lay_floor_, floor)
-                main = np.where(as_new, new_main, main)
+                main = np.where(as_new | back, new_main, main)
                 top = np.where(as_new, lay_top_, top)
                 old_obj = stale_pic
                 main = np.where(old_obj, 0xfffd, main)

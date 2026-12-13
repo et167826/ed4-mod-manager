@@ -225,6 +225,11 @@ for _name, _sheets in lift_ervin_model.write(OUT, lambda i: chips_np(res4('CHR#%
     made[_name] = 1
     for _sh in _sheets:
         sheet[_sh] = ('직접', _name)
+import taoje_model
+_name, _objs = taoje_model.write(OUT, lambda i: chips_np(res4('CHR#%d' % i)))
+made[_name] = 1
+for _o in _objs:
+    obj[_o] = ('직접', _name)
 
 lines = ['# Lantern sprite pack: 구4 sheets drawn with 신4 models (made by make_pack.py)']
 for (sc, n), u in sorted(obj.items()):

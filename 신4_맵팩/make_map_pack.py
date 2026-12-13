@@ -96,6 +96,9 @@ COMP_MIN, COMP_MIN_DECO = 0.75, 0.5
 # 높이 일치율이 하한보다 낮은 맵, 그리고 필딘 왕궁(A#23, 신4 가 전부 새로 지음)
 SAME_MIN, SAME_HEIGHT_MIN = 0.8, 0.9
 REBUILT = {'A#23'}
+# 칸 일치율이 SAME_MIN 보다 낮아도 신4 타일로 그리는 구4 맵. 카테드랄 F#2(F#0·F#1, 배치 324)는 높이가 98% 같고 짜임도 같은데,
+# 신4 가 해자를 4×4 무늬 물 타일(208~23b)로, 곳곳의 바닥을 256 번 위의 새 판(53 → 2ce 등)으로 바꿔 끼워 칸 값만 73% 같다.
+SAME_EXCEPT = {'F#2'}
 # 신4 가 다시 만든 맵은 구4 타일·배치 그대로 두고 색만 신4 쪽으로 바꾼다(palette_swap.py, palette.tsv). 그러지 않는 장면:
 PALETTE_SKIP = {
     # B#19·G#108 과 같은 맵(배치 246)의 온통 푸른 판인데 신4 에는 그 판이 없어 낮 색이 된다
@@ -342,6 +345,14 @@ NEW_SPOT = {
     # 필딘 동쪽 세로 다리: 신4 는 난간 기둥을 갈색 벽돌 기둥으로 바꿔 그렸는데, 구4 기둥 칸(107·115 의 3~11 줄, 106·116 의
     # 14·24 줄)은 값이 달라 흰 머리돌·기둥 몸통이 섞인다
     'A#11': [(x, y) for x in (107, 115) for y in range(3, 12)] + [(x, y) for x in (106, 116) for y in (14, 24)],
+    # 카테드랄(F#2): 구4 는 주황 흙 바닥, 신4 는 풀밭이나 무너진 돌 더미인 칸. 구4 번호가 신4 에서 안 쓰여(또는 다른 그림이라)
+    # 구4 그림으로 남는다. 북쪽 풀밭 띠(44~59, 7~10), 해자 섬 계단 입구 위(110~114, 6~8), 동쪽 풀밭(118~121, 21~22),
+    # 안뜰·남쪽의 돌 더미 둘레 칸, 해자 둑의 금 간 칸(구4 금 조각이 주황·파랑으로 남음)
+    'F#2': [(x, y) for x0, y0, x1, y1 in ((44, 7, 59, 10), (110, 6, 114, 8), (118, 21, 121, 22), (47, 39, 49, 39),
+                                          (39, 44, 39, 44), (48, 44, 48, 45), (107, 49, 107, 49), (77, 66, 77, 66),
+                                          (83, 69, 84, 69), (108, 71, 108, 71))
+            for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+           + [(34, 2), (51, 2), (99, 7), (34, 9), (34, 11), (103, 22), (119, 36), (33, 41), (34, 42)],
 }
 # 짝 지은 신4 배치 대신 같은 맵의 다른 신4 배치를 쓰는 구역: 구4 맵 → [(배치, (x0, y0, x1, y1)), ...].
 LAYOUT_AREA = {
@@ -2280,7 +2291,7 @@ def main(argv):
         if tag(rid) in excluded:
             report.append((tag(rid), mt, '-', '-', '-', '-', '제외(EXCLUDED)'))
             continue
-        if mt in REBUILT or tag(rid) in NO_NEW4_LOOK or not bl or bl[0] < SAME_MIN or bl[2] < SAME_HEIGHT_MIN:
+        if mt in REBUILT or tag(rid) in NO_NEW4_LOOK or not bl or (bl[0] < SAME_MIN and mt not in SAME_EXCEPT) or bl[2] < SAME_HEIGHT_MIN:
             report.append((tag(rid), mt, bl[1] if bl else '-', '%.4f' % bl[0] if bl else '-',
                            '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-',
                            '제외(신4 가 다시 만든 맵)'))

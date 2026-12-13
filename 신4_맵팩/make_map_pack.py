@@ -591,6 +591,13 @@ LAYOUT_FLOOR = {
     'F#15',
     'G#84',    # 같은 배치 205 (G#83)
 }
+# 장식을 안 쓰는 장면에서 구역 안의 구4 칸 번호(원본 타일)를 다른 번호의 신4 타일로 그림: 구4 장면 → [((x0, y0, x1, y1), {번호: 번호}), ...].
+# 장식 파일을 새로 만들어 그 칸만 바꾸고, 같은 구4 값의 나머지 칸은 제 번호를 직접 적는다(엔진이 첫 장식 칸 그림을 빌려 주지 않게).
+NUMBER_SWAP = {
+    # D#2(세타 맵의 다른 타일셋 판) 서쪽 길(x 32~34, 36~54 줄): 구4 는 밝은 돌바닥 50 과 그늘 진 돌바닥 23 을 섞어 깔았다.
+    # 신4 타일셋 466 의 50 은 불투명한 갈색 흙이라 길 가운데에 흙 띠가 생긴다. 옆 칸과 같은 23 으로.
+    'D#2': [((32, 36, 35, 55), {0x50: 0x23})],
+}
 # 손으로 그린 칸 그림: custom/<구4 맵>.png(칸당 16×16, 왼쪽 위가 origin 칸)와 custom/<구4 맵>.txt
 #   origin <x> <y>      그림 왼쪽 위 칸
 #   cell <x> <y>        이 칸은 그림의 그 자리 16×16 을 그대로 쓴다(나머지 칸은 그림이 있어도 안 씀)
@@ -2873,6 +2880,25 @@ def main(argv):
                 rec = np.stack([o, np.where(use, lf, base), np.where(use | same, key, 0xfffe), none, none], -1).astype('<u2')
                 rec.tofile(os.path.join(out, 'deco', deco + '.bin'))
                 deco_done[deco] = int(use.sum())
+        if deco == '-' and NUMBER_SWAP.get(tag(rid)):
+            deco = '%s_num' % tag(rid).replace('#', '_')
+            o, _, _, _, oe = old_cells(O.rec(w[0]))
+            key = np.where(o >= 0x8000, 0x8000 | ((o >> 6) & 0x1ff), (o >> 6) & 0xff)
+            ft = floor_table(ts, cp)
+            base = np.vectorize(lambda k: ft.get(int(k), 0xffff))(key)
+            main_ = np.full_like(o, 0xfffe)
+            for (x0, y0, x1, y1), swap in NUMBER_SWAP[tag(rid)]:
+                for (y, x) in np.ndindex(y1 - y0, x1 - x0):
+                    y, x = y + y0, x + x0
+                    if not oe[y, x] and int(key[y, x]) in swap:
+                        main_[y, x] = swap[int(key[y, x])]
+            use = main_ != 0xfffe
+            same = ~use & ~oe & np.isin(o, np.unique(o[use]))
+            main_ = np.where(same, key, main_)
+            none = np.full_like(o, 0xffff)
+            rec = np.stack([o, np.where(use | same, base, 0xffff), main_, none, none], -1).astype('<u2')
+            rec.tofile(os.path.join(out, 'deco', deco + '.bin'))
+            deco_done[deco] = int(use.sum())
         o = old_cells(O.rec(w[0]))[0]
         cp_arr = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16).astype(np.int32)
         so, names = sign_overlays(o, cp_arr, ts_old, old_t[..., 3] > 128)

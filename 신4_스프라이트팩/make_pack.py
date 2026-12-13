@@ -230,6 +230,16 @@ _name, _objs = taoje_model.write(OUT, lambda i: chips_np(res4('CHR#%d' % i)))
 made[_name] = 1
 for _o in _objs:
     obj[_o] = ('직접', _name)
+import oscar_helm_model
+for _name, _sheets in oscar_helm_model.write(OUT, lambda i: chips_np(res4('CHR#%d' % i))):
+    made[_name] = 1
+    for _sh in _sheets:
+        sheet[_sh] = ('직접', _name)
+import raytol_sleep_model
+for _name, _sheets in raytol_sleep_model.write(OUT, lambda t: chips_np(res4(t)), res4):
+    made[_name] = 1
+    for _sh in _sheets:
+        sheet[_sh] = ('직접', _name)
 
 lines = ['# Lantern sprite pack: 구4 sheets drawn with 신4 models (made by make_pack.py)']
 for (sc, n), u in sorted(obj.items()):

@@ -246,6 +246,12 @@ for _name, _sheets in kneel_ervin_model.write(OUT, lambda i: chips_np(res4('CHR#
     for _sh in _sheets:
         sheet[_sh] = ('직접', _name)
 
+import shannon_bow_model
+for _name, _sheets in shannon_bow_model.write(OUT, lambda i: chips_np(res4('CHR#%d' % i))):
+    made[_name] = 1
+    for _sh in _sheets:
+        sheet[_sh] = ('직접', _name)
+
 lines = ['# Lantern sprite pack: 구4 sheets drawn with 신4 models (made by make_pack.py)']
 for (sc, n), u in sorted(obj.items()):
     if u and make(u):

@@ -591,12 +591,14 @@ LAYOUT_FLOOR = {
     'F#15',
     'G#84',    # 같은 배치 205 (G#83)
 }
-# 장식을 안 쓰는 장면에서 구역 안의 구4 칸 번호(원본 타일)를 다른 번호의 신4 타일로 그림: 구4 장면 → [((x0, y0, x1, y1), {번호: 번호}), ...].
-# 장식 파일을 새로 만들어 그 칸만 바꾸고, 같은 구4 값의 나머지 칸은 제 번호를 직접 적는다(엔진이 첫 장식 칸 그림을 빌려 주지 않게).
-NUMBER_SWAP = {
-    # D#2(세타 맵의 다른 타일셋 판) 서쪽 길(x 32~34, 36~54 줄): 구4 는 밝은 돌바닥 50 과 그늘 진 돌바닥 23 을 섞어 깔았다.
-    # 신4 타일셋 466 의 50 은 불투명한 갈색 흙이라 길 가운데에 흙 띠가 생긴다. 옆 칸과 같은 23 으로.
-    'D#2': [((32, 36, 35, 55), {0x50: 0x23})],
+# 장식을 안 쓰는 장면에서 구역 안의 구4 원본 타일 칸을 신4 배치 그림(바닥·칸·위 레이어)으로 그림: 구4 장면 →
+# [((x0, y0, x1, y1), {구4 원본 타일 번호, ...}), ...]. 구4 합성 칸(물건)은 그대로 둔다. 장식 파일을 새로 만들어 그 칸만 바꾸고,
+# 같은 구4 값의 나머지 칸은 제 번호를 직접 적는다(엔진이 첫 장식 칸 그림을 빌려 주지 않게).
+LAYOUT_PICTURE = {
+    # D#2(세타 맵의 다른 타일셋 판) 서쪽 길(x 32~34, 35~55 줄): 구4 는 밝은 돌바닥 50 과 그늘 진 돌바닥 23 을 섞어 깔았다.
+    # 신4 타일셋 466 의 50 은 불투명한 갈색 흙, 23 은 오른쪽에 그늘 진 회색 블록이라 길에 흙 띠와 블록 줄이 생긴다. 신4 는
+    # 4×4 무늬 돌바닥 위에 빈 타일 3 과 오른쪽 그림자 2 를 두었다. 등잔 받침 칸(구4 합성)은 구4 번호 그대로.
+    'D#2': [((32, 35, 35, 56), {0x50, 0x23, 0x03, 0x02})],
 }
 # 손으로 그린 칸 그림: custom/<구4 맵>.png(칸당 16×16, 왼쪽 위가 origin 칸)와 custom/<구4 맵>.txt
 #   origin <x> <y>      그림 왼쪽 위 칸
@@ -2880,25 +2882,31 @@ def main(argv):
                 rec = np.stack([o, np.where(use, lf, base), np.where(use | same, key, 0xfffe), none, none], -1).astype('<u2')
                 rec.tofile(os.path.join(out, 'deco', deco + '.bin'))
                 deco_done[deco] = int(use.sum())
-        if deco == '-' and NUMBER_SWAP.get(tag(rid)):
-            deco = '%s_num' % tag(rid).replace('#', '_')
+        # 번호 바꿈 장식(NUMBER_SWAP): 장면은 그대로 '번호로 그리는 장면'(deco '-')으로 다루고 scene 줄의 장식 이름만 바꾼다
+        swap_deco = None
+        if deco == '-' and LAYOUT_PICTURE.get(tag(rid)):
+            swap_deco = '%s_num' % tag(rid).replace('#', '_')
             o, _, _, _, oe = old_cells(O.rec(w[0]))
             key = np.where(o >= 0x8000, 0x8000 | ((o >> 6) & 0x1ff), (o >> 6) & 0xff)
             ft = floor_table(ts, cp)
             base = np.vectorize(lambda k: ft.get(int(k), 0xffff))(key)
-            main_ = np.full_like(o, 0xfffe)
-            for (x0, y0, x1, y1), swap in NUMBER_SWAP[tag(rid)]:
+            lay_ = layouts[bl[1]]
+            _, l_val, l_comp = new_cells(lay_)
+            l_main = np.where(l_comp, 0x8000 | l_val, l_val)
+            l_floor = lay_[..., 8] | lay_[..., 9] << 8
+            l_top = lay_[..., 6] | lay_[..., 7] << 8
+            use = np.zeros(o.shape, bool)
+            for (x0, y0, x1, y1), nums in LAYOUT_PICTURE[tag(rid)]:
                 for (y, x) in np.ndindex(y1 - y0, x1 - x0):
                     y, x = y + y0, x + x0
-                    if not oe[y, x] and int(key[y, x]) in swap:
-                        main_[y, x] = swap[int(key[y, x])]
-            use = main_ != 0xfffe
+                    use[y, x] = not oe[y, x] and o[y, x] < 0x4000 and int(key[y, x]) in nums
             same = ~use & ~oe & np.isin(o, np.unique(o[use]))
-            main_ = np.where(same, key, main_)
             none = np.full_like(o, 0xffff)
-            rec = np.stack([o, np.where(use | same, base, 0xffff), main_, none, none], -1).astype('<u2')
-            rec.tofile(os.path.join(out, 'deco', deco + '.bin'))
-            deco_done[deco] = int(use.sum())
+            rec = np.stack([o, np.where(use, l_floor, np.where(same, base, 0xffff)),
+                            np.where(use, l_main, np.where(same, key, 0xfffe)),
+                            np.where(use, l_top, none), none], -1).astype('<u2')
+            rec.tofile(os.path.join(out, 'deco', swap_deco + '.bin'))
+            deco_done[swap_deco] = int(use.sum())
         o = old_cells(O.rec(w[0]))[0]
         cp_arr = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16).astype(np.int32)
         so, names = sign_overlays(o, cp_arr, ts_old, old_t[..., 3] > 128)
@@ -2979,7 +2987,7 @@ def main(argv):
                              [c for c, w_ in deco_lost.get(deco, {}).items() if w_ == 'under'])):
             for x, y, n in spots(cells):
                 change_report.append((tag(rid), kind, x, y, n))
-        lines.append('scene\t%s\t%d\t%d\t%s\t%s' % (tag(rid), ts, cp, deco, keep))
+        lines.append('scene\t%s\t%d\t%d\t%s\t%s' % (tag(rid), ts, cp, swap_deco or deco, keep))
         # 장식 없는 장면도 칸 번호의 신4 합성으로 그리므로, 신4 가 그 합성을 돌리면(457290 은 그 합성인 칸을 모두 돌림)
         # 같은 애니메이션을 넣는다(바로아 성 앞 D#14 배수구 물줄기 1ce·1de·1ee: 시나리오 TN34000 의 op 0c).
         # 장식 없는 장면의 짝(ts, cp)을 그 배치가 쓰지 않으면(세타 D#2: 배치 388 은 이벤트 TS00005 만 쓰고, 짝 466·93 은

@@ -601,6 +601,12 @@ LAYOUT_PICTURE = {
     # 그 남쪽 끝 (30~31, 55~57)도 같은 흙 50·그늘 23.
     'D#2': [((32, 35, 35, 56), {0x50, 0x23, 0x03, 0x02}), ((30, 55, 33, 58), {0x50, 0x23})],
 }
+# 위 LAYOUT_PICTURE 장면에서 신4 배치 바닥 위에 이 칸 그림(합성 0x8000|번호 또는 원본 타일)을 두는 칸: 구4 장면 → [((x, y), 칸), ...].
+LAYOUT_PICTURE_CELLS = {
+    # D#2 서쪽 길 그림자 줄의 술병 둘(34, 48·54): 구4 합성 cb 는 그늘 진 돌바닥 23 위에 술병 1c 라, 신4 에서 회색 블록 위에 술병이
+    # 선다. 같은 합성표의 그림자 2 위 술병(합성 da)으로.
+    'D#2': [((34, 48), 0x80da), ((34, 54), 0x80da)],
+}
 # 손으로 그린 칸 그림: custom/<구4 맵>.png(칸당 16×16, 왼쪽 위가 origin 칸)와 custom/<구4 맵>.txt
 #   origin <x> <y>      그림 왼쪽 위 칸
 #   cell <x> <y>        이 칸은 그림의 그 자리 16×16 을 그대로 쓴다(나머지 칸은 그림이 있어도 안 씀)
@@ -2901,6 +2907,9 @@ def main(argv):
                 for (y, x) in np.ndindex(y1 - y0, x1 - x0):
                     y, x = y + y0, x + x0
                     use[y, x] = not oe[y, x] and o[y, x] < 0x4000 and int(key[y, x]) in nums
+            for (x, y), m_ in LAYOUT_PICTURE_CELLS.get(tag(rid), ()):
+                use[y, x] = True
+                l_main[y, x], l_top[y, x] = m_, 0xffff
             same = ~use & ~oe & np.isin(o, np.unique(o[use]))
             none = np.full_like(o, 0xffff)
             rec = np.stack([o, np.where(use, l_floor, np.where(same, base, 0xffff)),

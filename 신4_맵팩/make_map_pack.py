@@ -529,11 +529,6 @@ def _shrine_lamps(flame):
 
 # 타일 두 장(바닥, 칸)으로 직접 그리는 칸: 구4 맵 → [((x, y), 바닥 타일, 칸 타일), ...]. OLD_PICTURE 뒤에 적용.
 TWO_TILES = {
-    # 필딘 A#10 다리 난간 기둥 둘(x 41, 47~50·52~55 줄): 구4 는 흰 머리돌 d8 / 조각 장식 56 / 기둥 e8 / 밑동 f8, 신4 는 같은
-    # 기둥을 x 42 에 머리돌 d8 / 기둥 e8 / 밑동 f8 / 받침 10 으로 세웠다. 구4 장식 칸(합성 be)의 56 은 신4 타일셋에서 빈 타일이라
-    # 장식 자리가 비고 기둥이 한 칸 내려앉는다. 장식 칸부터 신4 의 x 42 기둥 합성(231·241·bb / b9·c9·bb)으로.
-    'A#11': [((41, 48), 0xe4, 0x8231), ((41, 49), 0xf4, 0x8241), ((41, 50), 0xe4, 0x80bb),
-             ((41, 53), 0xf4, 0x80b9), ((41, 54), 0xe4, 0x80c9), ((41, 55), 0xf4, 0x80bb)],
     # 카나피아 F#34 남쪽 방 계단(x 78~80, 69~74 줄): 밝은 돌 블록과 어두운 바닥이 대각선으로 번갈아 내려가는 계단인데
     # (78, 69)·(80, 71)·(80, 73)이 어두운 바닥으로 빠졌다. 밝은 돌 블록 타일 a3(합성 18 의 레이어 2)을 바닥으로 깐다(합성 레이어로 두면
     # 그 깊이로 인물 위에 그려진다).
@@ -613,6 +608,18 @@ LAYOUT_PICTURE_CELLS = {
     # 그 술병들 왼쪽 그림자(33, 49·50·55): 구4 는 오른쪽이 어두운 돌바닥 23, 신4 배치는 그림자 없는 빈 타일 3. 신4 가 술병
     # 왼쪽에 까는 그림자 타일 16 으로.
     'D#2': [((34, 48), 0x80da), ((34, 54), 0x80da), ((33, 49), 0x16), ((33, 50), 0x16), ((33, 55), 0x16)],
+}
+# 구4 합성 번호의 칸을 정한 신4 칸 그림으로: 구4 맵 → {구4 합성 번호: 칸(0x8000|신4 합성 또는 원본 타일)}. 바닥은 그 칸이 원래
+# 그려지던 바닥(없으면 신4 배치 바닥). TWO_TILES 와 같은 단계에서 적용.
+COMP_AS = {
+    # 필딘 다리 난간 기둥: 구4 는 흰 머리돌 d8 / 조각 장식 56 / 기둥 e8 / 밑동 f8 의 네 칸, 신4 는 장식 없이 머리돌 d8 / 기둥 e8 /
+    # 밑동 f8 의 세 칸이다. 장식 칸(합성 be·1e0 = 레이어 10, 1b1·1b3 = 레이어 11 의 56)은 신4 타일셋의 56 이 올리브빛 벽돌이라
+    # 기둥 머리에 벽돌이 박히므로 기둥 e8(합성 193 = 레이어 10 의 e8)을 한 칸 더 세워 구4 높이를 지킨다. 그 위 머리돌 칸(합성
+    # 1c5·1a5 = 레이어 10, 1d3·1d4 = 레이어 11 의 d8)은 신4 배치가 그 자리에 기둥을 두지 않아 바닥으로 빠지므로 제 번호로 그린다.
+    'A#11': {0xbe: 0x8193, 0x1e0: 0x8193, 0x1b1: 0x8193, 0x1b3: 0x8193,
+             0x1c5: 0x81c5, 0x1a5: 0x81a5, 0x1d3: 0x81d3, 0x1d4: 0x81d4,
+             # 장식 없는 기둥의 머리돌(합성 aa = 레이어 10 의 d8): 신4 배치가 기둥을 두지 않은 칸이 다른 자리 그림을 빌려 누런 블록이 된다
+             0xaa: 0x80aa},
 }
 # 손으로 그린 칸 그림: custom/<구4 맵>.png(칸당 16×16, 왼쪽 위가 origin 칸)와 custom/<구4 맵>.txt
 #   origin <x> <y>      그림 왼쪽 위 칸
@@ -2772,7 +2779,7 @@ def main(argv):
                     under[y, x] = (L_, edge)
                     lost[y, x] = 'under'
                 deco_lost[deco] = lost
-                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or TWO_TILES.get(mt) or PUT_TILE.get(mt) or PUT_TOP.get(mt) or OLD_LAYOUT.get(mt) or custom:
+                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or TWO_TILES.get(mt) or COMP_AS.get(mt) or PUT_TILE.get(mt) or PUT_TOP.get(mt) or OLD_LAYOUT.get(mt) or custom:
                     pics = {}
                     for (y, x), why in lost.items():
                         f_, m_, t_ = drawn(y, x, before)
@@ -2814,6 +2821,12 @@ def main(argv):
                                     pics[y, x] = (land_by.get(k_, land) + y % 4 * 16 + x % 4, swap.get(k_, k_), 0xffff)
                     for (x, y), f_, m_ in TWO_TILES.get(mt, ()):
                         pics[y, x] = (f_, m_, 0xffff)
+                    if COMP_AS.get(mt):
+                        for y, x in zip(*np.nonzero((o >= 0x8000) & ~oe)):
+                            m_ = COMP_AS[mt].get(int(o[y, x] >> 6) & 0x1ff)
+                            if m_ is not None:
+                                f_ = (pics.get((y, x)) or drawn(y, x, before))[0]
+                                pics[y, x] = (lay_floor[y, x] if f_ == 0xffff else f_, m_, 0xffff)
                     for (x, y), (sx, sy), l_ in PUT_TILE.get(mt, ()):
                         f_, m_, t_ = pics.get((y, x)) or drawn(y, x, before)
                         sf, sm, st = drawn(sy, sx, before)

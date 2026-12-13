@@ -339,6 +339,9 @@ NEW_SPOT = {
     # 단(95~98, 31~32)은 구4 값이 달라 옛 조각이 섞인다. 윗줄과 오른쪽 기둥(98)은 신4 배치 그림으로, 신4 간판이 잘려
     # 남은 94~95 의 벽은 아래 COPY_PICTURE 로 민 벽을 채운다(구4 간판은 제자리 96~97).
     'F#7': [(x, 32) for x in range(95, 99)] + [(98, 31), (98, 33), (98, 34)],
+    # 필딘 동쪽 세로 다리: 신4 는 난간 기둥을 갈색 벽돌 기둥으로 바꿔 그렸는데, 구4 기둥 칸(107·115 의 3~11 줄, 106·116 의
+    # 14·24 줄)은 값이 달라 흰 머리돌·기둥 몸통이 섞인다
+    'A#11': [(x, y) for x in (107, 115) for y in range(3, 12)] + [(x, y) for x in (106, 116) for y in (14, 24)],
 }
 # 짝 지은 신4 배치 대신 같은 맵의 다른 신4 배치를 쓰는 구역: 구4 맵 → [(배치, (x0, y0, x1, y1)), ...].
 LAYOUT_AREA = {
@@ -2824,7 +2827,7 @@ def main(argv):
                     if COMP_AS.get(mt):
                         for y, x in zip(*np.nonzero((o >= 0x8000) & ~oe)):
                             m_ = COMP_AS[mt].get(int(o[y, x] >> 6) & 0x1ff)
-                            if m_ is not None:
+                            if m_ is not None and (x, y) not in spot_new:
                                 f_ = (pics.get((y, x)) or drawn(y, x, before))[0]
                                 pics[y, x] = (lay_floor[y, x] if f_ == 0xffff else f_, m_, 0xffff)
                     for (x, y), (sx, sy), l_ in PUT_TILE.get(mt, ()):

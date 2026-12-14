@@ -695,6 +695,9 @@ LAYOUT_PICTURE_CELLS = {
     'D#2': [((34, 48), 0x80da), ((34, 54), 0x80da), ((33, 49), 0x16), ((33, 50), 0x16), ((33, 55), 0x16)],
     'C#21': _GIA_INN_CELLS,
     'C#22': _GIA_INN_CELLS,
+    # 바로아 등대 마을(D#14) 열두 칸: (25, 1) 그림(바닥 141 위 원본 타일 43)으로.
+    'D#14': [((x, y), 0x43, 0x141) for x, y in ((53, 8), (92, 10), (92, 15), (52, 18), (92, 20), (56, 33), (87, 33),
+                                                 (56, 34), (58, 38), (72, 38), (78, 38), (83, 38))],
 }
 # 구4 합성 번호의 칸을 정한 신4 칸 그림으로: 구4 맵 → {구4 합성 번호: 칸(0x8000|신4 합성 또는 원본 타일)}. 바닥은 그 칸이 원래
 # 그려지던 바닥(없으면 신4 배치 바닥). TWO_TILES 와 같은 단계에서 적용.
@@ -1567,6 +1570,15 @@ OLD_ANIM_OVER = {
     'A#1': [(37, 8), (36, 9), (39, 9)],
     'G#121': [(37, 8), (36, 9), (39, 9)],
 }
+# 신4 가 같은 합성 번호로 돌리지만 프레임 그림이 모두 같아 움직임이 없어진 곳에 구4 프레임의 빛을 얹음: 구4 장면 →
+# [(합성, 프레임 수), ...]. 구4 합성 c..c+n-1 은 한 타일씩이고, 구4 첫 프레임과 다른 픽셀(빛)을 구4 색 그대로 신4 프레임 타일의
+# 어두운 픽셀(GLOW_DARK 미만)에만 칠해 새 타일로 만든다. 신4 기둥·창살은 빛 위에 남는다.
+# 바로아 등대(D#14) 꼭대기 (70~73, 12) 합성 1d8: 구4 는 창 안의 푸른 빛이 커졌다 작아지며 번쩍이고(타일 dc·de·ce·cf·ce·de),
+# 신4 합성표 95 도 같은 번호를 6 프레임으로 돌리지만 신4 타일셋 14 의 네 타일은 같은 어두운 창살 그림이다.
+OLD_GLOW = {
+    'D#14': [(0x1d8, 6)],
+}
+GLOW_DARK = 48
 
 # 구4 합성 레이어가 인물을 가리지 않는 칸: 구4 맵 → [(x, y, 레이어), ...](maps.tsv uncover 줄). 엔진은 구4 레이어 모양대로
 # 신4 그림을 인물 위에 다시 그려 가리는데, 신4 가 그 자리 물건을 작게 그렸으면 물건 없는 신4 그림(뒤 벽)이 인물을 그 모양으로 가린다.
@@ -2346,6 +2358,7 @@ def main(argv):
     deco_oldobj = {}
     deco_objects, deco_newspot, deco_lost = {}, {}, {}
     extra_tiles = defaultdict(list)
+    old_glow = {}    # OLD_GLOW: {합성표: [(합성, 빛 픽셀, 구4 프레임 그림)]}
     # 효과표 종류 4 물건을 얹은 합성(합성표 끝에 덧붙임): {합성표: [(밑 합성, 칩 그림 또는 None)]}, {(합성표, 프레임들, 주기): 번호}
     extra_comps, effect_rows = defaultdict(list), {}
     emblems, boards = Emblems(N), Emblems(N, BOARD_REFS)
@@ -3004,7 +3017,7 @@ def main(argv):
                 deco_done[deco] = int(use.sum())
         # 번호 바꿈 장식(NUMBER_SWAP): 장면은 그대로 '번호로 그리는 장면'(deco '-')으로 다루고 scene 줄의 장식 이름만 바꾼다
         swap_deco = None
-        if deco == '-' and LAYOUT_PICTURE.get(tag(rid)):
+        if deco == '-' and (LAYOUT_PICTURE.get(tag(rid)) or LAYOUT_PICTURE_CELLS.get(tag(rid))):
             swap_deco = '%s_num' % tag(rid).replace('#', '_')
             o, _, _, _, oe = old_cells(O.rec(w[0]))
             key = np.where(o >= 0x8000, 0x8000 | ((o >> 6) & 0x1ff), (o >> 6) & 0xff)
@@ -3016,7 +3029,7 @@ def main(argv):
             l_floor = lay_[..., 8] | lay_[..., 9] << 8
             l_top = lay_[..., 6] | lay_[..., 7] << 8
             use = np.zeros(o.shape, bool)
-            for (x0, y0, x1, y1), nums in LAYOUT_PICTURE[tag(rid)]:
+            for (x0, y0, x1, y1), nums in LAYOUT_PICTURE.get(tag(rid), ()):
                 for (y, x) in np.ndindex(y1 - y0, x1 - x0):
                     y, x = y + y0, x + x0
                     use[y, x] = not oe[y, x] and o[y, x] < 0x4000 and int(key[y, x]) in nums
@@ -3160,6 +3173,11 @@ def main(argv):
                     if t_:
                         bg = int(np.bincount(oi_[t_].ravel(), minlength=16).argmax())
                         lines.append('oldanim\t%s\t%d\t%d\t%d\t%x' % (tag(rid), x, y, l, 1 << bg))
+        for c0, n0 in OLD_GLOW.get(tag(rid), ()):
+            oi_, ot_ = old_tile_index(ts_old), old_tiles_rgba(ts_old)
+            fr_ = [[t_ for t_ in cp_arr[c0 + i][:14].tolist() if t_] for i in range(n0)]
+            assert all(len(f_) == 1 for f_ in fr_)
+            old_glow[cp] = [(c0 + i, oi_[f_[0]] != oi_[fr_[0][0]], ot_[f_[0]]) for i, f_ in enumerate(fr_)]
         for x, y, l in UNCOVER.get(mt, ()):
             lines.append('uncover\t%s\t%d\t%d\t%d' % (tag(rid), x, y, l))
         for l2, k, e in scene_water(ts, cp, bl[1] if bl else None):
@@ -3270,6 +3288,18 @@ def main(argv):
                 extra_tiles[ts].append(c)
                 return (len(N.tiles(ts)) + 15) // 16 * 16 + len(extra_tiles[ts]) - 1
             rows_ = shadow_once(rows_, N.tiles(ts), tile_flags(N, ts), shade_of(ts), new_tile)
+            if cp in old_glow:
+                rows_ = np.array(rows_)
+                for c_, lit, pic in old_glow[cp]:
+                    if not lit.any():
+                        continue
+                    row = rows_[c_]
+                    l_ = max(l for l in range(14) if row[l])
+                    base_ = (len(N.tiles(ts)) + 15) // 16 * 16
+                    under = (N.tiles(ts)[row[l_]] if row[l_] < base_ else extra_tiles[ts][row[l_] - base_]).copy()
+                    m_ = lit & (under[..., :3].max(-1) < GLOW_DARK)
+                    under[m_, :3], under[m_, 3] = pic[m_, :3], 255
+                    row[l_] = new_tile(under)
             if cp in extra_comps:
                 base_ = (len(N.tiles(ts)) + 15) // 16 * 16
                 baked, more = {}, []

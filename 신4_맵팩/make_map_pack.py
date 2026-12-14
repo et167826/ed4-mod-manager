@@ -2228,9 +2228,15 @@ def main(argv):
         if lay is None or (ts, cp) not in by_layout[lay]:
             return {}
         if lay in WATER_LAYOUT:
-            # 그 배치의 애니메이션(그 배치를 쓰는 시나리오의 op 0c 와 효과표 종류 0)
+            # 그 배치의 애니메이션(그 배치를 쓰는 시나리오의 op 0c 와 효과표 종류 0). 짝마다 시나리오가 달라 짝 하나로는
+            # 모자란다: 세타 196 의 466·93(TN37000·37005)은 배수구 물줄기만, 468·96(TN37010·37015)은 깃발 (87~90, 31~34)
+            # (합성 8b·9a·9d·aa·ad·bd)도 돌린다. 짝을 모두 합친다(같은 합성은 앞 짝 것).
             l2 = WATER_LAYOUT[lay]
-            return scene_anims(*sorted(by_layout[l2])[0], l2)
+            out = {}
+            for t2, c2 in sorted(by_layout[l2]):
+                for c, a in scene_anims(t2, c2, l2).items():
+                    out.setdefault(c, a)
+            return {c: a for c, a in out.items() if c + a[1] * (a[0] - 1) < len(comps[cp])}
         if (lay, ts, cp) in anim_cache:
             return anim_cache[lay, ts, cp]
         ncomp = len(comps[cp])

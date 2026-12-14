@@ -176,6 +176,30 @@ def frames_of(tag):
     return out
 
 
+# 파티 걷기 시트 COMMON#52+k(구4 전투 파티 DATA12#16+k 의 짝)에 신4 전투 시트 COMMON#72+k 의 칩을 뒤에 붙이고
+# 그 표 COMMON#85+k 의 공격 프레임 16~23(방향 d = 왼·위·오른·아래 마다 16+2d 치켜듦, 17+2d 휘두름)을
+# 'pose n' 줄로 쓴다. 엔진은 전투 애니를 끈 일반 공격에서만 이 자세를 그린다(battle.lua swing_poses).
+POSE_SHEETS = {'COMMON#%d' % (52 + k): (72 + k, 85 + k) for k in range(13)}
+POSES = range(16, 24)
+
+
+def pose_lines(tag, n_base):
+    """(덧붙일 칩, 'pose' 줄들). n_base = 원래 칩 수(16 단위로 올림한 자리부터 붙임)."""
+    if tag not in POSE_SHEETS:
+        return None, []
+    sh, tb = POSE_SHEETS[tag]
+    extra = chips_np(res4('COMMON#%d' % sh))
+    base = (n_base + 15) // 16 * 16
+    b = res4('COMMON#%d' % tb)
+    v = struct.unpack('<%dH' % (len(b) // 2), b)
+    lines = []
+    for f in POSES:
+        fr = v[f * 16:(f + 1) * 16]
+        if any(x != 0xffff for x in fr):
+            lines.append('pose %d ' % f + ' '.join('ffff' if x == 0xffff else '%04x' % (x + base) for x in fr))
+    return (base, extra), lines
+
+
 def make(u):
     tag, v = u
     name = model_name(tag, v)
@@ -187,6 +211,10 @@ def make(u):
         made[name] = None
         return None
     a = chips_np(b)
+    add, poses = pose_lines(tag, len(a))
+    if add:
+        base, extra = add
+        a = np.concatenate([a, np.zeros((base - len(a), 16, 16, 4), np.uint8), extra])
     if v:
         a = recolor(a, v)
     n = len(a)
@@ -199,6 +227,8 @@ def make(u):
             f.write('old ' + ' '.join('%04x' % k for k in sorted(OLD_CHIPS[tag])) + '\n')
         for fr in frames_of(tag):
             f.write(' '.join('%04x' % x for x in fr) + '\n')
+        for line in poses:
+            f.write(line + '\n')
     made[name] = n
     return name
 

@@ -27,6 +27,7 @@ import sys
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage as nd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '신4_스프라이트팩'))
@@ -161,51 +162,71 @@ def make_title(bg, normal, high):
         return np.concatenate([w, a[..., None]], 2)
     add_n, add_h = layer(n), layer(h)
 
-    # word bands (rows of the block) and their glyph extents (layers: r, g, b, coverage)
+    # glyph bodies (bright orange of the normal words): where a word is centred and stands
+    core = n[..., 1] > 150
+
+    def measure(c):
+        """Centre column and baseline row of a glyph mask: the baseline is the last row as
+        full as a third of the fullest (swashes and descenders below it left out)."""
+        cols = np.where(c.any(0))[0]
+        cnt = c.sum(1)
+        rows = np.where(cnt >= cnt.max() / 3)[0]
+        return (cols[0] + cols[-1] + 1) / 2, rows[-1]
+
+    # word bands (rows of the block) and their extents (layers: r, g, b, coverage)
     bands = runs((diff > 20).any(1))
     assert len(bands) == 5, bands
     words = []
     for a0, a1 in bands:
         cols = runs(mask[a0:a1].any(0))
         x0, x1 = cols[0][0], cols[-1][1]
-        words.append(dict(n=add_n[a0:a1, x0:x1], h=add_h[a0:a1, x0:x1]))
+        cx, base = measure(core[a0:a1, x0:x1])
+        words.append(dict(n=add_n[a0:a1, x0:x1], h=add_h[a0:a1, x0:x1], cx=cx, base=base))
 
     # "Codex" (the books row): C o of Continue, d of Load, e of Continue, x of Exit; letters
-    # cut at columns of the block, put on the baseline of Continue, glows combined by max
-    def cut(k, c0, c1):
+    # cut at columns of the block, each on its own baseline, one pixel between their bodies
+    def cut(k, c0, c1, l0, l1, bottom):
+        """Letter of word k: block columns c0..c1, its body columns l0..l1; only what lies
+        within 3 pixels of that body (its glow and outline, not the neighbours')."""
         a0, a1 = bands[k]
-        ramp = np.ones(c1 - c0)
-        ramp[:3] = ramp[-3:] = (0.25, 0.5, 0.75)   # cut edges faded out
-        ramp[-3:] = ramp[-3:][::-1]
-        out = []
-        for lay in (add_n, add_h):
-            p = lay[a0:a1, c0:c1].copy()
-            p[..., 3] *= ramp
-            out.append(p)
-        return out[0], out[1], a1 - a0, a0
-    # glyph bottoms of the letters (block rows): o / e of Continue, d of Load, x of Exit
-    parts = [cut(0, 22, 51), cut(1, 75, 89), cut(0, 94, 106), cut(4, 60, 74)]
-    bottoms = [31, 61, 30, 159]
-    gap = [0, -1, -1, -1]
-    hgt = 34
-    width = sum(p[0].shape[1] for p in parts) + sum(gap) + 4
+        body = np.zeros(core.shape, bool)
+        body[a0:a1, l0:l1] = core[a0:a1, l0:l1]
+        near = nd.binary_dilation(body, iterations=3)
+        soft = nd.gaussian_filter(near.astype(float), 1.0)[a0:a1, c0:c1]
+        lay = []
+        for src in (add_n, add_h):
+            p = src[a0:a1, c0:c1].copy()
+            p[..., 3] *= soft
+            lay.append(p)
+        c = body[a0:a1, c0:c1]
+        cols = np.where(c.any(0))[0]
+        return lay[0], lay[1], c, cols[0], cols[-1] + 1, bottom - a0
+    # bottoms (block rows) of the bodies of o (Continue), the bowl of d (Load), x (Exit):
+    # C o e stay as Continue has them, d and x put level with them
+    parts = [cut(0, 20, 54, 22, 51, 31), cut(1, 72, 92, 76, 89, 61), cut(0, 90, 108, 94, 105, 31),
+             cut(4, 56, 78, 60, 74, 159)]
+    hgt, BASE = 34, 26
+    width = sum(p[0].shape[1] for p in parts) + 8
     cn = np.zeros((hgt, width, 4))
     ch = np.zeros((hgt, width, 4))
-    x = 2
-    for (pn, ph, ph_h, a0), b, g in zip(parts, bottoms, gap):
-        x += g
-        bottom = b - a0                            # glyph bottom inside the band
-        y = 26 - bottom                            # all glyph bottoms on row 26
+    cc = np.zeros((hgt, width), bool)
+    right = None
+    for pn, ph, pc, l0, l1, base in parts:
+        x = 2 if right is None else right - l0      # body starts right after the last
+        y = BASE - base
         ys0, ys1 = max(0, -y), min(pn.shape[0], hgt - y)
         sl = (slice(y + ys0, y + ys1), slice(x, x + pn.shape[1]))
         for dst, src in ((cn, pn[ys0:ys1]), (ch, ph[ys0:ys1])):
             take = src[..., 3] > dst[sl][..., 3]   # the more covering letter wins
             dst[sl][take] = src[take]
-        x += pn.shape[1]
-    codex = dict(n=cn, h=ch)
+        cc[sl] |= pc[ys0:ys1]
+        right = x + l1
+    cx, base = measure(cc)
+    codex = dict(n=cn, h=ch, cx=cx, base=base)
     order = [words[0], words[1], words[2], codex, words[3], words[4]]
 
-    # rows: 6 words, 32 apart, centred on the block's centre line
+    # rows: 6 words, 32 apart, centred on the block's centre line; in a cell each word's body
+    # centred and its baseline on row 23
     cut_y0 = TITLE_Y0
     clean_crop = clean[cut_y0:cut_y0 + 400]
     pitch, rh, rw = 32, 32, 160
@@ -224,7 +245,7 @@ def make_title(bg, normal, high):
                 lay[..., :3] = np.repeat(lay[..., :3].mean(2, keepdims=True), 3, 2) * 0.5
             cell = under.copy()
             ah, aw = lay.shape[:2]
-            oy, ox = (rh - ah) // 2, (rw - aw) // 2
+            oy, ox = 23 - int(w['base']), int(round(rw / 2 - w['cx']))
             ys0, xs0 = max(0, -oy), max(0, -ox)
             ys1, xs1 = min(ah, rh - oy), min(aw, rw - ox)
             src = lay[ys0:ys1, xs0:xs1]

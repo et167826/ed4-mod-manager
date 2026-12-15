@@ -4,7 +4,7 @@ usage: python make_ui_pack.py <신4 LIB 폴더> <출력 폴더>
 
 Lantern 은 640x400 화면을 그대로 두고, 이 팩이 있으면 설정(ui_style=new4)으로 화면 배치를
 신4처럼 바꾼다: 필드 창(512x256)을 x=16 으로, 오른쪽 장식·아래 띠·로즈/피스카 원판은 신4 화면 틀.
-입력은 사용자의 신4 LIB 폴더(SYSTEM.DAT, 있으면 SYSTEM.KAT 이 같은 번호를 덮음).
+입력은 사용자의 신4 LIB 폴더의 SYSTEM.DAT (일본판 원본). 팬 한글 패치 파일(SYSTEM.KAT 등)은 읽지 않는다.
 
 결과 (출력 폴더):
   frame.png        640x400 화면 틀. 신4 SYSTEM#0(640x480)에서
@@ -16,7 +16,7 @@ Lantern 은 640x400 화면을 그대로 두고, 이 팩이 있으면 설정(ui_s
   digits.png       SYSTEM#2 그대로 (숫자 3색, HP/MP/Lv 글자, 게이지)
   hline.png        창 가로 테두리 조각 (SYSTEM#27 의 줄 7행: 왼끝 24 | 가운데 무늬 24 | 늘일 1열 | 오른끝 24)
   vline.png        창 세로 테두리 조각 (SYSTEM#28, 같은 순서를 세로로)
-  title.png        640x400 타이틀 바탕 (SYSTEM#4, KAT 판이 있으면 그것) - 메뉴 글자를 지우고 y 32..432
+  title.png        640x400 타이틀 바탕 (SYSTEM#4) - 메뉴 글자를 지우고 y 32..432
   title_rows.png   타이틀 메뉴 글자 6줄 x 3상태(보통·선택·못 고름), 줄마다 바탕째 잘라 붙인 그림.
                    열 = 상태, 행 = 줄. 한 칸 크기·자리는 ui.txt
   ui.txt           title_row <줄> <x> <y> <w> <h> (화면 자리), 칸 크기
@@ -54,9 +54,9 @@ def as_image(b):
 
 
 def load_system(lib):
-    """SYSTEM.DAT pictures by entry number, SYSTEM.KAT (Korean edition) over them."""
+    """SYSTEM.DAT pictures by entry number (the Japanese release; no fan patch file)."""
     imgs = {}
-    for name in ('SYSTEM.DAT', 'SYSTEM.KAT'):
+    for name in ('SYSTEM.DAT',):
         p = os.path.join(lib, name)
         if not os.path.exists(p):
             continue

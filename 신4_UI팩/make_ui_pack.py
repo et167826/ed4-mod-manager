@@ -29,6 +29,9 @@ Lantern 은 640x400 화면을 그대로 두고, 이 팩이 있으면 설정(ui_s
                    얼굴 14개(#47 칩 + #48 표, 번호 = 인물 번호) 와 UP·DOWN 각 3프레임,
                    목록 화살표·막대 칩(#7 0x30..0x39), 흰 점·검은 점(커서 상자·어둡게 깔기용),
                    지명 표지 틀 #51 모양 14가지(줄마다 칩 8개)
+  dialogue.png     대화 창 512x112: 줄 0..79 = SYSTEM#39 대화 바탕(512x80), 줄 80..95 = 다음 표시
+                   보석 8프레임(#7 칩 0x20..0x27), 줄 96..111 = 글자 색 무늬 9개(#7 칩 0x40..0x48:
+                   흰, 초록, 금, 분홍, 빨강, 주황, 하늘, 노랑, 회색)
   menu_words.png   필드 메인 메뉴 글자 (MENU_WORDS 순서의 줄 x 2열: 보통 | 선택), 칸 144x32.
                    신4 SYSTEM#12(보통, 불투명)·#13(선택, 반투명 빛 띠)의 모양을 본떠
                    fonts/BerkshireSwash-Regular.ttf (SIL OFL, fonts/OFL.txt) 로 새로 그린다.
@@ -433,6 +436,15 @@ def make_shop(imgs, lib):
     return Image.fromarray(sheet, 'RGBA')
 
 
+def make_dialogue(imgs, lib):
+    sheet = np.zeros((112, 512, 4), np.uint8)
+    sheet[:80] = arr(imgs[39])[:80, :512]
+    c7 = chipset(load_raw(lib, 7))
+    sheet[80:96, :128] = np.concatenate(c7[0x20:0x28], 1)
+    sheet[96:112, :144] = np.concatenate(c7[0x40:0x49], 1)
+    return Image.fromarray(sheet, 'RGBA')
+
+
 def make_menu_words():
     W, H = WORD_CELL
     sheet = np.zeros((H * len(MENU_WORDS), W * 2, 4))
@@ -449,7 +461,7 @@ def main(argv):
         return 1
     lib, out = argv
     imgs = load_system(lib)
-    need = [0, 1, 2, 4, 11, 27, 28, 29, 30, 31, 52, 53]
+    need = [0, 1, 2, 4, 11, 27, 28, 29, 30, 31, 39, 52, 53]
     miss = [i for i in need if i not in imgs]
     if miss:
         print('SYSTEM 그림이 없음:', miss)
@@ -465,6 +477,7 @@ def main(argv):
     rows.save(os.path.join(out, 'title_rows.png'))
     make_menu_panel(imgs[11]).save(os.path.join(out, 'menu_panel.png'))
     make_shop(imgs, lib).save(os.path.join(out, 'shop.png'))
+    make_dialogue(imgs, lib).save(os.path.join(out, 'dialogue.png'))
     make_menu_words().save(os.path.join(out, 'menu_words.png'))
     with open(os.path.join(out, 'ui.txt'), 'w', encoding='utf-8') as f:
         f.write('# Lantern UI pack (make_ui_pack.py)\n')

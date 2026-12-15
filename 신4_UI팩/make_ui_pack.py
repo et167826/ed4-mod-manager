@@ -27,7 +27,8 @@ Lantern 은 640x400 화면을 그대로 두고, 이 팩이 있으면 설정(ui_s
                    틀 칩 8개(SYSTEM#51 모양 0: 왼위·위·오른위·왼·오른·왼아래·아래·오른아래),
                    명령 글자 #29(보통)·#30(고른 모드) Buy/Sell/Equip/Cash, 구분선 #27·#28·#31 조각,
                    얼굴 14개(#47 칩 + #48 표, 번호 = 인물 번호) 와 UP·DOWN 각 3프레임,
-                   목록 화살표·막대 칩(#7 0x30..0x39), 흰 점·검은 점(커서 상자·어둡게 깔기용)
+                   목록 화살표·막대 칩(#7 0x30..0x39), 흰 점·검은 점(커서 상자·어둡게 깔기용),
+                   지명 표지 틀 #51 모양 14가지(줄마다 칩 8개)
   menu_words.png   필드 메인 메뉴 글자 (MENU_WORDS 순서의 줄 x 2열: 보통 | 선택), 칸 144x32.
                    신4 SYSTEM#12(보통, 불투명)·#13(선택, 반투명 빛 띠)의 모양을 본떠
                    fonts/BerkshireSwash-Regular.ttf (SIL OFL, fonts/OFL.txt) 로 새로 그린다.
@@ -393,17 +394,19 @@ SHOP_SHEET = {
     'labels': (0, 288, 192, 16),     # UP 3, DOWN 3 (32x16)
     'bar': (192, 288, 160, 16),      # #7 칩 0x30..0x39
     'dots': (352, 288, 2, 1),        # 검정, 하양
+    'frames': (0, 304, 128, 224),    # #51 모양 0..13, 줄마다 칩 8개 (지명 표지)
 }
 
 
 def make_shop(imgs, lib):
-    sheet = np.zeros((304, 448, 4), np.uint8)
+    sheet = np.zeros((528, 448, 4), np.uint8)
 
     def put(name, a):
         x, y, w, h = SHOP_SHEET[name]
         sheet[y:y + h, x:x + w] = a[:h, :w]
     frame = chipset(load_raw(lib, 51))
     put('frame', np.concatenate(frame[0:8], 1))
+    put('frames', np.concatenate([np.concatenate(frame[8 * k:8 * k + 8], 1) for k in range(14)], 0))
     put('cmd0', arr(imgs[29]))
     put('cmd1', arr(imgs[30]))
     put('hline', arr(imgs[27]))

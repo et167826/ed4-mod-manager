@@ -31,6 +31,9 @@
 !신4_UI팩/
 신4_UI팩/*
 !신4_UI팩/make_ui_pack.py
+!신4_UI팩/fonts/
+!신4_UI팩/fonts/BerkshireSwash-Regular.ttf
+!신4_UI팩/fonts/OFL.txt
 !신4_전투애니/compare.py
 !신4_전투애니/lib4.py
 !신4_전투애니/old4.py

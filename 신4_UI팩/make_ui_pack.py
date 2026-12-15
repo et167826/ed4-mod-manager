@@ -20,6 +20,13 @@ Lantern 은 640x400 화면을 그대로 두고, 이 팩이 있으면 설정(ui_s
   title_rows.png   타이틀 메뉴 글자 6줄 x 3상태(보통·선택·못 고름), 줄마다 바탕째 잘라 붙인 그림.
                    열 = 상태, 행 = 줄. 한 칸 크기·자리는 ui.txt
   ui.txt           title_row <줄> <x> <y> <w> <h> (화면 자리), 칸 크기
+  menu_panel.png   필드 메인 메뉴 바탕 160x320: SYSTEM#11 왼쪽 칸(검정 알파 200, 가는 테두리 선)의
+                   x 0..152 에 오른쪽 끝 8열은 왼쪽 8열을 뒤집어 붙임. 위·아래 8줄은 테두리,
+                   가운데 줄은 늘여 씀.
+  menu_words.png   필드 메인 메뉴 글자 (MENU_WORDS 순서의 줄 x 2열: 보통 | 선택), 칸 144x32.
+                   신4 SYSTEM#12(보통, 불투명)·#13(선택, 반투명 빛 띠)의 모양을 본떠
+                   fonts/BerkshireSwash-Regular.ttf (SIL OFL, fonts/OFL.txt) 로 새로 그린다.
+                   메뉴 줄이 신4와 달라(대열·도감·편의기능 등) 원본 글자 그림을 섞지 않는다.
 """
 import os
 import struct
@@ -257,13 +264,108 @@ def make_title(bg, normal, high):
     return to_img(clean_crop), to_img(sheet), places, (rw, rh)
 
 
+MENU_WORDS = ['Magic', 'Item', 'Equipment', 'Formation', 'Battle', 'Codex', 'Assist', 'System', 'Debug']
+WORD_CELL = (144, 32)
+WORD_BASE = 23      # 신4 글자 칸의 밑줄 (SYSTEM#12 'Item' 아래 끝)
+WORD_SIZE = 23      # 글꼴 크기(px): 'Item' 이 #12 처럼 너비 48쯤
+FONT = os.path.join(HERE, 'fonts', 'BerkshireSwash-Regular.ttf')
+
+
+def word_mask(text, ss=4, bold=0.3):
+    """글자 칸(144x32) 안 덮임 0..1. 크기 WORD_SIZE, 밑줄 WORD_BASE, 가운데 맞춤."""
+    from PIL import ImageDraw, ImageFont
+    px = WORD_SIZE
+    f = ImageFont.truetype(FONT, int(round(px * ss)))
+    W, H = WORD_CELL
+    base = f.getbbox('x')[3]                   # 글꼴 원점에서 밑줄까지
+    bb = f.getbbox(text, stroke_width=int(bold * ss))
+    tw = bb[2] - bb[0]
+    if tw > (W - 6) * ss:                      # 칸보다 넓으면 줄임
+        f = ImageFont.truetype(FONT, int(round(px * ss * (W - 6) * ss / tw)))
+        base = f.getbbox('x')[3]
+        bb = f.getbbox(text, stroke_width=int(bold * ss))
+        tw = bb[2] - bb[0]
+    im = Image.new('L', (W * ss, H * ss))
+    x = (W * ss - tw) // 2 - bb[0]
+    y = WORD_BASE * ss - base
+    ImageDraw.Draw(im).text((x, y), text, font=f, fill=255, stroke_width=int(bold * ss), stroke_fill=255)
+    return np.array(im.resize((W, H), Image.LANCZOS)).astype(float) / 255
+
+
+def word_normal(a):
+    """#12 모양: 불투명, 위는 주황·아래는 빨강, 획 가운데 노랑, 1px 짙은 테두리."""
+    H, W = a.shape
+    inside = a > 0.45
+    d = nd.distance_transform_edt(inside)
+    yy = np.clip((np.arange(H)[:, None] - 4) / 19.0, 0, 1)
+    top, bot = np.array([255, 110, 0.0]), np.array([230, 16, 8.0])
+    col = top * (1 - yy[..., None]) + bot * yy[..., None]
+    hot = np.clip((d - 1.4) / 1.0, 0, 1)[..., None] * 0.9
+    col = col * (1 - hot) + np.array([255, 213, 0.0]) * hot
+    edge = nd.binary_dilation(inside) & ~inside
+    out = np.zeros((H, W, 4))
+    out[inside, :3] = col[inside]
+    out[edge, :3] = np.array([82, 20, 0.0])
+    out[..., 3] = (inside | edge) * 255
+    return out
+
+
+def word_bar():
+    """#13 의 빛 띠 (ffffa4): 가로 사다리꼴 x 세로 종 모양, 가장 짙은 곳 알파 96."""
+    W, H = WORD_CELL
+    x = np.arange(W)
+    fx = np.clip(np.minimum(x - 9, W - 9 - x) / 38.0, 0, 1)
+    fy = np.array([0, 8, 24, 48, 56, 48, 24, 8, 0]) / 56.0
+    col = np.zeros(H)
+    yy = np.arange(H)
+    col = np.interp(yy, 6 + 2 * np.arange(9) + 32 - 32, fy, left=0, right=0)  # 6..22, 가운데 14
+    return np.outer(col, fx) * 96
+
+
+def word_high(a):
+    """#13 모양: 하양 속, 연어색 반투명 가장자리, 뒤에 노란 빛 띠."""
+    H, W = a.shape
+    d = nd.distance_transform_edt(a > 0.5)
+    t = np.clip((d - 0.6) / 1.0, 0, 1)[..., None]
+    col = np.array([255, 172, 148.0]) * (1 - t) + np.array([255, 255, 246.0]) * t
+    ga = np.clip(a * 1.15, 0, 1) * (0.55 + 0.45 * t[..., 0])
+    ga = np.where(t[..., 0] > 0.5, 1.0, ga) * (a > 0.08)
+    bar = word_bar() / 255
+    # 글자를 빛 띠 위에 (알파 합성)
+    oa = ga + bar * (1 - ga)
+    rgb = (col * ga[..., None] + np.array([255, 255, 164.0]) * (bar * (1 - ga))[..., None]) / np.maximum(oa, 1e-6)[..., None]
+    out = np.zeros((H, W, 4))
+    out[..., :3] = rgb
+    out[..., 3] = oa * 255
+    return out
+
+
+def make_menu_panel(src):
+    a = arr(src)
+    W = 160
+    out = np.zeros((320, W, 4), np.uint8)
+    out[:, :W - 8] = a[:, :W - 8]
+    out[:, W - 8:] = a[:, 7::-1]
+    return Image.fromarray(out, 'RGBA')
+
+
+def make_menu_words():
+    W, H = WORD_CELL
+    sheet = np.zeros((H * len(MENU_WORDS), W * 2, 4))
+    for i, w in enumerate(MENU_WORDS):
+        a = word_mask(w)
+        sheet[i * H:(i + 1) * H, :W] = word_normal(a)
+        sheet[i * H:(i + 1) * H, W:] = word_high(a)
+    return Image.fromarray(np.clip(sheet, 0, 255).astype(np.uint8), 'RGBA')
+
+
 def main(argv):
     if len(argv) != 2:
         print(__doc__)
         return 1
     lib, out = argv
     imgs = load_system(lib)
-    need = [0, 1, 2, 4, 27, 28, 52, 53]
+    need = [0, 1, 2, 4, 11, 27, 28, 52, 53]
     miss = [i for i in need if i not in imgs]
     if miss:
         print('SYSTEM 그림이 없음:', miss)
@@ -277,6 +379,8 @@ def main(argv):
     title, rows, places, (rw, rh) = make_title(imgs[4], imgs[52], imgs[53])
     title.save(os.path.join(out, 'title.png'))
     rows.save(os.path.join(out, 'title_rows.png'))
+    make_menu_panel(imgs[11]).save(os.path.join(out, 'menu_panel.png'))
+    make_menu_words().save(os.path.join(out, 'menu_words.png'))
     with open(os.path.join(out, 'ui.txt'), 'w', encoding='utf-8') as f:
         f.write('# Lantern UI pack (make_ui_pack.py)\n')
         f.write('title_cell %d %d\n' % (rw, rh))

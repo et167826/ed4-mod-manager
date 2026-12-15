@@ -271,7 +271,7 @@ WORD_SIZE = 23      # 글꼴 크기(px): 'Item' 이 #12 처럼 너비 48쯤
 FONT = os.path.join(HERE, 'fonts', 'BerkshireSwash-Regular.ttf')
 
 
-def word_mask(text, ss=4, bold=0.3):
+def word_mask(text, ss=4, bold=0.35):
     """글자 칸(144x32) 안 덮임 0..1. 크기 WORD_SIZE, 밑줄 WORD_BASE, 가운데 맞춤."""
     from PIL import ImageDraw, ImageFont
     px = WORD_SIZE
@@ -292,20 +292,27 @@ def word_mask(text, ss=4, bold=0.3):
     return np.array(im.resize((W, H), Image.LANCZOS)).astype(float) / 255
 
 
-def word_normal(a):
-    """#12 모양: 불투명, 위는 주황·아래는 빨강, 획 가운데 노랑, 1px 짙은 테두리."""
+FIRE = np.array([[200, 8, 8], [245, 24, 8], [255, 70, 0], [255, 125, 0], [255, 180, 0], [255, 215, 10.0]])
+
+
+def word_normal(a, seed):
+    """#12 모양: 불투명, 빨강~주황~노랑이 불꽃처럼 얼룩진 획(부드러운 잡음, 획 가운데일수록
+    밝게), 획 가장자리 한 줄은 어둡게, 바깥 1px 짙은 테두리."""
     H, W = a.shape
     inside = a > 0.45
     d = nd.distance_transform_edt(inside)
-    yy = np.clip((np.arange(H)[:, None] - 4) / 19.0, 0, 1)
-    top, bot = np.array([255, 110, 0.0]), np.array([230, 16, 8.0])
-    col = top * (1 - yy[..., None]) + bot * yy[..., None]
-    hot = np.clip((d - 1.4) / 1.0, 0, 1)[..., None] * 0.9
-    col = col * (1 - hot) + np.array([255, 213, 0.0]) * hot
+    n = nd.gaussian_filter(np.random.default_rng(seed).random((H, W)), 1.8)
+    n = (n - n.mean()) / n.std()
+    v = np.clip(0.42 + 0.2 * n + 0.15 * np.clip(d - 1.2, 0, 2), 0, 0.999) * (len(FIRE) - 1)
+    i = v.astype(int)
+    f = (v - i)[..., None]
+    col = FIRE[i] * (1 - f) + FIRE[np.minimum(i + 1, len(FIRE) - 1)] * f
+    ring = (d > 0) & (d < 1.5)
+    col[ring] = col[ring] * np.array([0.85, 0.45, 0.3])
     edge = nd.binary_dilation(inside) & ~inside
     out = np.zeros((H, W, 4))
     out[inside, :3] = col[inside]
-    out[edge, :3] = np.array([82, 20, 0.0])
+    out[edge, :3] = np.array([70, 14, 0.0])
     out[..., 3] = (inside | edge) * 255
     return out
 
@@ -354,7 +361,7 @@ def make_menu_words():
     sheet = np.zeros((H * len(MENU_WORDS), W * 2, 4))
     for i, w in enumerate(MENU_WORDS):
         a = word_mask(w)
-        sheet[i * H:(i + 1) * H, :W] = word_normal(a)
+        sheet[i * H:(i + 1) * H, :W] = word_normal(a, i + 1)
         sheet[i * H:(i + 1) * H, W:] = word_high(a)
     return Image.fromarray(np.clip(sheet, 0, 255).astype(np.uint8), 'RGBA')
 

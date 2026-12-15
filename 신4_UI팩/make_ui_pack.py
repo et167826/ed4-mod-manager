@@ -23,6 +23,11 @@ Lantern 은 640x400 화면을 그대로 두고, 이 팩이 있으면 설정(ui_s
   menu_panel.png   필드 메인 메뉴 바탕 160x320: SYSTEM#11 왼쪽 칸(검정 알파 200, 가는 테두리 선)의
                    x 0..152 에 오른쪽 끝 8열은 왼쪽 8열을 뒤집어 붙임. 위·아래 8줄은 테두리,
                    가운데 줄은 늘여 씀.
+  shop.png         신4 상점 창 그림 한 장 (자리는 SHOP_SHEET 표, uistyle.lua 와 같음):
+                   틀 칩 8개(SYSTEM#51 모양 0: 왼위·위·오른위·왼·오른·왼아래·아래·오른아래),
+                   명령 글자 #29(보통)·#30(고른 모드) Buy/Sell/Equip/Cash, 구분선 #27·#28·#31 조각,
+                   얼굴 14개(#47 칩 + #48 표, 번호 = 인물 번호) 와 UP·DOWN 각 3프레임,
+                   목록 화살표·막대 칩(#7 0x30..0x39), 흰 점·검은 점(커서 상자·어둡게 깔기용)
   menu_words.png   필드 메인 메뉴 글자 (MENU_WORDS 순서의 줄 x 2열: 보통 | 선택), 칸 144x32.
                    신4 SYSTEM#12(보통, 불투명)·#13(선택, 반투명 빛 띠)의 모양을 본떠
                    fonts/BerkshireSwash-Regular.ttf (SIL OFL, fonts/OFL.txt) 로 새로 그린다.
@@ -59,6 +64,26 @@ def as_image(b):
         a = np.minimum(255, np.frombuffer(b, np.uint8, n, 8 + 2 * n).astype(np.uint32) * 8)
     rgba = np.stack([((px >> 10) & 31) * 255 // 31, ((px >> 5) & 31) * 255 // 31, (px & 31) * 255 // 31, a], 1)
     return Image.fromarray(rgba.astype(np.uint8).reshape(h, w, 4), 'RGBA')
+
+
+def load_raw(lib, idx):
+    """SYSTEM.DAT 항목 idx 의 풀린 바이트 (그림 형식이 아닌 칩셋·표)."""
+    d = open(os.path.join(lib, 'SYSTEM.DAT'), 'rb').read()
+    n = struct.unpack_from('<I', d, 8)[0]
+    offs = struct.unpack_from('<%dI' % (n + 1), d, 16)
+    return ed4dec.entry(d, offs[idx])
+
+
+def chipset(b):
+    """칩셋: 칩마다 0x340 바이트 = 16줄 x (머리 4 + RGB555 16픽셀) + 알파 256(0..255)."""
+    out = []
+    for k in range(len(b) // 0x340):
+        c = b[k * 0x340:(k + 1) * 0x340]
+        px = np.frombuffer(b''.join(c[y * 36 + 4:y * 36 + 36] for y in range(16)), '<u2').astype(np.uint32)
+        rgba = np.stack([((px >> 10) & 31) * 255 // 31, ((px >> 5) & 31) * 255 // 31, (px & 31) * 255 // 31,
+                         np.frombuffer(c[0x240:0x340], np.uint8)], 1)
+        out.append(rgba.astype(np.uint8).reshape(16, 16, 4))
+    return out
 
 
 def load_system(lib):
@@ -356,6 +381,55 @@ def make_menu_panel(src):
     return Image.fromarray(out, 'RGBA')
 
 
+# shop.png 안 자리: 이름 -> (x, y, w, h). uistyle.lua 의 SHOP 표와 같게.
+SHOP_SHEET = {
+    'frame': (0, 0, 128, 16),        # 칩 8개 가로
+    'cmd0': (0, 16, 64, 128),        # #29
+    'cmd1': (64, 16, 64, 128),       # #30
+    'hline': (128, 16, 256, 16),     # #27
+    'piece': (128, 32, 64, 16),      # #31 (0,0)-(64,16)
+    'vline': (384, 0, 16, 256),      # #28
+    'faces': (0, 256, 448, 32),      # 얼굴 32x32 x 14
+    'labels': (0, 288, 192, 16),     # UP 3, DOWN 3 (32x16)
+    'bar': (192, 288, 160, 16),      # #7 칩 0x30..0x39
+    'dots': (352, 288, 2, 1),        # 검정, 하양
+}
+
+
+def make_shop(imgs, lib):
+    sheet = np.zeros((304, 448, 4), np.uint8)
+
+    def put(name, a):
+        x, y, w, h = SHOP_SHEET[name]
+        sheet[y:y + h, x:x + w] = a[:h, :w]
+    frame = chipset(load_raw(lib, 51))
+    put('frame', np.concatenate(frame[0:8], 1))
+    put('cmd0', arr(imgs[29]))
+    put('cmd1', arr(imgs[30]))
+    put('hline', arr(imgs[27]))
+    put('piece', arr(imgs[31])[:16, :64])
+    put('vline', arr(imgs[28]))
+    chips = chipset(load_raw(lib, 47))
+    table = np.frombuffer(load_raw(lib, 48), '<u2')
+
+    def sprite(r, rows):
+        # 표 한 칸 = 4x4 칩 번호, 열마다 아래에서 위로 (기준점이 아래). 가운데 두 열을 씀.
+        rec = table[r * 16:(r + 1) * 16]
+        out = np.zeros((16 * rows, 32, 4), np.uint8)
+        for cx in range(2):
+            for up in range(rows):
+                k = int(rec[(cx + 1) * 4 + up])
+                if k != 0xffff:
+                    out[(rows - 1 - up) * 16:(rows - up) * 16, cx * 16:cx * 16 + 16] = chips[k]
+        return out
+    put('faces', np.concatenate([sprite(r, 2) for r in range(14)], 1))
+    put('labels', np.concatenate([sprite(r, 1) for r in range(16, 22)], 1))
+    c7 = chipset(load_raw(lib, 7))
+    put('bar', np.concatenate(c7[0x30:0x3a], 1))
+    put('dots', np.array([[[0, 0, 0, 255], [255, 255, 255, 255]]], np.uint8))
+    return Image.fromarray(sheet, 'RGBA')
+
+
 def make_menu_words():
     W, H = WORD_CELL
     sheet = np.zeros((H * len(MENU_WORDS), W * 2, 4))
@@ -372,7 +446,7 @@ def main(argv):
         return 1
     lib, out = argv
     imgs = load_system(lib)
-    need = [0, 1, 2, 4, 11, 27, 28, 52, 53]
+    need = [0, 1, 2, 4, 11, 27, 28, 29, 30, 31, 52, 53]
     miss = [i for i in need if i not in imgs]
     if miss:
         print('SYSTEM 그림이 없음:', miss)
@@ -387,6 +461,7 @@ def main(argv):
     title.save(os.path.join(out, 'title.png'))
     rows.save(os.path.join(out, 'title_rows.png'))
     make_menu_panel(imgs[11]).save(os.path.join(out, 'menu_panel.png'))
+    make_shop(imgs, lib).save(os.path.join(out, 'shop.png'))
     make_menu_words().save(os.path.join(out, 'menu_words.png'))
     with open(os.path.join(out, 'ui.txt'), 'w', encoding='utf-8') as f:
         f.write('# Lantern UI pack (make_ui_pack.py)\n')

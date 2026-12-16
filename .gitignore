@@ -53,3 +53,13 @@
 !신4_맵팩/custom/E_22.png
 !신4_맵팩/custom/E_22.txt
 !신4_맵팩/custom/다시_만들기.bat
+!align_jp.py
+!glossary.py
+!일본어팩/
+일본어팩/*
+!일본어팩/extract.py
+!일본어팩/extract_ui.py
+!일본어팩/make_pack.py
+!일본어팩/번역/
+일본어팩/번역/*
+!일본어팩/번역/*.tsv

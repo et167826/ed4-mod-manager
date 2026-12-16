@@ -1,0 +1,517 @@
+﻿id	ko	text	note
+ui:%s^은 쓰러졌다.	%s^은 쓰러졌다.	%sは倒れた。	battle.lua:523
+ui:%s의 공격. %s^은 피했다.	%s의 공격. %s^은 피했다.	%sの攻撃。%sはかわした。	battle.lua:642
+ui:%s의 공격. 통한의 일격! %s에게 %d의 데미지.	%s의 공격. 통한의 일격! %s에게 %d의 데미지.	%sの攻撃。痛恨の一撃！%sに%dのダメージ。	battle.lua:655
+ui:%s의 공격. %s에게 %d의 데미지.	%s의 공격. %s에게 %d의 데미지.	%sの攻撃。%sに%dのダメージ。	battle.lua:656
+ui:%s^은 독에 걸렸다.	%s^은 독에 걸렸다.	%sは毒を受けた。	battle.lua:664
+ui:%s^은 마비되었다.	%s^은 마비되었다.	%sは麻痺した。	battle.lua:665
+ui:%s의 반격!	%s의 반격!	%sの反撃！	battle.lua:693
+ui:%s에게는 마법이 듣지 않는다.	%s에게는 마법이 듣지 않는다.	%sには魔法が効かない。	battle.lua:784
+ui:%s^은 견뎌냈다.	%s^은 견뎌냈다.	%sは耐えた。	battle.lua:785
+ui:%s에게 %d의 데미지.	%s에게 %d의 데미지.	%sに%dのダメージ。	battle.lua:793
+ui:%s에게 %s의 효과.	%s에게 %s의 효과.	%sに%sの効果。	battle.lua:838
+ui:아무 일도 일어나지 않았다.	아무 일도 일어나지 않았다.	何も起こらなかった。	battle.lua:842
+ui:%s에게 %s.	%s에게 %s.	%sに%s。	battle.lua:857
+ui:%s에게는 효과가 없었다.	%s에게는 효과가 없었다.	%sには効果がなかった。	battle.lua:890
+ui:모두 마법을 쓸 수 없게 되었다.	모두 마법을 쓸 수 없게 되었다.	全員、魔法が使えなくなった。	battle.lua:921
+ui:%s의 기술.	%s의 기술.	%sの技。	battle.lua:931
+ui:%s^은 %s^을 외쳤다.	%s^은 %s^을 외쳤다.	%sは%sを唱えた。	battle.lua:932
+ui:%s^은 %s^을 소환했다.	%s^은 %s^을 소환했다.	%sは%sを召喚した。	battle.lua:1251
+ui:%s^은 도망쳤다.	%s^은 도망쳤다.	%sは逃げた。	battle.lua:1314
+ui:%s^은 %s^을 사용했다.	%s^은 %s^을 사용했다.	%sは%sを使った。	battle.lua:1461
+ui:%s의 레벨이 올랐다. (무술 %d / 마법 %d)	%s의 레벨이 올랐다. (무술 %d / 마법 %d)	%sのレベルが上がった。(武術 %d / 魔法 %d)	battle.lua:2261
+ui:%s %d마리	%s %d마리	%s %d匹	battle.lua:2276
+ui:%s^이 나타났다.	%s^이 나타났다.	%sが現れた！	battle.lua:2280
+ui:약한 적을 물리쳤다. %s 피스카	약한 적을 물리쳤다. %s 피스카	弱い敵を退けた。%s ピスカ	battle.lua:2365
+ui:파티는 전멸했다...	파티는 전멸했다...	一行は全滅した…	battle.lua:2537
+ui:전투에서 벗어났다.	전투에서 벗어났다.	戦闘から離脱した。	battle.lua:2551
+ui:받은 의뢰 없음	받은 의뢰 없음	受けた依頼なし	corner.lua:866
+ui:완료 - 알선소에 보고	완료 - 알선소에 보고	完了 - 斡旋所へ報告	corner.lua:882
+ui:%s %s %d번 (MP %d)	%s %s %d번 (MP %d)	%s %s %d回 (MP %d)	field_menu.lua:699
+ui:MP가 모자라 다 회복하지 못했다.	MP가 모자라 다 회복하지 못했다.	MPが足りず、回復しきれなかった。	field_menu.lua:701
+ui:자동 회복	자동 회복	自動回復	field_menu.lua:721
+ui:마법분산	마법분산	魔法分散	field_menu.lua:1282
+ui:마법집중	마법집중	魔法集中	field_menu.lua:1282
+ui:약한 적 노리기	약한 적 노리기	弱い敵を狙う	field_menu.lua:1345
+ui:안 가림	안 가림	無差別	field_menu.lua:1346
+ui:조금	조금	少し	field_menu.lua:1346
+ui:노림	노림	狙う	field_menu.lua:1346
+ui:집요하게	집요하게	執拗に	field_menu.lua:1346
+ui:제자리 지키기	제자리 지키기	その場を守る	field_menu.lua:1347
+ui:안 함	안 함	なし	field_menu.lua:1347
+ui:강하게	강하게	強く	field_menu.lua:1347
+ui:동료 곁에 모이기	동료 곁에 모이기	仲間と固まる	field_menu.lua:1348
+ui:1칸 안	1칸 안	1マス内	field_menu.lua:1349
+ui:2칸 안	2칸 안	2マス内	field_menu.lua:1349
+ui:3칸 안	3칸 안	3マス内	field_menu.lua:1349
+ui:마법 쓰는 빈도	마법 쓰는 빈도	魔法を使う頻度	field_menu.lua:1350
+ui:안 씀	안 씀	使わない	field_menu.lua:1351
+ui:늘	늘	常に	field_menu.lua:1351
+ui:움직임 변덕	움직임 변덕	気まぐれ度	field_menu.lua:1352
+ui:없음	없음	なし	field_menu.lua:1352
+ui:약간	약간	やや	field_menu.lua:1352
+ui:큼	큼	大	field_menu.lua:1352
+ui:모두 허용	모두 허용	全て許可	field_menu.lua:1372
+ui:모두 금지	모두 금지	全て禁止	field_menu.lua:1373
+ui:금지	금지	禁止	field_menu.lua:1379
+ui:허용	허용	許可	field_menu.lua:1379
+ui:기본(%s)	기본(%s)	標準(%s)	field_menu.lua:1386
+ui:0.5배	0.5배	0.5倍	field_menu.lua:1562
+ui:%d배	%d배	%d倍	field_menu.lua:1562
+ui:리더             %s	리더             %s	リーダー         %s	field_menu.lua:1569
+ui:그래픽           %s	그래픽           %s	グラフィック     %s	field_menu.lua:1570
+ui:배경음악 판본    %s	배경음악 판본    %s	BGMバージョン    %s	field_menu.lua:1571
+ui:지명 표시        %s	지명 표시        %s	地名表示         %s	field_menu.lua:1572
+ui:전위문 자동 열기 %s	전위문 자동 열기 %s	転位門自動開放   %s	field_menu.lua:1573
+ui:키 설정	키 설정	キー設定	field_menu.lua:1575
+ui:디버그           %s	디버그           %s	デバッグ         %s	field_menu.lua:1576
+ui:신4	신4	Win版	field_menu.lua:1582
+ui:원본	원본	原作	field_menu.lua:1582
+ui:켬	켬	ON	field_menu.lua:1588
+ui:끔	끔	OFF	field_menu.lua:1588
+ui:일본어	일본어	日本語	field_menu.lua:1594
+ui:한국어	한국어	韓国語	field_menu.lua:1594
+ui:켜면 걷는 방향이 막혔을 때 옆으로 비켜 서며 장애물을 돌아 계속 걷습니다. 끄면 막힌 자리에서 멈춥니다.	켜면 걷는 방향이 막혔을 때 옆으로 비켜 서며 장애물을 돌아 계속 걷습니다. 끄면 막힌 자리에서 멈춥니다.	オンにすると、進む方向がふさがれた時に横へよけて障害物を回り込み、歩き続けます。オフにするとその場で止まります。	field_menu.lua:1617
+ui:배경 음악을 켜고 끕니다.	배경 음악을 켜고 끕니다.	BGMをオン・オフします。	field_menu.lua:1618
+ui:전투에서 공격과 마법의 연출을 보여 줄지 정합니다. 빠름은 연출을 절반 길이로 보여 줍니다. 신4 그래픽에서 끄면 연출 대신 필드에서 캐릭터가 공격하는 동작이 나옵니다.	전투에서 공격과 마법의 연출을 보여 줄지 정합니다. 빠름은 연출을 절반 길이로 보여 줍니다. 신4 그래픽에서 끄면 연출 대신 필드에서 캐릭터가 공격하는 동작이 나옵니다.	戦闘での攻撃と魔法の演出を表示するかを決めます。「速い」は演出を半分の長さで表示します。Win版グラフィックでオフにすると、演出の代わりにフィールドでキャラクターが攻撃する動作になります。	field_menu.lua:1619
+ui:대사 글자가 한 글자씩 나오는 속도를 정합니다. 가장 빠른 설정이면 한 번에 나옵니다.	대사 글자가 한 글자씩 나오는 속도를 정합니다. 가장 빠른 설정이면 한 번에 나옵니다.	台詞の文字が一文字ずつ表示される速さを決めます。最も速い設定では一度に表示されます。	field_menu.lua:1620
+ui:필드에서 주인공 대신 고른 파티원의 모습으로 걷습니다. 걷는 방식과 이벤트는 그대로입니다.	필드에서 주인공 대신 고른 파티원의 모습으로 걷습니다. 걷는 방식과 이벤트는 그대로입니다.	フィールドで主人公の代わりに、選んだパーティメンバーの姿で歩きます。歩き方とイベントはそのままです。	field_menu.lua:1621
+ui:필드와 전투 그림을 신4 그림과 원본 그림 사이에서 바꿉니다. 그래픽 바꾸기 키와 같습니다.	필드와 전투 그림을 신4 그림과 원본 그림 사이에서 바꿉니다. 그래픽 바꾸기 키와 같습니다.	フィールドと戦闘のグラフィックを、Win版と原作の間で切り替えます。グラフィック切替キーと同じです。	field_menu.lua:1622
+ui:배경 음악을 원본, 신4, PS판 가운데 하나로 바꿉니다. 파일이 없는 판본은 건너뜁니다. 시작 메뉴의 환경 설정과 같은 설정입니다.	배경 음악을 원본, 신4, PS판 가운데 하나로 바꿉니다. 파일이 없는 판본은 건너뜁니다. 시작 메뉴의 환경 설정과 같은 설정입니다.	BGMを原作・Win版・PS版のいずれかに切り替えます。ファイルのない版は飛ばします。スタートメニューの環境設定と同じ設定です。	field_menu.lua:1623
+ui:마을·길·동굴 같은 다른 지명의 장소로 들어설 때 그 지명을 잠깐 보여 줍니다. 원작은 일부 장소에서만 보여 줍니다.	마을·길·동굴 같은 다른 지명의 장소로 들어설 때 그 지명을 잠깐 보여 줍니다. 원작은 일부 장소에서만 보여 줍니다.	町・道・洞窟など、地名の違う場所に入ったとき、その地名をしばらく表示します。原作では一部の場所でしか表示されません。	field_menu.lua:1624
+ui:전위문의 잠긴 문 앞에서 문 쪽으로 걸으면, 열쇠가 있을 때 아이템 메뉴를 열지 않아도 열쇠를 씁니다.	전위문의 잠긴 문 앞에서 문 쪽으로 걸으면, 열쇠가 있을 때 아이템 메뉴를 열지 않아도 열쇠를 씁니다.	転位門の閉じた扉の前で扉の方へ歩くと、鍵を持っていればアイテムメニューを開かなくても鍵を使います。	field_menu.lua:1625
+ui:글을 한국어와 일본어 사이에서 바꿉니다. 일본어는 일본어 팩(ja 폴더)이 있을 때만 됩니다. Switches the text between Korean and Japanese.	글을 한국어와 일본어 사이에서 바꿉니다. 일본어는 일본어 팩(ja 폴더)이 있을 때만 됩니다. Switches the text between Korean and Japanese.	テキストを韓国語と日本語で切り替えます。日本語パック（jaフォルダ）があるときだけ使えます。Switches the text between Korean and Japanese.	field_menu.lua:1626
+ui:미니맵, 도감, 워프 같은 단축키를 원하는 키로 바꿉니다.	미니맵, 도감, 워프 같은 단축키를 원하는 키로 바꿉니다.	ミニマップ、図鑑、ワープなどのショートカットキーを好きなキーに変更します。	field_menu.lua:1627
+ui:켜면 메인 메뉴에 디버그 항목이 생기고, 좌표 이동이나 타일 조사 같은 확인 도구와 그 키를 쓸 수 있습니다.	켜면 메인 메뉴에 디버그 항목이 생기고, 좌표 이동이나 타일 조사 같은 확인 도구와 그 키를 쓸 수 있습니다.	オンにするとメインメニューにデバッグ項目が現れ、座標移動やマス調査などの確認ツールとそのキーが使えます。	field_menu.lua:1628
+ui:10000 로제를 받습니다.	10000 로제를 받습니다.	10000ロゼを受け取ります。	field_menu.lua:1630
+ui:파티원 전원의 MP를 최대로 채웁니다.	파티원 전원의 MP를 최대로 채웁니다.	パーティメンバー全員のMPを最大まで回復します。	field_menu.lua:1631
+ui:장소 목록에서 골라 그곳으로 바로 이동합니다.	장소 목록에서 골라 그곳으로 바로 이동합니다.	場所の一覧から選んで、そこへすぐに移動します。	field_menu.lua:1632
+ui:여관에서 자거나 텐트를 사용하지 않아도 메뉴에서 언제든 저장할 수 있습니다.	여관에서 자거나 텐트를 사용하지 않아도 메뉴에서 언제든 저장할 수 있습니다.	宿屋に泊まったりテントを使ったりしなくても、メニューからいつでもセーブできます。	field_menu.lua:1633
+ui:전투와 마법으로 얻는 경험치에 이 배율을 곱합니다.	전투와 마법으로 얻는 경험치에 이 배율을 곱합니다.	戦闘と魔法で得る経験値にこの倍率をかけます。	field_menu.lua:1634
+ui:파티원이 경험치를 얻을 때마다 다른 파티원도 고른 비율(1·5·10·15·20%)만큼 받습니다. 받는 양은 각자 자기 레벨로 다시 계산합니다.	파티원이 경험치를 얻을 때마다 다른 파티원도 고른 비율(1·5·10·15·20%)만큼 받습니다. 받는 양은 각자 자기 레벨로 다시 계산합니다.	パーティメンバーが経験値を得るたびに、ほかのメンバーも選んだ割合(1・5・10・15・20%)だけ受け取ります。受け取る量は各自のレベルで計算し直します。	field_menu.lua:1635
+ui:파티원이 경험치를 얻을 때 파티에 없는 동료 전원도 고른 비율(1·5·10·15·20%)만큼 자기 레벨로 계산해 받습니다.	파티원이 경험치를 얻을 때 파티에 없는 동료 전원도 고른 비율(1·5·10·15·20%)만큼 자기 레벨로 계산해 받습니다.	パーティメンバーが経験値を得たとき、パーティにいない仲間全員も選んだ割合(1・5・10・15・20%)だけ、自分のレベルで計算して受け取ります。	field_menu.lua:1636
+ui:소환한 정령이 입힌 피해만큼 소환한 사람이 마법 경험치를 받습니다. 원작은 정령 피해로 경험치를 주지 않습니다.	소환한 정령이 입힌 피해만큼 소환한 사람이 마법 경험치를 받습니다. 원작은 정령 피해로 경험치를 주지 않습니다.	召喚した精霊が与えたダメージの分だけ、召喚した者が魔術経験値を得ます。原作では精霊のダメージで経験値は入りません。	field_menu.lua:1637
+ui:전투에서 얻는 피스카에 이 배율을 곱합니다.	전투에서 얻는 피스카에 이 배율을 곱합니다.	戦闘で得るピスカにこの倍率をかけます。	field_menu.lua:1638
+ui:끄면 무작위 전투가 일어나지 않습니다. 이벤트 전투와 보스 전투는 그대로입니다.	끄면 무작위 전투가 일어나지 않습니다. 이벤트 전투와 보스 전투는 그대로입니다.	オフにするとランダムエンカウントが起こりません。イベント戦闘とボス戦闘はそのままです。	field_menu.lua:1639
+ui:적의 레벨이 파티원 가운데 가장 낮은 레벨보다 10 이상 낮은 무작위 전투는 싸우지 않고 바로 이깁니다. 경험치와 피스카는 싸운 것처럼 받습니다.	적의 레벨이 파티원 가운데 가장 낮은 레벨보다 10 이상 낮은 무작위 전투는 싸우지 않고 바로 이깁니다. 경험치와 피스카는 싸운 것처럼 받습니다.	敵のレベルがパーティメンバーの最低レベルより10以上低いランダム戦闘は、戦わずにすぐ勝利します。経験値とピスカは戦ったときと同じだけ得られます。	field_menu.lua:1640
+ui:전투에서 같은 편이 길을 막지 않아, 아군이 서 있는 칸을 지나쳐 움직일 수 있습니다. 원작은 막힙니다.	전투에서 같은 편이 길을 막지 않아, 아군이 서 있는 칸을 지나쳐 움직일 수 있습니다. 원작은 막힙니다.	戦闘で味方同士が道をふさがず、味方のいるマスを通り抜けて移動できます。原作ではふさがれます。	field_menu.lua:1641
+ui:받은 알선소 의뢰에서 다음에 가야 할 곳을 미니맵과 전체 지도에 표시합니다.	받은 알선소 의뢰에서 다음에 가야 할 곳을 미니맵과 전체 지도에 표시합니다.	受けた斡旋所の依頼で、次に行くべき場所をミニマップと全体マップに表示します。	field_menu.lua:1642
+ui:메인 이야기에서 다음에 가야 할 곳을 미니맵과 전체 지도에 표시합니다.	메인 이야기에서 다음에 가야 할 곳을 미니맵과 전체 지도에 표시합니다.	メインストーリーで次に行くべき場所をミニマップと全体マップに表示します。	field_menu.lua:1643
+ui:이야기 진행을 위해 해야 할 일을 미니맵 아래와 전체 지도에 한 줄로 보여 줍니다.	이야기 진행을 위해 해야 할 일을 미니맵 아래와 전체 지도에 한 줄로 보여 줍니다.	ストーリーを進めるためにすべきことを、ミニマップの下と全体マップに一行で表示します。	field_menu.lua:1644
+ui:동굴 앞 낭떠러지에서 끊어져 있는 다리 세 곳이 처음부터 이어져 있습니다.	동굴 앞 낭떠러지에서 끊어져 있는 다리 세 곳이 처음부터 이어져 있습니다.	洞窟前の崖で途切れている３か所の橋が、最初からつながっています。	field_menu.lua:1645
+ui:여관 메뉴에서 짐을 맡기고 찾을 수 있습니다. 모든 여관이 보관함 하나를 같이 쓰고, 중요한 물건은 맡길 수 없습니다.	여관 메뉴에서 짐을 맡기고 찾을 수 있습니다. 모든 여관이 보관함 하나를 같이 쓰고, 중요한 물건은 맡길 수 없습니다.	宿屋のメニューで荷物を預けたり引き出したりできます。すべての宿屋で一つの倉庫を共有し、大切な物は預けられません。	field_menu.lua:1646
+ui:좌표를 입력해 지금 장면 안의 그 자리로 이동합니다.	좌표를 입력해 지금 장면 안의 그 자리로 이동합니다.	座標を入力して、今のシーン内のその位置へ移動します。	field_menu.lua:1648
+ui:화면에 지금 장면 번호와 좌표를 한 줄로 보여 줍니다. 세이브에 함께 저장됩니다.	화면에 지금 장면 번호와 좌표를 한 줄로 보여 줍니다. 세이브에 함께 저장됩니다.	画面に今のシーン番号と座標を一行で表示します。セーブデータにも保存されます。	field_menu.lua:1649
+ui:지금 자리에서 갈 수 없는 칸을 붉게, 높이가 다른 칸 사이 경계를 하늘색으로 필드에 겹쳐 보여 줍니다.	지금 자리에서 갈 수 없는 칸을 붉게, 높이가 다른 칸 사이 경계를 하늘색으로 필드에 겹쳐 보여 줍니다.	今いる位置から行けないマスを赤く、高さの違うマスの境目を水色で、フィールドに重ねて表示します。	field_menu.lua:1650
+ui:메뉴를 닫고 타일 조사 커서를 띄웁니다. 칸마다 맵팩 그림 정보를 보고, 스포이드로 그림을 옮겨 넣을 수 있습니다.	메뉴를 닫고 타일 조사 커서를 띄웁니다. 칸마다 맵팩 그림 정보를 보고, 스포이드로 그림을 옮겨 넣을 수 있습니다.	メニューを閉じてマス調査カーソルを出します。マスごとにマップパックの画像情報を見て、スポイトで画像を移し替えられます。	field_menu.lua:1651
+ui:전체 지도에 평소 숨겨진 장면까지 모두 나오고, 출구 화살표도 전부 보입니다.	전체 지도에 평소 숨겨진 장면까지 모두 나오고, 출구 화살표도 전부 보입니다.	全体マップに普段は隠れているシーンまですべて表示し、出口の矢印もすべて見えます。	field_menu.lua:1652
+ui:타이틀 화면으로 돌아갑니까?	타이틀 화면으로 돌아갑니까?	タイトル画面に戻りますか？	field_menu.lua:1694
+ui:만 로제 얻기	만 로제 얻기	1万ロゼ入手	field_menu.lua:1754
+ui:모두 MP 채우기	모두 MP 채우기	全員MP回復	field_menu.lua:1754
+ui:워프	워프	ワープ	field_menu.lua:1754
+ui:어디서나 세이브	어디서나 세이브	どこでもセーブ	field_menu.lua:1755
+ui:경험치	경험치	経験値	field_menu.lua:1756
+ui:경험치 공유	경험치 공유	経験値共有	field_menu.lua:1757
+ui:파티 밖 경험치	파티 밖 경험치	控え経験値	field_menu.lua:1758
+ui:정령 경험치	정령 경험치	精霊経験値	field_menu.lua:1759
+ui:피스카	피스카	ピスカ	field_menu.lua:1760
+ui:인카운터	인카운터	遭遇戦闘	field_menu.lua:1761
+ui:약한 적 즉시처리	약한 적 즉시처리	弱敵即時処理	field_menu.lua:1762
+ui:아군 통과	아군 통과	味方通過	field_menu.lua:1763
+ui:의뢰 길잡이	의뢰 길잡이	依頼ガイド	field_menu.lua:1764
+ui:메인 길잡이	메인 길잡이	本編ガイド	field_menu.lua:1765
+ui:메인 목표 문구	메인 목표 문구	本編目標表示	field_menu.lua:1766
+ui:다리 늘 연결	다리 늘 연결	橋を常時接続	field_menu.lua:1767
+ui:여관 보관함	여관 보관함	宿屋の倉庫	field_menu.lua:1768
+ui:좌표 이동	좌표 이동	座標移動	field_menu.lua:1772
+ui:좌표 표시	좌표 표시	座標表示	field_menu.lua:1773
+ui:걷기 표시	걷기 표시	通行表示	field_menu.lua:1774
+ui:타일 조사	타일 조사	マス調査	field_menu.lua:1775
+ui:숨은 장면 보기	숨은 장면 보기	隠しシーン表示	field_menu.lua:1776
+ui:워프를 사용하면 메인 이야기가 꼬이거나,	워프를 사용하면 메인 이야기가 꼬이거나,	ワープを使うと本編の進行が乱れたり、	field_menu.lua:1832
+ui:일부 의뢰가 원래와 다르게 진행될 수 있습니다.	일부 의뢰가 원래와 다르게 진행될 수 있습니다.	一部の依頼が本来と違って進む恐れがあります。	field_menu.lua:1833
+ui:계속 진행하시겠습니까?	계속 진행하시겠습니까?	続けますか？	field_menu.lua:1834
+ui:의뢰 도감	의뢰 도감	依頼図鑑	field_menu.lua:2049
+ui:몬스터 도감	몬스터 도감	モンスター図鑑	field_menu.lua:2049
+ui:아이템 도감	아이템 도감	アイテム図鑑	field_menu.lua:2049
+ui:종    료	종    료	終    了	field_menu.lua:2069
+ui:타이틀로	타이틀로	タイトル	field_menu.lua:2070
+ui:세 이 브	세 이 브	セ ー ブ	field_menu.lua:2074
+ui:도    감	도    감	図    鑑	field_menu.lua:2091
+ui:편의기능	편의기능	便利機能	field_menu.lua:2092
+ui:디 버 그	디 버 그	デバッグ	field_menu.lua:2093
+ui:그래픽 신4	그래픽 신4	グラフィック Win版	gfxswitch.lua:101
+ui:그래픽 원본	그래픽 원본	グラフィック 原作	gfxswitch.lua:101
+ui:소드	소드	剣	itembook.lua:183
+ui:액스	액스	斧	itembook.lua:183
+ui:메이스	메이스	鎚	itembook.lua:183
+ui:나이프	나이프	短剣	itembook.lua:183
+ui:윕	윕	鞭	itembook.lua:183
+ui:부메랑	부메랑	投具	itembook.lua:183
+ui:아머	아머	鎧	itembook.lua:183
+ui:실드	실드	盾	itembook.lua:183
+ui:전용	전용	専用	itembook.lua:195
+ui:장신구	장신구	装飾品	itembook.lua:198
+ui:도구	도구	道具	itembook.lua:199
+ui:중요	중요	重要	itembook.lua:201
+ui:무기	무기	武器	itembook.lua:204
+ui:방어구	방어구	防具	itembook.lua:204
+ui:중요 아이템	중요 아이템	重要アイテム	itembook.lua:204
+ui:처음 가방	처음 가방	初期所持品	itembook.lua:335
+ui:회복	회복	回復	itembook.lua:446
+ui:공격	공격	攻撃	itembook.lua:446
+ui:정령 소환	정령 소환	精霊召喚	itembook.lua:446
+ui:해독	해독	解毒	itembook.lua:446
+ui:마비 해제	마비 해제	麻痺回復	itembook.lua:446
+ui:완전 회복	완전 회복	完全回復	itembook.lua:447
+ui:부활	부활	復活	itembook.lua:447
+ui:상점	상점	商店	itembook.lua:449
+ui:무기점	무기점	武器屋	itembook.lua:449
+ui:검술 길드 훈장 교환	검술 길드 훈장 교환	ソードギルド勲章交換	itembook.lua:449
+ui:보물상자	보물상자	宝箱	itembook.lua:449
+ui:이벤트	이벤트	イベント	itembook.lua:450
+ui:의뢰	의뢰	依頼	itembook.lua:450
+ui:처음부터	처음부터	最初から	itembook.lua:450
+ui:%s 외 %d	%s 외 %d	%s 他%d	itembook.lua:461
+ui:아직 손에 넣지 않은 아이템	아직 손에 넣지 않은 아이템	まだ入手していないアイテム	itembook.lua:479
+ui:값 %d %s	값 %d %s	値段 %d %s	itembook.lua:495
+ui:팔 때 %d %s	팔 때 %d %s	売値 %d %s	itembook.lua:498
+ui:팔 수 없음	팔 수 없음	売却不可	itembook.lua:500
+ui:사거리 3	사거리 3	射程 3	itembook.lua:520
+ui:%s 전용	%s 전용	%s専用	itembook.lua:530
+ui:필드	필드	フィールド	itembook.lua:538
+ui:전투	전투	戦闘	itembook.lua:539
+ui:사용: %s	사용: %s	使用: %s	itembook.lua:540
+ui:사용할 수 없음	사용할 수 없음	使用不可	itembook.lua:540
+ui:%s  쓰면 없어짐	%s  쓰면 없어짐	%s  消耗品	itembook.lua:541
+ui:위력 %d	위력 %d	威力 %d	itembook.lua:546
+ui:사거리 %d	사거리 %d	射程 %d	itembook.lua:547
+ui:대상 %d	대상 %d	対象 %d	itembook.lua:548
+ui:효과: %s	효과: %s	効果: %s	itembook.lua:549
+ui:얻는 곳: 확인되지 않음	얻는 곳: 확인되지 않음	入手場所: 未確認	itembook.lua:556
+ui:%s %d곳	%s %d곳	%s %d箇所	itembook.lua:561
+ui:%s (훈장 %d개)	%s (훈장 %d개)	%s (勲章%d個)	itembook.lua:565
+ui:%s: 모든 무기점 (%d곳)	%s: 모든 무기점 (%d곳)	%s: 全ての武器屋 (%d箇所)	itembook.lua:567
+ui:번호	번호	番号	itembook.lua:588
+ui:이름	이름	名前	itembook.lua:588
+ui:종류	종류	種類	itembook.lua:588
+ui:값	값	価格	itembook.lua:588
+ui:얻는 곳	얻는 곳	入手場所	itembook.lua:588
+ui:손에 넣은 아이템 %d/%d	손에 넣은 아이템 %d/%d	入手アイテム %d/%d	itembook.lua:648
+ui:Enter 키 바꾸기   Esc 돌아가기	Enter 키 바꾸기   Esc 돌아가기	Enter キー変更   Esc 戻る	keypage.lua:17
+ui:기본값으로 되돌리기	기본값으로 되돌리기	初期設定に戻す	keypage.lua:42
+ui:돌아간다.	돌아간다.	戻る	keypage.lua:43
+ui:새 키를 누르십시오.   Esc 취소	새 키를 누르십시오.   Esc 취소	新しいキーを入力   Esc 取消	keypage.lua:56
+ui:바꿈: %s = %s	바꿈: %s = %s	入れ替え: %s = %s	keypage.lua:70
+ui:이미 고정된 키입니다.   Esc 취소	이미 고정된 키입니다.   Esc 취소	そのキーは固定です   Esc 取消	keypage.lua:75
+ui:모두 기본값으로 되돌렸습니다.	모두 기본값으로 되돌렸습니다.	すべて初期設定に戻しました。	keypage.lua:89
+ui:미니맵	미니맵	ミニマップ	keys.lua:46
+ui:받은 의뢰	받은 의뢰	受けた依頼	keys.lua:47
+ui:전체 지도	전체 지도	全体マップ	keys.lua:48
+ui:메시지 로그	메시지 로그	メッセージログ	keys.lua:52
+ui:그래픽 바꾸기	그래픽 바꾸기	グラフィック切替	keys.lua:55
+ui:게임 속도 올리기	게임 속도 올리기	ゲーム速度アップ	keys.lua:58
+ui:게임 속도 내리기	게임 속도 내리기	ゲーム速度ダウン	keys.lua:59
+ui:부스트(누르는 동안)	부스트(누르는 동안)	ブースト(押下中)	keys.lua:60
+ui:숫자패드 %s	숫자패드 %s	テンキー%s	keys.lua:107
+ui:숫자	숫자	テン	keys.lua:113
+ui:%s 외 %d곳	%s 외 %d곳	%s 他%d箇所	mainguide.lua:369
+ui:북	북	北	mapview.lua:201
+ui:남	남	南	mapview.lua:202
+ui:서	서	西	mapview.lua:203
+ui:동	동	東	mapview.lua:204
+ui:안	안	内	mapview.lua:205
+ui:중앙	중앙	中央	mapview.lua:384
+ui:전체 지도  	전체 지도  	全体マップ  	mapview.lua:1081
+ui:  (지금 장면)	  (지금 장면)	  (現在地)	mapview.lua:1082
+ui:안 본 대사	안 본 대사	未読台詞	mapview.lua:1121
+ui:본 대사	본 대사	既読台詞	mapview.lua:1122
+ui:주인공	주인공	主人公	mapview.lua:1123
+ui:상자	상자	宝箱	mapview.lua:1127
+ui:알선	알선	斡旋	mapview.lua:1128
+ui:매직	매직	魔法	mapview.lua:1128
+ui:여관	여관	宿屋	mapview.lua:1129
+ui:정보	정보	情報	mapview.lua:1129
+ui:동료	동료	仲間	mapview.lua:1129
+ui:출구	출구	出口	mapview.lua:1130
+ui:위아래  고르기	위아래  고르기	上下  選択	mapview.lua:1135
+ui:Enter  그 장면에서	Enter  그 장면에서	Enter  そのシーンへ	mapview.lua:1135
+ui:Esc  뒤로	Esc  뒤로	Esc  戻る	mapview.lua:1135
+ui:V  닫기	V  닫기	V  閉じる	mapview.lua:1135
+ui:방어	방어	防御	monbook.lua:73
+ui:기능	기능	技能	monbook.lua:73
+ui:행동	행동	行動	monbook.lua:73
+ui:마력	마력	魔力	monbook.lua:73
+ui:마방	마방	魔防	monbook.lua:73
+ui:정신	정신	精神	monbook.lua:73
+ui:이동	이동	移動	monbook.lua:73
+ui:특수 공격	특수 공격	特殊攻撃	monbook.lua:357
+ui:싸우지 않고 곧장 도망친다	싸우지 않고 곧장 도망친다	戦わずにすぐ逃げる	monbook.lua:382
+ui:HP가 %d%% 밑으로 줄면 도망친다	HP가 %d%% 밑으로 줄면 도망친다	HPが%d%%を下回ると逃げる	monbook.lua:383
+ui:공격할 수단이 없어 도망친다	공격할 수단이 없어 도망친다	攻撃手段がないと逃げる	monbook.lua:385
+ui:MP가 떨어지면 도망친다	MP가 떨어지면 도망친다	MPが尽きると逃げる	monbook.lua:386
+ui:MP가 떨어지거나 침묵에 걸리면 도망친다	MP가 떨어지거나 침묵에 걸리면 도망친다	MPが尽きるか沈黙すると逃げる	monbook.lua:387
+ui:우두머리가 쓰러지면 함께 쓰러진다	우두머리가 쓰러지면 함께 쓰러진다	リーダーが倒れると共に倒れる	monbook.lua:391
+ui:우두머리가 쓰러지면 도망친다	우두머리가 쓰러지면 도망친다	リーダーが倒れると逃げる	monbook.lua:392
+ui:정령이 없으면 먼저 정령을 부른다	정령이 없으면 먼저 정령을 부른다	精霊がいなければ先に精霊を呼ぶ	monbook.lua:402
+ui:마법만 쓴다 - 닿는 자리로 다가가서 쓴다	마법만 쓴다 - 닿는 자리로 다가가서 쓴다	魔法のみ使う - 届く位置まで近づいて使う	monbook.lua:405
+ui:턴마다 먼저 기술을 쓰려 한다	턴마다 먼저 기술을 쓰려 한다	毎ターン技を優先して使う	monbook.lua:407
+ui:턴마다 %d%% 확률로 기술을 쓰려 한다	턴마다 %d%% 확률로 기술을 쓰려 한다	毎ターン%d%%の確率で技を使う	monbook.lua:409
+ui:기술은 쓰지 않는다	기술은 쓰지 않는다	技は使わない	monbook.lua:412
+ui:기술은 제자리에서 닿는 상대에게만 쓴다	기술은 제자리에서 닿는 상대에게만 쓴다	技はその場から届く相手にのみ使う	monbook.lua:415
+ui:HP를 %d%% 넘게 잃은 동료를 회복한다	HP를 %d%% 넘게 잃은 동료를 회복한다	HPが%d%%以上減った仲間を回復する	monbook.lua:418
+ui:상대를 가리지 않고 가까운 쪽을 노린다	상대를 가리지 않고 가까운 쪽을 노린다	相手を選ばず近くを狙う	monbook.lua:428
+ui:남은 HP가 적은 상대를 집요하게 노린다	남은 HP가 적은 상대를 집요하게 노린다	残りHPの少ない相手を執拗に狙う	monbook.lua:429
+ui:남은 HP가 적은 상대를 노린다	남은 HP가 적은 상대를 노린다	残りHPの少ない相手を狙う	monbook.lua:429
+ui:다친 상대를 조금 더 노린다	다친 상대를 조금 더 노린다	傷ついた相手をやや狙う	monbook.lua:430
+ui:많이 다친 상대를 집요하게 노린다	많이 다친 상대를 집요하게 노린다	深手の相手を執拗に狙う	monbook.lua:431
+ui:많이 다친 상대를 노린다	많이 다친 상대를 노린다	深手の相手を狙う	monbook.lua:431
+ui:좀처럼 자리를 뜨지 않는다	좀처럼 자리를 뜨지 않는다	めったにその場を離れない	monbook.lua:436
+ui:제자리에 머무르려는 편이다	제자리에 머무르려는 편이다	その場にとどまりがち	monbook.lua:437
+ui:동료 곁 %d칸 안에 모여 싸운다	동료 곁 %d칸 안에 모여 싸운다	仲間の%dマス内に集まって戦う	monbook.lua:438
+ui:늘 같은 식으로 움직인다	늘 같은 식으로 움직인다	いつも同じように動く	monbook.lua:444
+ui:움직임을 종잡을 수 없다	움직임을 종잡을 수 없다	動きが読めない	monbook.lua:445
+ui:움직임에 변덕이 있다	움직임에 변덕이 있다	動きに気まぐれがある	monbook.lua:446
+ui:움직임에 약간의 변덕이 있다	움직임에 약간의 변덕이 있다	動きにやや気まぐれがある	monbook.lua:447
+ui:직접 공격 사거리 %d	직접 공격 사거리 %d	直接攻撃 射程%d	monbook.lua:458
+ui:%s · %d%% 확률로 %s	%s · %d%% 확률로 %s	%s ・ %d%%の確率で%s	monbook.lua:461
+ui:독	독	毒	monbook.lua:461
+ui:마비	마비	麻痺	monbook.lua:461
+ui:직접 공격	직접 공격	直接攻撃	monbook.lua:463
+ui:상태 변화	상태 변화	状態変化	monbook.lua:471
+ui:기술: %s (%s)	기술: %s (%s)	技: %s (%s)	monbook.lua:472
+ui:대상 %d번	대상 %d번	対象%d体	monbook.lua:477
+ui:침묵 무시	침묵 무시	沈黙無効	monbook.lua:478
+ui:기술 없음	기술 없음	技なし	monbook.lua:483
+ui:기술:	기술:	技:	monbook.lua:485
+ui:무술Lv	무술Lv	武術Lv	monbook.lua:494
+ui:마법Lv	마법Lv	魔術Lv	monbook.lua:495
+ui:보스·이벤트	보스·이벤트	ボス・イベント	monbook.lua:535
+ui:일반	일반	通常	monbook.lua:535
+ui:나오지 않음	나오지 않음	出現なし	monbook.lua:535
+ui:미처치	미처치	未撃破	monbook.lua:586
+ui:보스	보스	ボス	monbook.lua:587
+ui:완료	완료	完了	monbook.lua:587
+ui:만남 %d/%d  처치 %d  완료 %d	만남 %d/%d  처치 %d  완료 %d	遭遇%d/%d  撃破%d  完了%d	monbook.lua:605
+ui:아직 만나지 않은 몬스터	아직 만나지 않은 몬스터	未遭遇のモンスター	monbook.lua:633
+ui:쓰러뜨리면 모두 공개된다	쓰러뜨리면 모두 공개된다	倒すとすべて公開される	monbook.lua:654
+ui:쓰러뜨릴 때마다 하나씩 공개	쓰러뜨릴 때마다 하나씩 공개	倒すたびに一つずつ公開	monbook.lua:654
+ui:쓰러뜨린 수 %d	쓰러뜨린 수 %d	撃破数 %d	monbook.lua:656
+ui:쓰러뜨린 수 %d  공개 %d/%d	쓰러뜨린 수 %d  공개 %d/%d	撃破数 %d  公開 %d/%d	monbook.lua:658
+ui:예	예	はい	msglog.lua:80
+ui:아니오	아니오	いいえ	msglog.lua:80
+ui:아직 남은 대사가 없습니다.	아직 남은 대사가 없습니다.	台詞の記録がありません。	msglog.lua:174
+ui:↑↓ 한 줄   PgUp/PgDn 한 쪽   %s·Esc 닫기	↑↓ 한 줄   PgUp/PgDn 한 쪽   %s·Esc 닫기	↑↓ 1行   PgUp/PgDn 1ページ   %s・Esc 閉じる	msglog.lua:200
+ui:부스트 ×%d	부스트 ×%d	ブースト ×%d	notice.lua:16
+ui:게임 속도 ×%d	게임 속도 ×%d	ゲーム速度 ×%d	notice.lua:17
+ui:길게 눌러 스킵	길게 눌러 스킵	長押しでスキップ	opening.lua:166
+ui:전장	전장	前章	questbook.lua:69
+ui:중장	중장	中章	questbook.lua:69
+ui:종장	종장	終章	questbook.lua:69
+ui:보고 전	보고 전	報告前	questbook.lua:561
+ui:진행 중	진행 중	進行中	questbook.lua:561
+ui:포기	포기	放棄	questbook.lua:561
+ui:게시 중	게시 중	掲示中	questbook.lua:562
+ui:끝남	끝남	終了	questbook.lua:562
+ui:놓침	놓침	見逃し	questbook.lua:562
+ui:다른 갈래	다른 갈래	別ルート	questbook.lua:562
+ui:대기	대기	待機	questbook.lua:563
+ui:알게 된 의뢰 %d/%d	알게 된 의뢰 %d/%d	判明した依頼 %d/%d	questbook.lua:665
+ui:완료 %d/%d  놓침 %d	완료 %d/%d  놓침 %d	完了 %d/%d  見逃し %d	questbook.lua:673
+ui:지금	지금	現在	questbook.lua:674
+ui:보수 %d 로제	보수 %d 로제	報酬 %d ロゼ	questbook.lua:703
+ui:%s 알선소	%s 알선소	%s斡旋所	questbook.lua:727
+ui:%s 의뢰 %d건	%s 의뢰 %d건	%s 依頼%d件	questbook.lua:728
+ui:알게 된 의뢰 %d	알게 된 의뢰 %d	判明した依頼 %d	questbook.lua:729
+ui:%s 알선소 · %s	%s 알선소 · %s	%s斡旋所 ・ %s	questbook.lua:736
+ui:아직 본 적 없는 의뢰	아직 본 적 없는 의뢰	まだ見ていない依頼	questbook.lua:737
+ui:선행: 	선행: 	先行: 	questbook.lua:744
+ui:후행: 	후행: 	後続: 	questbook.lua:750
+ui:진행 중이면 게시 안 됨: 	진행 중이면 게시 안 됨: 	進行中は掲示されない: 	questbook.lua:751
+ui:^을 하면 나오지 않음	^을 하면 나오지 않음	を受けると出現しない	questbook.lua:753
+ui:이 의뢰를 하면 나오지 않음: 	이 의뢰를 하면 나오지 않음: 	この依頼を受けると出ない: 	questbook.lua:755
+ui:이야기 진행 조건 있음	이야기 진행 조건 있음	物語の進行条件あり	questbook.lua:756
+ui:완료 %d  놓침 %d  게시 중 %d	완료 %d  놓침 %d  게시 중 %d	完了 %d  見逃し %d  掲示中 %d	questbook.lua:778
+ui:이야기가 더 나아가면 게시된다.	이야기가 더 나아가면 게시된다.	物語が進むと掲示される。	questbook.lua:788
+ui:포기 - 다시 받을 수 있음	포기 - 다시 받을 수 있음	放棄 - 再び受けられる	questbook.lua:794
+ui:게시 중 - 받을 수 있음	게시 중 - 받을 수 있음	掲示中 - 受けられる	questbook.lua:795
+ui:끝남 - 완료 또는 마감(기록 없는 세이브)	끝남 - 완료 또는 마감(기록 없는 세이브)	終了 - 完了または締切(記録のないセーブ)	questbook.lua:795
+ui:놓침 - 다른 의뢰로 바뀌어 마감	놓침 - 다른 의뢰로 바뀌어 마감	見逃し - 別の依頼に変わり締切	questbook.lua:796
+ui:아직 게시 안 됨 - 조건 미충족	아직 게시 안 됨 - 조건 미충족	未掲示 - 条件未達成	questbook.lua:796
+ui:다음 장에 게시	다음 장에 게시	次の章で掲示	questbook.lua:797
+ui:놓침 - 선행 의뢰를 놓침	놓침 - 선행 의뢰를 놓침	見逃し - 先行依頼を逃した	questbook.lua:801
+ui:놓침 - 게시되던 장이 지남	놓침 - 게시되던 장이 지남	見逃し - 掲示の章が過ぎた	questbook.lua:802
+ui:상태: %s	상태: %s	状態: %s	questbook.lua:805
+ui:^을 한 회차에서는 나오지 않음	^을 한 회차에서는 나오지 않음	を受けた周回では出現しない	questbook.lua:808
+ui:이전에 완료한 적 있음	이전에 완료한 적 있음	以前に完了済み	questbook.lua:810
+ui:전망좋은 오두막	전망좋은 오두막	見晴らし小屋	scene_names.lua:15
+ui:필딘 도서관	필딘 도서관	フィルディン図書館	scene_names.lua:18
+ui:필딘 왕궁 안	필딘 왕궁 안	フィルディン王宮内	scene_names.lua:19
+ui:필딘 왕궁	필딘 왕궁	フィルディン王宮	scene_names.lua:20
+ui:필딘 여관	필딘 여관	フィルディンの宿屋	scene_names.lua:21
+ui:필딘 민가	필딘 민가	フィルディンの民家	scene_names.lua:22
+ui:현자의 관 동굴	현자의 관 동굴	賢者の館の洞窟	scene_names.lua:23
+ui:오프닝	오프닝	オープニング	scene_names.lua:24
+ui:보른 실내	보른 실내	ボルン屋内	scene_names.lua:27
+ui:뉴보른 실내	뉴보른 실내	ニューボルン屋内	scene_names.lua:28
+ui:수도원 본관	수도원 본관	修道院本館	scene_names.lua:29
+ui:수도원 실내	수도원 실내	修道院屋内	scene_names.lua:30
+ui:수도원 앞뜰	수도원 앞뜰	修道院前庭	scene_names.lua:31
+ui:가든힐 북쪽	가든힐 북쪽	ガーデンヒル北部	scene_names.lua:32
+ui:기아 상점가	기아 상점가	ギア商店街	scene_names.lua:33
+ui:기아 실내	기아 실내	ギア屋内	scene_names.lua:34
+ui:기아 공장	기아 공장	ギア工場	scene_names.lua:35
+ui:기아 공장 안쪽	기아 공장 안쪽	ギア工場奥	scene_names.lua:38
+ui:바로아 여관	바로아 여관	バロアの宿屋	scene_names.lua:41
+ui:세타	세타	セータ	scene_names.lua:42
+ui:세타 여관	세타 여관	セータの宿屋	scene_names.lua:44
+ui:세타 선착장	세타 선착장	セータ船着き場	scene_names.lua:45
+ui:바로아 등대	바로아 등대	バロア灯台	scene_names.lua:46
+ui:바로아 선착장	바로아 선착장	バロア船着き場	scene_names.lua:47
+ui:도쿠스 앞바다	도쿠스 앞바다	ドークス沖	scene_names.lua:48
+ui:오두막 이벤트	오두막 이벤트	小屋イベント	scene_names.lua:49
+ui:가든힐 이벤트	가든힐 이벤트	ガーデンヒルイベント	scene_names.lua:50
+ui:키트 이벤트 1	키트 이벤트 1	キトイベント1	scene_names.lua:51
+ui:묘지 이벤트	묘지 이벤트	墓地イベント	scene_names.lua:52
+ui:세타 근처 길	세타 근처 길	セータ近くの道	scene_names.lua:53
+ui:키트 물가	키트 물가	キトの水辺	scene_names.lua:57
+ui:키트 이벤트 2	키트 이벤트 2	キトイベント2	scene_names.lua:60
+ui:발크드 여관	발크드 여관	ヴァルクドの宿屋	scene_names.lua:62
+ui:발크드 신전 앞	발크드 신전 앞	ヴァルクド神殿前	scene_names.lua:63
+ui:발크드 신전	발크드 신전	ヴァルクド神殿	scene_names.lua:64
+ui:발크드 신전 내부	발크드 신전 내부	ヴァルクド神殿内部	scene_names.lua:66
+ui:발크드 신전 안쪽	발크드 신전 안쪽	ヴァルクド神殿奥	scene_names.lua:70
+ui:브리작 여관	브리작 여관	ブリザックの宿屋	scene_names.lua:72
+ui:브리작 민가	브리작 민가	ブリザックの民家	scene_names.lua:73
+ui:브리작 선착장	브리작 선착장	ブリザック船着き場	scene_names.lua:74
+ui:묘지 지하	묘지 지하	墓地の地下	scene_names.lua:75
+ui:발크드 엔딩	발크드 엔딩	ヴァルクドエンディング	scene_names.lua:76
+ui:브리작 엔딩 1	브리작 엔딩 1	ブリザックエンディング1	scene_names.lua:77
+ui:브리작 엔딩 2	브리작 엔딩 2	ブリザックエンディング2	scene_names.lua:78
+ui:브리작 엔딩 3	브리작 엔딩 3	ブリザックエンディング3	scene_names.lua:79
+ui:기아 엔딩	기아 엔딩	ギアエンディング	scene_names.lua:80
+ui:수도원 엔딩	수도원 엔딩	修道院エンディング	scene_names.lua:81
+ui:프라네토스호 엔딩	프라네토스호 엔딩	プラネトス号エンディング	scene_names.lua:82
+ui:치브리 엔딩	치브리 엔딩	チブリエンディング	scene_names.lua:83
+ui:가든힐 엔딩	가든힐 엔딩	ガーデンヒルエンディング	scene_names.lua:84
+ui:현자의 관 엔딩	현자의 관 엔딩	賢者の館エンディング	scene_names.lua:85
+ui:키트 엔딩	키트 엔딩	キトエンディング	scene_names.lua:86
+ui:울트 마을 엔딩	울트 마을 엔딩	ウルト村エンディング	scene_names.lua:87
+ui:묘지 엔딩	묘지 엔딩	墓地エンディング	scene_names.lua:88
+ui:오두막 엔딩	오두막 엔딩	小屋エンディング	scene_names.lua:89
+ui:세타 엔딩	세타 엔딩	セータエンディング	scene_names.lua:90
+ui:필딘 지하수로	필딘 지하수로	フィルディン地下水路	scene_names.lua:91
+ui:가든힐 산길	가든힐 산길	ガーデンヒル山道	scene_names.lua:93
+ui:기아 민가 지하	기아 민가 지하	ギア民家の地下	scene_names.lua:94
+ui:발크드 지하수로	발크드 지하수로	ヴァルクド地下水路	scene_names.lua:95
+ui:1배	1배	1倍	settings.lua:86
+ui:2배	2배	2倍	settings.lua:86
+ui:4배	4배	4倍	settings.lua:86
+ui:8배	8배	8倍	settings.lua:86
+ui:3배	3배	3倍	settings.lua:94
+ui:전체 화면	전체 화면	全画面	settings.lua:94
+ui:배경음악 음량	배경음악 음량	BGM音量	settings.lua:165
+ui:효과음 음량	효과음 음량	効果音音量	settings.lua:166
+ui:배경음악	배경음악	BGM	settings.lua:167
+ui:창 크기	창 크기	画面サイズ	settings.lua:173
+ui:부드러운 화면	부드러운 화면	スムーズ表示	settings.lua:178
+ui:메뉴 커서 순환	메뉴 커서 순환	カーソル循環	settings.lua:183
+ui:필드 그림	필드 그림	キャラ画像	settings.lua:188
+ui:맵 그림	맵 그림	マップ画像	settings.lua:191
+ui:전투 그림	전투 그림	戦闘画像	settings.lua:194
+ui:화면 틀	화면 틀	画面枠	settings.lua:197
+ui:지명 표시	지명 표시	地名表示	settings.lua:201
+ui:대화 일러스트	대화 일러스트	会話イラスト	settings.lua:205
+ui:경험치 배율	경험치 배율	経験値倍率	settings.lua:215
+ui:피스카 배율	피스카 배율	ピスカ倍率	settings.lua:219
+ui:무기점 비교 표시	무기점 비교 표시	武器屋比較表示	settings.lua:231
+ui:구입 후 바로 장비	구입 후 바로 장비	購入後すぐ装備	settings.lua:235
+ui:공격력	공격력	攻撃力	shops.lua:120
+ui:방어력	방어력	防御力	shops.lua:120
+ui:기능력	기능력	技能力	shops.lua:120
+ui:행동력	행동력	行動力	shops.lua:120
+ui:마  력	마  력	魔  力	shops.lua:120
+ui:마방어	마방어	魔防御	shops.lua:120
+ui:정신력	정신력	精神力	shops.lua:120
+ui:이동력	이동력	移動力	shops.lua:120
+ui:양손	양손	両手	shops.lua:221
+ui:한손	한손	片手	shops.lua:221
+ui:장비 불가	장비 불가	装備不可	shops.lua:233
+ui:장비 중	장비 중	装備中	shops.lua:234
+ui:^을 바로 장비하시겠습니까?	^을 바로 장비하시겠습니까?	をすぐに装備しますか？	shops.lua:558
+ui:누가 장비하시겠습니까?	누가 장비하시겠습니까?	誰が装備しますか？	shops.lua:564
+ui:짐을 맡긴다	짐을 맡긴다	預ける	shops.lua:964
+ui:맡기실 짐을 골라 주세요.	맡기실 짐을 골라 주세요.	何をお預けになりますか？	shops.lua:996
+ui:보관함  %d종류	보관함  %d종류	倉庫  %d種類	storage.lua:120
+ui:가방  %d/32칸	가방  %d/32칸	所持品  %d/32	storage.lua:120
+ui:%2d개	%2d개	%2d個	storage.lua:128
+ui:비어 있습니다.	비어 있습니다.	空です。	storage.lua:130
+ui:← 가방  Enter 찾기	← 가방  Enter 찾기	← 所持品  Enter 出す	storage.lua:133
+ui:Enter 맡기기  → 보관함	Enter 맡기기  → 보관함	Enter 預ける  → 倉庫	storage.lua:133
+ui:찾을 개수 	찾을 개수 	引き出す数 	storage.lua:181
+ui:맡길 개수 	맡길 개수 	預ける数 	storage.lua:181
+ui:가방이 가득 찼습니다.	가방이 가득 찼습니다.	所持品が一杯です。	storage.lua:229
+ui:더 맡길 수 없습니다.	더 맡길 수 없습니다.	もう預けられません。	storage.lua:230
+ui:맡길 수 없습니다.	맡길 수 없습니다.	預けられません。	storage.lua:230
+ui:게임을 종료한다.	게임을 종료한다.	ゲームを終了する。	title.lua:120
+ui:환경을 설정한다.	환경을 설정한다.	環境を設定する。	title.lua:125
+ui:게임을 불러온다.	게임을 불러온다.	ゲームをロードする。	title.lua:130
+ui:이어서 시작한다.	이어서 시작한다.	続きから始める。	title.lua:133
+ui:처음부터 시작한다.	처음부터 시작한다.	最初から始める。	title.lua:135
+ui:도감을 본다.	도감을 본다.	図鑑を見る	title.lua:147
+ui:마을 1	마을 1	町 1	warp.lua:25
+ui:울트 마을	울트 마을	ウルト村	warp.lua:26
+ui:필딘	필딘	フィルディン	warp.lua:26
+ui:치브리	치브리	チブリ	warp.lua:27
+ui:보른	보른	ボルン	warp.lua:27
+ui:뉴보른	뉴보른	ニューボルン	warp.lua:28
+ui:가든힐	가든힐	ガーデンヒル	warp.lua:28
+ui:코르나	코르나	コルナ	warp.lua:29
+ui:기아	기아	ギア	warp.lua:30
+ui:마을 2	마을 2	町 2	warp.lua:32
+ui:바로아	바로아	バロア	warp.lua:33
+ui:도쿠스	도쿠스	ドークス	warp.lua:34
+ui:키트	키트	キト	warp.lua:34
+ui:발크드	발크드	ヴァルクド	warp.lua:35
+ui:브리작	브리작	ブリザック	warp.lua:35
+ui:수도원	수도원	修道院	warp.lua:36
+ui:카나피아 섬	카나피아 섬	カナピア島	warp.lua:36
+ui:동굴 1	동굴 1	洞窟 1	warp.lua:38
+ui:지지키 동굴	지지키 동굴	ジジキ洞窟	warp.lua:39
+ui:피트 동굴	피트 동굴	ピト洞窟	warp.lua:39
+ui:톨카스 동굴	톨카스 동굴	トルカス洞窟	warp.lua:40
+ui:가라일 동굴	가라일 동굴	ガライル洞窟	warp.lua:40
+ui:루마 동굴	루마 동굴	ルーマ洞窟	warp.lua:41
+ui:스콜파 동굴	스콜파 동굴	スコルパ洞窟	warp.lua:41
+ui:골다 동굴	골다 동굴	ゴルダ洞窟	warp.lua:42
+ui:쿠쿠일 동굴	쿠쿠일 동굴	ククイル洞窟	warp.lua:42
+ui:바딘 동굴	바딘 동굴	バディン洞窟	warp.lua:43
+ui:비샤나 동굴	비샤나 동굴	ビシャナ洞窟	warp.lua:43
+ui:동굴 2	동굴 2	洞窟 2	warp.lua:45
+ui:사플 동굴	사플 동굴	サフル洞窟	warp.lua:46
+ui:노카크 동굴	노카크 동굴	ノカーク洞窟	warp.lua:46
+ui:샤카 동굴	샤카 동굴	シャッカ洞窟	warp.lua:47
+ui:발파 동굴	발파 동굴	バルファ洞窟	warp.lua:47
+ui:다루인 동굴	다루인 동굴	ダルイン洞窟	warp.lua:48
+ui:오오스 동굴	오오스 동굴	オーオス洞窟	warp.lua:48
+ui:에이프 동굴	에이프 동굴	エイフ洞窟	warp.lua:49
+ui:프레곤 동굴	프레곤 동굴	プレゴン洞窟	warp.lua:49
+ui:아이톤 동굴	아이톤 동굴	アイトン洞窟	warp.lua:50
+ui:기타 1	기타 1	その他 1	warp.lua:52
+ui:오두막	오두막	小屋	warp.lua:53
+ui:현자의 관	현자의 관	賢者の館	warp.lua:54
+ui:마법대학교	마법대학교	魔法大学校	warp.lua:55
+ui:얼음의 신전	얼음의 신전	氷の神殿	warp.lua:55
+ui:가든힐 유적	가든힐 유적	ガーデンヒル遺跡	warp.lua:56
+ui:사냥꾼 오두막	사냥꾼 오두막	猟師小屋	warp.lua:56
+ui:필딘 채굴소	필딘 채굴소	フィルディン採掘所	warp.lua:57
+ui:마타 광산	마타 광산	マッター鉱山	warp.lua:57
+ui:기타 2	기타 2	その他 2	warp.lua:59
+ui:바로아 은광산	바로아 은광산	バロア銀鉱山	warp.lua:60
+ui:이둔굴	이둔굴	イドゥン窟	warp.lua:60
+ui:노토스 미궁	노토스 미궁	ノトスの迷宮	warp.lua:61
+ui:성스러운 미궁	성스러운 미궁	聖なる迷宮	warp.lua:61
+ui:정숙의 미궁	정숙의 미궁	静寂の迷宮	warp.lua:62
+ui:해저 동굴	해저 동굴	海底洞窟	warp.lua:62
+ui:용암 지대	용암 지대	溶岩地帯	warp.lua:63
+ui:시공간의 미궁	시공간의 미궁	時空間迷宮	warp.lua:63

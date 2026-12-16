@@ -66,3 +66,12 @@
 !일본어팩/글꼴/
 !일본어팩/글꼴/shnmk16.bdf
 !일본어팩/글꼴/LICENSE_shinonome.txt
+!언어팩/
+언어팩/*
+!언어팩/*.py
+!언어팩/ja/
+언어팩/ja/*
+!언어팩/ja/*.tsv
+!언어팩/글꼴/
+!언어팩/글꼴/shnmk16.bdf
+!언어팩/글꼴/LICENSE_shinonome.txt

@@ -25,6 +25,7 @@ import lang_common as C
 
 VANILLA = os.path.join(HERE, '원본_글목록.tsv')   # 원본 DAT 의 글 목록 (lantern --strings-dump, 모드 없이)
 FONTS = {'ja': os.path.join(HERE, '글꼴', 'shnmk16.bdf')}
+NAMES = {'ja': '日本語'}                       # 언어 이름(그 언어로): 설정의 Language 줄, 어느 언어로 보든 이대로
 
 
 class Codes:
@@ -238,6 +239,7 @@ def main():
                 c = codes.code(ch); b += bytes((c >> 8, c & 0xff))
         story.setdefault(name, bytearray()).extend(b + b'\0\0')
     for name, b in story.items(): entries[('blob:' + name).encode()] = bytes(b) + b'\xff\xff'
+    entries[b'blob:name'] = encode_ui(NAMES.get(lang, lang), codes)
     hp = os.path.join(d, '_hang.txt')
     if os.path.exists(hp):
         entries[b'blob:hang'] = b''.join(struct.pack('>H', codes.code(ch)) for ch in open(hp, encoding='utf-8').read().strip())

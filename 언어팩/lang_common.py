@@ -99,6 +99,32 @@ def text_id(s):
     return '%s.n%d' % (s.scene, s.off) if s.kind == 'N' else '%s@%04x' % (s.rec, s.off)
 
 
+def runtime_key(s):
+    """엔진이 글을 찾는 자리: 대사 등 "<레코드>@<오프셋>", 이름표 "<장면>.n<번호>", 지명 place.<번호>,
+    몬스터 mon.<번호>, 의뢰 글 job.<오프셋>, 프로그램 문자열 ds.<주소>."""
+    if s.kind == 'J': return 'job.%x' % s.off
+    if s.kind in 'DPM': return text_id(s)
+    return '%s.n%d' % (s.scene, s.off) if s.kind == 'N' else '%s@%04x' % (s.rec, s.off)
+
+
+def where_of(s):
+    """글이 나오는 곳(모드 표 ko.tsv 의 where 칸): 대사 = 장면, 이름표 = <장면>.n, 지명 place, 몬스터 mon,
+    의뢰 글 job, 프로그램 문자열 ds.<주소>."""
+    if s.kind == 'T': return s.scene
+    if s.kind == 'N': return s.scene + '.n'
+    if s.kind == 'D': return 'ds.%04x' % s.off
+    return {'P': 'place', 'M': 'mon', 'J': 'job'}[s.kind]
+
+
+def mod_langs(bundle):
+    """설치 묶음의 모드 언어 표: <묶음>\\lang\\mods.txt 의 순서(뒤가 앞을 덮음)대로 [(모드 id, 폴더)]."""
+    d = os.path.join(bundle, 'lang')
+    p = os.path.join(d, 'mods.txt')
+    if not os.path.exists(p): return []
+    ids = [l.strip() for l in open(p, encoding='utf-8-sig') if l.strip()]
+    return [(i, os.path.join(d, i)) for i in ids if os.path.isdir(os.path.join(d, i))]
+
+
 def content_id(s):
     """원본에 없는 한국어(모드가 넣거나 바꾼 글)의 번호: 장면:글의 해시."""
     h = hashlib.sha1(s.raw).hexdigest()[:8]

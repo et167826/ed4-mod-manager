@@ -3323,6 +3323,26 @@ class Installer:
                 or sha1_file(os.path.join(self.game, dat_name(f))) != h]
 
 
+def copy_langs(mods, out):
+    """모드의 언어 표(모드 폴더 lang\\*.tsv: ko.tsv 는 모드 글의 키와 한국어, <언어>.tsv 는 번역)를 묶음의
+    lang\\<모드 id>\\ 로, 설치 순서를 lang\\mods.txt 로 (Lantern 언어 팩 도구 언어팩\\build.py --mods)."""
+    d = os.path.join(out, 'lang')
+    ids = []
+    for m in mods:
+        src = os.path.join(m.folder, 'lang')
+        if not os.path.isdir(src):
+            continue
+        dst = os.path.join(d, m.id)
+        os.makedirs(dst, exist_ok=True)
+        for f in sorted(os.listdir(src)):
+            if f.endswith('.tsv'):
+                shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
+        ids.append(m.id)
+    if ids:
+        open(os.path.join(d, 'mods.txt'), 'w', encoding='utf-8').write('\n'.join(ids) + '\n')
+        print('출력', d, '(' + ', '.join(ids) + ')')
+
+
 # ---------------------------------------------------------------- CLI
 def print_report(report):
     try:
@@ -3376,6 +3396,7 @@ def main(argv):
         for f, data in dats.items():
             open(os.path.join(out, dat_name(f)), 'wb').write(data)
             print('출력', os.path.join(out, dat_name(f)))
+        copy_langs(mods, out)
     print('결과:', '성공' if ok else '실패', '/ 바뀌는 파일:', ', '.join(dat_name(f) for f in sorted(dats)) or '없음')
     return 0 if ok else 1
 

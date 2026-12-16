@@ -1,19 +1,20 @@
-"""언어 팩 만들기: 언어팩\\<lang>\\*.tsv (글 번호 → 글) 를 설치된 게임 묶음에 맞춰 Lantern 이 읽는 꼴로.
+"""언어 팩 만들기: 언어팩\\<lang>\\*.tsv (원본 글의 키 → 글) 와 설치 묶음의 모드 언어 표를 Lantern 이 읽는 꼴로.
 
-  python build.py <lang> <설치 글 목록.tsv> <원본 글 목록.tsv> <출력 폴더> [--lua <lua 폴더>]
+  python build.py <lang> <출력 폴더> [--mods <설치 묶음 폴더>] [--lua <lua 폴더>] [--check <설치 묶음 글 목록.tsv>]
 
---lua: Lantern 문구(Lua 소스의 한국어 리터럴, ui_extract.py)도 넣는다: 표 <lang>\\ui.tsv, 열쇠 "ui:<리터럴>".
+키: 원본 글은 원본 DAT 의 자리(lang_common.text_id: A#16@0488, A#10.n4, place.3, mon.5, job.12.t, ds.1f5a),
+모드 글은 모드가 정한 키(모드 폴더 lang\\ko.tsv, mod_lang.py). 엔진은 글을 낼 때
+  1) 실행 위치의 원본 글이 지금 글과 같으면 그 키 (p:<실행 위치> = 키 \\0 원본 한국어 바이트)
+  2) 아니면 나오는 곳(장면 등)과 한국어로 키 (a:<나오는 곳> \\0 한국어 바이트 = 키)
+  3) 키의 번역 (t:<키>), 없으면 한국어 그대로 (--lang-missing 에 적힘)
+으로 찾는다. 모드를 어떻게 설치하든 다른 글의 번역이 나오는 일은 없다.
 
-글 목록은 lantern --strings-dump 로 만든다(설치된 원본+모드 DAT, 그리고 원본 DAT 만). 설치된 글마다
-번호를 정하고(lang_common.resolve) 그 번호의 번역을 실행 위치를 열쇠로 적는다:
-  대사 등(op 0f·15·58·3b)  "<레코드>@<오프셋>"     이름표(op 12)  "<장면>.n<번호>"
-  프로그램 문자열(DATA11 #0 데이터 영역)  "ds.<주소>" + 원래 바이트 "dso.<주소>"
-  지명(DATA12 #8)  "place.<번호>"     몬스터 이름  "mon.<번호>"     의뢰 글(DATA12 #9)  "job.<오프셋>"(번호는 job.<의뢰>.t/a/b)
+--mods: 설치 묶음(ed4mm build 출력)의 lang\\mods.txt 순서대로 lang\\<모드 id>\\ko.tsv·<lang>.tsv 를 넣는다.
+--lua: Lantern 문구(Lua 소스의 한국어 리터럴, ui_extract.py): 표 <lang>\\ui.tsv, 열쇠 "ui:<리터럴>".
+--check: 설치 묶음을 lantern --strings-dump 한 글 목록으로 엔진처럼 찾아 보고, 못 찾는 글을 빠짐.tsv 에 같이 적는다.
 표의 text 가 '=' 인 줄은 번역하지 않는 글(화면에 안 나오는 바이트)이다.
-번역이 없는 글은 <lang>\\빠짐.tsv 에 적는다(게임에선 한국어로 나옴). 한국어가 표의 ko 와 다른 줄은
-「원문 바뀜」으로 같이 적는다.
 
-출력: text.bin  'LNG2', 그 뒤 항목마다 u16 열쇠 길이 + 열쇠(ASCII, ui: 는 UTF-8) + u16 글 길이 + 글 바이트
+출력: text.bin  'LNG3', 그 뒤 항목마다 u16 열쇠 길이 + 열쇠 + u16 값 길이 + 값
       glyphs.bin 글자 그림(16x16): u16 코드 + 16줄 u16 — 글의 비ASCII 글자는 전용 2바이트 코드(앞 0x81~0x9F)
 """
 import sys, os, re, struct, unicodedata
@@ -22,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import lang_common as C
 
+VANILLA = os.path.join(HERE, '원본_글목록.tsv')   # 원본 DAT 의 글 목록 (lantern --strings-dump, 모드 없이)
 FONTS = {'ja': os.path.join(HERE, '글꼴', 'shnmk16.bdf')}
 
 
@@ -154,29 +156,59 @@ def load_tables(lang):
     return rows
 
 
-def runtime_key(s):
-    if s.kind == 'J': return 'job.%x' % s.off
-    if s.kind in 'DPM': return C.text_id(s)
-    return '%s.n%d' % (s.scene, s.off) if s.kind == 'N' else '%s@%04x' % (s.rec, s.off)
-
-
 def main():
-    lang, ins_path, van_path, out = sys.argv[1:5]
-    lua_dir = None
-    if '--lua' in sys.argv[5:]: lua_dir = sys.argv[sys.argv.index('--lua') + 1]
+    lang, out = sys.argv[1:3]
+    opt = lambda k: sys.argv[sys.argv.index(k) + 1] if k in sys.argv[3:] else None
+    lua_dir, bundle, check = opt('--lua'), opt('--mods'), opt('--check')
     rows = load_tables(lang)
     codes = Codes()
     entries = {}; missing = []; changed = []
-    for s, i in C.resolve(C.read_dump(ins_path), C.read_dump(van_path)):
+    val = {}                                            # 키 → (번역, 어디서)
+    need = {}                                           # 번역이 있어야 하는 키 → (자리, 한국어)
+    pos, anc = {}, {}                                   # 실행 위치 → (키, 한국어 바이트), (나오는 곳, 한국어) → 키
+    # 원본: 키 = 원본 자리(text_id), 실행 위치·나오는 곳으로 찾게 함
+    for s in C.read_dump(VANILLA):
         if not C.has_korean(s.raw): continue
-        r = rows.get(i)
+        k = C.text_id(s)
+        r = rows.get(k)
+        if r and r.get('text') == '=': continue         # 화면에 안 나오는 바이트(표의 숫자 등): 그대로
+        pos[C.runtime_key(s)] = (k, s.raw)
+        if s.kind != 'D': anc.setdefault((C.where_of(s), s.raw), k)
         ko = C.ko_text(s.raw)
-        if r and r.get('text') == '=': continue          # 화면에 안 나오는 바이트(표의 숫자 등): 그대로
-        if not r or not r.get('text'):
-            missing.append(dict(id=i, where=runtime_key(s), ko=ko)); continue
-        if r.get('ko') and r['ko'] != ko: changed.append(dict(id=i, where=runtime_key(s), ko=ko, old=r['ko'], text=r['text']))
-        entries[runtime_key(s).encode()] = encode(r['text'], codes)
-        if s.kind == 'D': entries[('dso.%04x' % s.off).encode()] = s.raw     # 원래 바이트: 메모리가 그대로일 때만 바꿈
+        need.setdefault(k, (C.runtime_key(s), ko))
+        if r and r.get('text'):
+            val[k] = (r['text'], '')
+            if r.get('ko') and r['ko'] != ko: changed.append(dict(id=k, where=C.runtime_key(s), ko=ko, old=r['ko'], text=r['text']))
+    # 모드: ko.tsv 의 한국어로 그 글의 키를 찾고, <lang>.tsv 가 번역 (뒤 모드가 앞을 덮음)
+    for mid, d in (C.mod_langs(bundle) if bundle else []):
+        kos = {}
+        for r in C.read_tsv(os.path.join(d, 'ko.tsv')):
+            anc[(r['where'], C.ko_bytes(r['text']))] = r['id']
+            kos.setdefault(r['id'], r['text'])
+            if r['id'] not in need: need[r['id']] = (mid + ' ' + r['where'], r['text'])
+        for r in C.read_tsv(os.path.join(d, lang + '.tsv')):
+            if not r.get('text'): continue
+            val[r['id']] = (r['text'], mid)
+            ko = kos.get(r['id'])
+            if ko and r.get('ko') and r['ko'] != ko:
+                changed.append(dict(id=r['id'], where=mid, ko=ko, old=r['ko'], text=r['text']))
+    for k, (t, _) in val.items(): entries[b't:' + k.encode()] = encode(t, codes)
+    for p, (k, raw) in pos.items(): entries[b'p:' + p.encode()] = k.encode() + b'\0' + raw
+    for (w, raw), k in anc.items(): entries[b'a:' + w.encode() + b'\0' + raw] = k.encode()
+    for k, (where, ko) in need.items():
+        if k not in val: missing.append(dict(id=k, where=where, ko=ko))
+    # 설치 묶음 글 목록이 있으면 엔진처럼 찾아 봄: 자리(한국어가 같을 때) → 나오는 곳+한국어 → 번역
+    unfound = []
+    if check:
+        for s in C.read_dump(check):
+            if not C.has_korean(s.raw): continue
+            e = pos.get(C.runtime_key(s))
+            k = e[0] if e and e[1] == s.raw else anc.get((C.where_of(s), s.raw))
+            if k is None and s.kind == 'D': continue    # 프로그램 문자열 덩이 밖 조각(숫자 바이트 등)
+            r = rows.get(k) if k else None
+            if r and r.get('text') == '=': continue
+            if k is None or k not in val:
+                unfound.append(dict(id=k or '', where=C.runtime_key(s) + ' ' + C.where_of(s), ko=C.ko_text(s.raw)))
     d = os.path.join(HERE, lang)
     # Lantern 문구: Lua 소스의 한국어 리터럴(ui_extract) 마다 "ui:<리터럴>"
     if lua_dir:
@@ -211,7 +243,7 @@ def main():
         entries[b'blob:hang'] = b''.join(struct.pack('>H', codes.code(ch)) for ch in open(hp, encoding='utf-8').read().strip())
     os.makedirs(out, exist_ok=True)
     with open(os.path.join(out, 'text.bin'), 'wb') as f:
-        f.write(b'LNG2')
+        f.write(b'LNG3')
         for k, v in sorted(entries.items()):
             kb = k if isinstance(k, bytes) else k.encode('ascii')
             f.write(struct.pack('<H', len(kb)) + kb + struct.pack('<H', len(v)) + v)
@@ -219,10 +251,11 @@ def main():
     seen = set(); miss_u = []
     for m in missing:
         if m['id'] not in seen: seen.add(m['id']); miss_u.append(m)
-    C.write_tsv(os.path.join(HERE, lang, '빠짐.tsv'), ['id', 'where', 'ko', 'text'], miss_u)
+    C.write_tsv(os.path.join(HERE, lang, '빠짐.tsv'), ['id', 'where', 'ko', 'text'], miss_u + unfound)
     C.write_tsv(os.path.join(HERE, lang, '빠짐_원문바뀜.tsv'), ['id', 'where', 'ko', 'old', 'text'], changed)
-    print('%s: 글 %d, 빠짐 %d (번호 %d), 원문 바뀜 %d, 글자 %d -> %s' % (
-        lang, len(entries), len(missing), len(miss_u), len(changed), len(codes.map), out))
+    print('%s: 항목 %d, 번역 없는 키 %d, 원문 바뀜 %d, 글자 %d -> %s' % (
+        lang, len(entries), len(miss_u), len(changed), len(codes.map), out))
+    if check: print('  설치 묶음 %s: 번역을 못 찾는 글 %d' % (check, len(unfound)))
 
 
 if __name__ == '__main__':

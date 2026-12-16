@@ -28,7 +28,7 @@ sys.stdout.reconfigure(encoding='utf-8')
 
 WORK = r'D:\영웅전설 관련\임시\lantern\ja\work'   # extract.py 결과·빠짐 목록
 TRANS = os.path.join(HERE, '번역')                 # 손으로 옮긴 일본어 (done_dialogue_*, ui_done, manual*)
-FONT = r'C:\Windows\Fonts\msgothic.ttc'
+FONT = os.path.join(HERE, '글꼴', 'shnmk16.bdf')   # 東雲 16 도트 고딕 (JIS X 0208, 퍼블릭 도메인, LICENSE_shinonome.txt)
 
 # ---------------------------------------------------------------- 표기 → 바이트
 CTRL = [('{p}\n', 2), ('{p}', 2), ('\n', 1), ('{clear}', 3), ('{erase}', 4), ('{location}', 5), ('{item}', 6),
@@ -96,21 +96,61 @@ def core(b):
 
 
 # ---------------------------------------------------------------- 글자 그림
+def read_bdf(path):
+    """BDF (JIS X 0208 인코딩) → {JIS 코드: 16줄 비트 (u16, 왼쪽이 최상위 비트)}."""
+    out, enc, bbx, rows = {}, None, None, None
+    for line in open(path, encoding='latin-1'):
+        w = line.split()
+        if not w: continue
+        if w[0] == 'ENCODING': enc = int(w[1])
+        elif w[0] == 'BBX': bbx = [int(v) for v in w[1:5]]
+        elif w[0] == 'BITMAP': rows = []
+        elif w[0] == 'ENDCHAR':
+            bw, bh, bx, by = bbx
+            img = [0] * 16
+            top = 14 - (bh + by)                    # FONT_ASCENT 14 기준
+            for k, r in enumerate(rows):
+                y = top + k
+                if 0 <= y < 16:
+                    v = int(r, 16) << (16 - 4 * len(r))   # 왼쪽 맞춤
+                    img[y] = (v >> bx) & 0xffff
+            out[enc] = img
+            rows = None
+        elif rows is not None: rows.append(w[0])
+    return out
+
+
+def jis_of(ch):
+    """유니코드 글자 → JIS X 0208 코드 (EUC-JP, 안 되면 CP932 를 거쳐), 없으면 None."""
+    ch = {'\u00b7': '\u30fb'}.get(ch, ch)          # 가운뎃점 · → ・
+    for codec in ('euc_jp', 'cp932'):
+        try: b = ch.encode(codec)
+        except UnicodeEncodeError: continue
+        if len(b) != 2: continue
+        if codec == 'euc_jp': return (b[0] - 0x80) << 8 | (b[1] - 0x80)
+        c1, c2 = b                                   # Shift_JIS → JIS
+        c1 = (c1 - (0x70 if c1 < 0xa0 else 0xb0)) * 2
+        if c2 >= 0x9f: c2 -= 0x7e
+        else:
+            c1 -= 1
+            c2 -= 0x1f if c2 < 0x80 else 0x20
+        return c1 << 8 | c2
+    return None
+
+
 def glyph_blob():
-    from PIL import Image, ImageFont, ImageDraw
-    f = ImageFont.truetype(FONT, 16, index=0)
+    bdf = read_bdf(FONT)
     out = bytearray()
+    lost = []
     for ch, code in sorted(CODES.map.items(), key=lambda x: x[1]):
-        im = Image.new('1', (16, 16), 0)
-        d = ImageDraw.Draw(im); d.fontmode = '1'
-        if ch != '\u3000': d.text((0, 0), ch, font=f, fill=1)
+        img = [0] * 16
+        if ch != '\u3000':
+            j = jis_of(ch)
+            if j in bdf: img = bdf[j]
+            else: lost.append(ch)
         out += struct.pack('>H', code)
-        px = im.load()
-        for y in range(16):
-            v = 0
-            for x in range(16):
-                if px[x, y]: v |= 0x8000 >> x
-            out += struct.pack('>H', v)
+        for v in img: out += struct.pack('>H', v)
+    if lost: print('  글꼴에 없는 글자 %d: %s' % (len(lost), ''.join(lost)))
     return bytes(out)
 
 

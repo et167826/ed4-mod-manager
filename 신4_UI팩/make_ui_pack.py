@@ -293,7 +293,7 @@ def make_title(bg, normal, high):
     return to_img(clean_crop), to_img(sheet), places, (rw, rh)
 
 
-MENU_WORDS = ['Magic', 'Item', 'Equipment', 'Formation', 'Battle', 'Codex', 'Assist', 'System', 'Debug']
+MENU_WORDS = ['Magic', 'Item', 'Equipment', 'Formation', 'Battle', 'Codex', 'Assist', 'Others', 'Debug']
 WORD_CELL = (144, 32)
 WORD_BASE = 23      # 신4 글자 칸의 밑줄 (SYSTEM#12 'Item' 아래 끝)
 WORD_SIZE = 23      # 글꼴 크기(px): 'Item' 이 #12 처럼 너비 48쯤

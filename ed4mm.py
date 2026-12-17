@@ -9,7 +9,9 @@
 
 CLI:
   python ed4mm.py check   <원본 ED4 폴더> <모드 폴더> [<모드 폴더>...]
-  python ed4mm.py build   <원본 ED4 폴더> <출력 폴더> <모드 폴더>...
+  python ed4mm.py build   <원본 ED4 폴더> <출력 폴더> [--conf <설정.json>] [--lantern <lantern.exe>] <모드 폴더>...
+                     --conf: 그 설정의 text_choice(대사 충돌마다 고른 모드)로 빌드
+                     --lantern: 묶음을 쓴 뒤 그 묶음 전용 Lantern 언어 팩(lang\\ja·ko)도 만듦 (언어팩\\pack_bundle.py)
   python ed4mm.py install            ed4mm_설정.json 의 게임 폴더·켜 둔 모드·순서대로 게임에 적용 (창의 "게임에 적용"과 같음)
   python ed4mm.py restore            매니저가 바꾼 DAT 를 바닐라로 되돌림
 """
@@ -3384,12 +3386,19 @@ def main(argv):
         print(__doc__)
         return 2
     cmd, src = argv[0], argv[1]
+    def opt(k):
+        nonlocal argv
+        if k not in argv: return None
+        i = argv.index(k); v = argv[i + 1]; argv = argv[:i] + argv[i + 2:]
+        return v
+    lantern, conf = opt('--lantern'), opt('--conf')
+    choice = json.load(open(conf, encoding='utf-8')).get('text_choice', {}) if conf else None
     if cmd == 'build':
         out, folders = argv[2], argv[3:]
     else:
         out, folders = None, argv[2:]
     mods = [Mod(d) for d in folders]
-    dats, report, ok = build(src, mods)
+    dats, report, ok = build(src, mods, choice)
     print_report(report)
     if cmd == 'build' and ok:
         os.makedirs(out, exist_ok=True)
@@ -3397,6 +3406,10 @@ def main(argv):
             open(os.path.join(out, dat_name(f)), 'wb').write(data)
             print('출력', os.path.join(out, dat_name(f)))
         copy_langs(mods, out)
+        if lantern:
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '언어팩'))
+            import pack_bundle
+            pack_bundle.build_packs(src, out, lantern)
     print('결과:', '성공' if ok else '실패', '/ 바뀌는 파일:', ', '.join(dat_name(f) for f in sorted(dats)) or '없음')
     return 0 if ok else 1
 

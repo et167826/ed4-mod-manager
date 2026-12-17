@@ -1672,12 +1672,15 @@ UNCOVER_COMP = {'D#6': _ARCH_WINDOWS, 'D#7': _ARCH_WINDOWS, 'D#8': _ARCH_WINDOWS
 # (53 위·63 아래): 구4 는 잎이 위 칸을 거의 채우고, 신4 는 위 칸 아래 반만 잎이라 화분 뒤·옆에 선 인물이 잎 없는 신4 뒷벽·바닥에
 # 구4 잎 모양으로 가려졌다.
 _POTS = {0x3f: (0x3f, 0x4f), 0x4f: (0x3f, 0x4f), 0x53: (0x53, 0x63), 0x63: (0x53, 0x63)}
-COVER_SHAPE = {'D#6': _POTS, 'D#7': _POTS, 'D#8': _POTS, 'D#15': _POTS}
+# 수도원(B#11 = B#9·B#10) 의자(구4 등받이 6c·앉는 판 7c): 구4 는 등받이가 위 칸 3/4 을, 신4 는 아래 반을 채운다. 신4 의자 아래 칸은
+# 7c 또는 바닥이 다른 10c.
+_CHAIRS = {0x6c: (0x6c, 0x7c, 0x10c), 0x7c: (0x6c, 0x7c, 0x10c)}
+COVER_SHAPE = {'D#6': _POTS, 'D#7': _POTS, 'D#8': _POTS, 'D#15': _POTS, 'B#11': _CHAIRS}
 
 
 def cover_shape_bits(rec, key, comp, tiles, x, y, want):
     """칸 (x, y) 의 신4 그림(엔진 pack_cell 처럼: 장식 칸, fffe 면 같은 구4 값의 첫 장식 칸, 없으면 구4 번호 합성)에서
-    신4 타일 want 의 불투명 픽셀 → covershape 비트 문자열(64자리 16진, 픽셀 0 이 첫 자리 맨 위 비트)."""
+    신4 타일 want 의 다 불투명한 픽셀(반투명 그림자는 빼고) → covershape 비트 문자열(64자리 16진, 픽셀 0 이 첫 자리 맨 위 비트)."""
     k = int(key[y, x])
     main, floor_, top = k, 0xffff, 0xffff
     if rec is not None:
@@ -1692,7 +1695,7 @@ def cover_shape_bits(rec, key, comp, tiles, x, y, want):
         used += [int(t) for t in comp[main & 0x7fff][:14]] if main & 0x8000 else [main]
     m = np.zeros((16, 16), bool)
     for t in set(used) & set(want):
-        m |= tiles[t][..., 3] > 0
+        m |= tiles[t][..., 3] == 255
     return ''.join('%x' % int(''.join('1' if b else '0' for b in q), 2) for q in m.ravel().reshape(64, 4))
 
 
@@ -3297,8 +3300,9 @@ def main(argv):
             p_ = d_ and os.path.join(out, 'deco', d_ + '.bin')
             rec_ = np.fromfile(p_, '<u2').reshape(H, W, 5).astype(np.int64) if p_ and os.path.exists(p_) else None
             key_ = np.where(o >= 0x8000, 0x8000 | ((o >> 6) & 0x1ff), (o >> 6) & 0xff)
-            for y, x in zip(*np.nonzero(o >= 0x8000)):
-                for l, t_ in enumerate(cp_arr[int(o[y, x]) >> 6 & 0x1ff][:14].tolist()):
+            for y, x in zip(*np.nonzero((o >= 0x8000) | (o < 0x4000))):    # 합성 칸의 레이어, 원본 타일 칸은 레이어 0
+                v_ = int(o[y, x])
+                for l, t_ in enumerate(cp_arr[v_ >> 6 & 0x1ff][:14].tolist() if v_ >= 0x8000 else [v_ >> 6 & 0xff]):
                     if t_ in COVER_SHAPE[mt]:
                         lines.append('covershape\t%s\t%d\t%d\t%d\t%s' % (tag(rid), x, y, l, cover_shape_bits(
                             rec_, key_, comps[cp], N.tiles(ts), x, y, COVER_SHAPE[mt][t_])))
@@ -3387,7 +3391,7 @@ def main(argv):
         f.write('#   anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>  (신4 타일 애니메이션)\n')
         f.write('#   oldanim <구4 장면> <x> <y> <레이어> <빼는 색 비트>  (신4 그림 위 구4 op 24 레이어)\n')
         f.write('#   uncover <구4 장면> <x> <y> <레이어>  (그 구4 레이어는 인물을 가리지 않음)\n')
-        f.write('#   covershape <구4 장면> <x> <y> <레이어> <비트>  (그 구4 레이어는 비트 픽셀에서만 인물을 가림: 신4 물건 모양)\n')
+        f.write('#   covershape <구4 장면> <x> <y> <레이어> <비트>  (그 구4 레이어는 비트 픽셀에서만 인물을 가림: 신4 물건 모양, 원본 타일 칸은 레이어 0)\n')
         f.write('#   water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <water/ 의 원본>  (엔진이 그리는 신4 물)\n')
         f.write('#   motes <구4 장면> <값 9개> <motes/ 의 그림> <x,y;…>  (떠오르는 빛 구슬, 효과 종류 3)\n')
         f.write('#   spray <구4 장면> <프레임 수> <가로> <세로> <왼쪽> <위> <spray/ 의 그림> <x,y;…>  (분수 물, 효과 종류 17)\n')

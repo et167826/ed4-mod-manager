@@ -32,6 +32,8 @@ Lantern 은 640x400 화면을 그대로 두고, 이 팩이 있으면 설정(ui_s
   dialogue.png     대화 창 512x112: 줄 0..79 = SYSTEM#39 대화 바탕(512x80), 줄 80..95 = 다음 표시
                    보석 8프레임(#7 칩 0x20..0x27), 줄 96..111 = 글자 색 무늬 9개(#7 칩 0x40..0x48:
                    흰, 초록, 금, 분홍, 빨강, 주황, 하늘, 노랑, 회색)
+  battle_hp.png    전투 유닛 HP 막대 32x48 (BATTLE.DAT #495 의 위 3칸, 칸마다 16줄 중 위 4줄이 그림):
+                   줄 0 남은 HP(하늘색), 줄 16 방금 깎인 몫(남색), 줄 32 빈 몫(회색). 신4 47a680
   menu_words.png   필드 메인 메뉴 글자 (MENU_WORDS 순서의 줄 x 2열: 보통 | 선택), 칸 144x32.
                    신4 SYSTEM#12(보통, 불투명)·#13(선택, 반투명 빛 띠)의 모양을 본떠
                    fonts/BerkshireSwash-Regular.ttf (SIL OFL, fonts/OFL.txt) 로 새로 그린다.
@@ -70,9 +72,9 @@ def as_image(b):
     return Image.fromarray(rgba.astype(np.uint8).reshape(h, w, 4), 'RGBA')
 
 
-def load_raw(lib, idx):
-    """SYSTEM.DAT 항목 idx 의 풀린 바이트 (그림 형식이 아닌 칩셋·표)."""
-    d = open(os.path.join(lib, 'SYSTEM.DAT'), 'rb').read()
+def load_raw(lib, idx, name='SYSTEM.DAT'):
+    """LIB 의 .DAT(기본 SYSTEM.DAT) 항목 idx 의 풀린 바이트 (그림 형식이 아닌 칩셋·표)."""
+    d = open(os.path.join(lib, name), 'rb').read()
     n = struct.unpack_from('<I', d, 8)[0]
     offs = struct.unpack_from('<%dI' % (n + 1), d, 16)
     return ed4dec.entry(d, offs[idx])
@@ -445,6 +447,11 @@ def make_dialogue(imgs, lib):
     return Image.fromarray(sheet, 'RGBA')
 
 
+def make_battle_hp(lib):
+    im = as_image(load_raw(lib, 495, 'BATTLE.DAT'))
+    return im.crop((0, 0, 32, 48))
+
+
 def make_menu_words():
     W, H = WORD_CELL
     sheet = np.zeros((H * len(MENU_WORDS), W * 2, 4))
@@ -478,6 +485,7 @@ def main(argv):
     make_menu_panel(imgs[11]).save(os.path.join(out, 'menu_panel.png'))
     make_shop(imgs, lib).save(os.path.join(out, 'shop.png'))
     make_dialogue(imgs, lib).save(os.path.join(out, 'dialogue.png'))
+    make_battle_hp(lib).save(os.path.join(out, 'battle_hp.png'))
     make_menu_words().save(os.path.join(out, 'menu_words.png'))
     with open(os.path.join(out, 'ui.txt'), 'w', encoding='utf-8') as f:
         f.write('# Lantern UI pack (make_ui_pack.py)\n')

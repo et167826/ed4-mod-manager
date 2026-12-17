@@ -1,6 +1,6 @@
 """Lantern 용 한국어 수정 모드 만들기: 오역 수정 모드 + 맞춤법 표를 한 모드로.
 
-  python -X utf8 lantern_merge.py <원본 게임 폴더> <오역_수정 폴더> <맞춤법 표(맞춤법_수정\\맞춤법_표.tsv, spell_pack.py)> <출력 모드 폴더> <lantern.exe> [--tmp <임시 폴더>]
+  python -X utf8 lantern_merge.py <원본 게임 폴더> <오역_수정 폴더> <맞춤법 표,...(맞춤법_수정\\맞춤법_표.tsv(대사, spell_pack.py),맞춤법_아이템.tsv(아이템 설명))> <출력 모드 폴더> <lantern.exe> [--tmp <임시 폴더>]
 
 원본 게임 폴더 = DAT 와 HANGUL.FNT 가 다 있는 폴더(글 목록을 뽑을 때 씀).
 오역 수정의 원고(mod.toml)는 DOS 용 그대로 두고, Lantern 쪽은 이것으로 다시 만든다.
@@ -79,7 +79,8 @@ def build_dump(game, mod, out, exe):
 
 
 def main():
-    game, src, spell, dst, exe = (os.path.abspath(a) for a in sys.argv[1:6])
+    game, src, dst, exe = (os.path.abspath(sys.argv[i]) for i in (1, 2, 4, 5))
+    spells = [os.path.abspath(p) for p in sys.argv[3].split(',')]
     tmp = os.path.abspath(sys.argv[sys.argv.index('--tmp') + 1]) if '--tmp' in sys.argv else \
         os.path.join(os.path.dirname(os.path.dirname(TOOLS)), '임시', 'lantern', 'lantern_merge')
 
@@ -105,7 +106,7 @@ def main():
 
     # 3) 고침 표: 맞춤법 위에 오역 수정
     fix = {}
-    for r in C.read_tsv(spell): fix[r['id']] = dict(id=r['id'], ko=r['ko'], text=r['text'], kind='spell')
+    for r in (r for sp in spells for r in C.read_tsv(sp)): fix[r['id']] = dict(id=r['id'], ko=r['ko'], text=r['text'], kind='spell')
     over = 0; dropped = []
     for r in origins:
         k = r['key']

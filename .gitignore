@@ -76,3 +76,6 @@
 !언어팩/글꼴/shnmk16.bdf
 !언어팩/글꼴/LICENSE_shinonome.txt
 !언어팩/원본_글목록.tsv
+!맞춤법/
+맞춤법/*
+!맞춤법/*.py

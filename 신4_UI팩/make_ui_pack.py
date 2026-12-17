@@ -34,6 +34,8 @@ Lantern 은 640x400 화면을 그대로 두고, 이 팩이 있으면 설정(ui_s
                    흰, 초록, 금, 분홍, 빨강, 주황, 하늘, 노랑, 회색)
   battle_hp.png    전투 유닛 HP 막대 32x48 (BATTLE.DAT #495 의 위 3칸, 칸마다 16줄 중 위 4줄이 그림):
                    줄 0 남은 HP(하늘색), 줄 16 방금 깎인 몫(남색), 줄 32 빈 몫(회색). 신4 47a680
+  closeup.png      전투 연출 창 테두리 512x80 (BATTLE.DAT #365 그대로): 줄 0..16 위 테두리,
+                   17..32 아래(막대 홈 왼쪽), 33..48 아래(막대 홈 오른쪽), 49..64 찬 막대. 신4 422470
   menu_words.png   필드 메인 메뉴 글자 (MENU_WORDS 순서의 줄 x 2열: 보통 | 선택), 칸 144x32.
                    신4 SYSTEM#12(보통, 불투명)·#13(선택, 반투명 빛 띠)의 모양을 본떠
                    fonts/BerkshireSwash-Regular.ttf (SIL OFL, fonts/OFL.txt) 로 새로 그린다.
@@ -486,6 +488,7 @@ def main(argv):
     make_shop(imgs, lib).save(os.path.join(out, 'shop.png'))
     make_dialogue(imgs, lib).save(os.path.join(out, 'dialogue.png'))
     make_battle_hp(lib).save(os.path.join(out, 'battle_hp.png'))
+    as_image(load_raw(lib, 365, 'BATTLE.DAT')).save(os.path.join(out, 'closeup.png'))
     make_menu_words().save(os.path.join(out, 'menu_words.png'))
     with open(os.path.join(out, 'ui.txt'), 'w', encoding='utf-8') as f:
         f.write('# Lantern UI pack (make_ui_pack.py)\n')

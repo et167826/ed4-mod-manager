@@ -11,8 +11,8 @@
 데이터에만 맞고, 목록 첫 줄의 지문(res.digest)을 팩에 넣어 엔진이 읽을 때 한 번 맞춰 본다(다르면 팩을 안 씀).
 설치 묶음이 바뀌면 글 목록을 다시 뽑아 팩을 다시 만든다.
 
-lang = ko: 한국어 고침(언어팩\\ko\\*.tsv, 맞춤법 수정 등). 원본 글이 원본 그대로 나오는 자리에만 키를 주고
-(모드가 고친 줄은 모드 글 그대로), 글은 CP949 그대로. Lantern 문구·글자 그림·오프닝은 없음.
+lang = ko: 한국어 고침 팩(build_ko). 고침 층(언어팩\\ko\\*.tsv 와 모드의 lang\\ko_fix.tsv)과 DAT 를 바꾼 모드를
+lang\\order.txt 순서로 쌓아 뒤의 것이 이긴다. 글은 CP949 그대로, Lantern 문구·글자 그림·오프닝은 없음.
 
 --mods: 설치 묶음(ed4mm build 출력)의 lang\\mods.txt 순서대로 lang\\<모드 id>\\ko.tsv·<lang>.tsv 를 넣는다.
 --lua: Lantern 문구(Lua 소스의 한국어 리터럴, ui_extract.py): 표 <lang>\\ui.tsv, 열쇠 "ui:<리터럴>".
@@ -165,6 +165,81 @@ def load_tables(lang):
     return rows
 
 
+def write_pack(out, entries, glyph_bytes=b''):
+    os.makedirs(out, exist_ok=True)
+    with open(os.path.join(out, 'text.bin'), 'wb') as f:
+        f.write(b'LNG4')
+        for k, v in sorted(entries.items()):
+            f.write(struct.pack('<H', len(k)) + k + struct.pack('<H', len(v)) + v)
+    open(os.path.join(out, 'glyphs.bin'), 'wb').write(glyph_bytes)
+
+
+def build_ko(out, bundle, dump, digest):
+    """한국어 고침 팩: 층을 모드 순서로 쌓는다.
+    고침 층 = 언어팩\\ko\\*.tsv(맨 아래) + 모드마다 lang\\ko_fix.tsv (키 → 고친 한국어).
+    자리마다: 원본 글 그대로(자리만 옮겨진 것 포함)면 고침 층 중 맨 뒤의 것. 모드가 바꾼 글(모드 ko.tsv 의 한국어)이면
+    그 키를 ko.tsv 에 가진 맨 뒤 모드가 주인이고, 고침 층이 주인보다 뒤(같은 모드면 고침)일 때만 고친 글을 낸다.
+    원본 자리의 글이 원본과 다른데 어느 모드 표에도 없으면(언어 표 없는 모드가 바꿈) 건드리지 않는다."""
+    order = []
+    if bundle:
+        p = os.path.join(bundle, 'lang', 'order.txt')
+        if os.path.exists(p): order = [l.strip() for l in open(p, encoding='utf-8-sig') if l.strip()]
+    mods = C.mod_langs(bundle) if bundle else []
+    if not order: order = [m for m, _ in mods]
+    rank = {m: i for i, m in enumerate(order)}
+    layers = [(-1, '언어팩', {k: r['text'] for k, r in load_tables('ko').items() if r.get('text')})]
+    owner, anc = {}, {}
+    for mid, d in mods:
+        for r in C.read_tsv(os.path.join(d, 'ko.tsv')):
+            owner[r['id']] = max(owner.get(r['id'], -1), rank.get(mid, -1))
+            anc[(r['where'], C.ko_bytes(r['text']))] = r['id']
+        f = os.path.join(d, 'ko_fix.tsv')
+        if os.path.exists(f):
+            layers.append((rank.get(mid, -1), mid, {r['id']: r['text'] for r in C.read_tsv(f) if r.get('text')}))
+    pos, van = {}, {}                                  # 원본 자리 → (키, 바이트), (나오는 곳, 바이트) → 원본 키
+    for s in C.read_dump(VANILLA):
+        if not C.has_korean(s.raw): continue
+        pos[C.runtime_key(s)] = (C.text_id(s), s.raw)
+        if s.kind != 'D': van.setdefault((C.where_of(s), s.raw), C.text_id(s))
+    at, val = {}, {}                                   # 실행 위치 → {장면: 고친 글의 키 또는 None}
+    lost, under = [], 0
+    for s in C.read_dump(dump):
+        if s.kind == 'D' or not C.has_korean(s.raw): continue
+        rk = C.runtime_key(s)
+        here = at.setdefault(rk, {}); here.setdefault(s.scene, None)
+        e = pos.get(rk)
+        if e is not None and e[1] == s.raw: k, own = e[0], -2   # 원본 그대로: 이 자리를 바꾼 모드 없음
+        elif (C.where_of(s), s.raw) in anc:              # 모드가 바꾼 글
+            k = anc[(C.where_of(s), s.raw)]; own = owner[k]
+        elif (C.where_of(s), s.raw) in van:              # 원본 글이 자리만 옮겨짐(앞에 모드가 글을 넣음)
+            k = van[(C.where_of(s), s.raw)]; own = -2
+        else:
+            if e is not None and any(e[0] in t for _, _, t in layers): lost.append(rk)
+            continue
+        fix = None
+        for r, mid, t in layers:
+            if k in t and r >= own: fix = t[k]
+        if fix is None:
+            if any(k in t for _, _, t in layers): under += 1
+            continue
+        b = C.ko_bytes(fix)
+        if b == s.raw: continue
+        val[k] = b; here[s.scene] = k
+    entries = {}
+    for rk, sc in at.items():                         # 장면마다 같으면 자리 하나로, 다르면 고친 장면만
+        ks = set(sc.values())
+        if ks == {None}: continue
+        if len(ks) == 1: entries[b'k:' + rk.encode()] = ks.pop().encode(); continue
+        for scene, k in sc.items():
+            if k: entries[('k:%s|%s' % (rk, scene)).encode()] = k.encode()
+    for k, b in val.items(): entries[b't:' + k.encode()] = b
+    entries[b'blob:digest'] = digest.encode()
+    write_pack(out, entries)
+    print('ko: 고친 글 %d (층 %s), 뒤 모드가 덮어 안 씀 %d, 언어 표 없는 모드가 바꾼 자리 %d -> %s' % (
+        len(val), ', '.join('%s %d' % (m, len(t)) for _, m, t in layers if t), under, len(lost), out))
+    return entries
+
+
 def main():
     lang, out = sys.argv[1:3]
     opt = lambda k: sys.argv[sys.argv.index(k) + 1] if k in sys.argv[3:] else None
@@ -172,8 +247,8 @@ def main():
     if not dump: sys.exit('--dump <설치 묶음 글 목록> 이 있어야 함 (팩은 그 데이터에 맞춰 키를 풀어 둠)')
     digest = C.dump_digest(dump)
     if not digest: sys.exit('%s: 첫 줄에 #digest 가 없음 — 지금 엔진의 --strings-dump 로 다시 뽑을 것' % dump)
-    ko_pack = lang == 'ko'
-    enc = (lambda t, codes: C.ko_bytes(t)) if ko_pack else encode
+    if lang == 'ko': return build_ko(out, bundle, dump, digest)
+    enc = encode
     rows = load_tables(lang)
     codes = Codes()
     entries = {}; missing = []; changed = []
@@ -189,12 +264,12 @@ def main():
         pos[C.runtime_key(s)] = (k, s.raw)
         if s.kind != 'D': anc.setdefault((C.where_of(s), s.raw), k)
         ko = C.ko_text(s.raw)
-        if not ko_pack: need.setdefault(k, (C.runtime_key(s), ko))
+        need.setdefault(k, (C.runtime_key(s), ko))
         if r and r.get('text'):
             val[k] = (r['text'], '')
             if r.get('ko') and r['ko'] != ko: changed.append(dict(id=k, where=C.runtime_key(s), ko=ko, old=r['ko'], text=r['text']))
     # 모드: ko.tsv 의 한국어로 그 글의 키를 찾고, <lang>.tsv 가 번역 (뒤 모드가 앞을 덮음). 한국어 팩은 모드 글을 안 건드림.
-    for mid, d in (C.mod_langs(bundle) if bundle and not ko_pack else []):
+    for mid, d in (C.mod_langs(bundle) if bundle else []):
         kos = {}
         for r in C.read_tsv(os.path.join(d, 'ko.tsv')):
             anc[(r['where'], C.ko_bytes(r['text']))] = r['id']
@@ -213,17 +288,13 @@ def main():
         rk = C.runtime_key(s)
         e = pos.get(rk)
         same = e is not None and e[1] == s.raw
-        if ko_pack:
-            if s.kind != 'T' or not same or e[0] not in val: continue
-            k = e[0]
-        else:
-            k = e[0] if same else anc.get((C.where_of(s), s.raw))
-            if k is None and s.kind == 'D': continue    # 프로그램 문자열 덩이 밖 조각(숫자 바이트 등)
-            r = rows.get(k) if k else None
-            if r and r.get('text') == '=': continue
-            if k is None or k not in val:
-                unfound.append(dict(id=k or '', where=rk + ' ' + C.where_of(s), ko=C.ko_text(s.raw)))
-            if k is None: continue
+        k = e[0] if same else anc.get((C.where_of(s), s.raw))
+        if k is None and s.kind == 'D': continue        # 프로그램 문자열 덩이 밖 조각(숫자 바이트 등)
+        r = rows.get(k) if k else None
+        if r and r.get('text') == '=': continue
+        if k is None or k not in val:
+            unfound.append(dict(id=k or '', where=rk + ' ' + C.where_of(s), ko=C.ko_text(s.raw)))
+        if k is None: continue
         if s.kind == 'D':
             entries[b'p:' + rk.encode()] = k.encode() + b'\0' + s.raw
         elif rk in keys and keys[rk] != k:
@@ -240,7 +311,7 @@ def main():
         if k not in val: missing.append(dict(id=k, where=where, ko=ko))
     d = os.path.join(HERE, lang)
     # Lantern 문구: Lua 소스의 한국어 리터럴(ui_extract) 마다 "ui:<리터럴>"
-    if lua_dir and not ko_pack:
+    if lua_dir:
         import ui_extract
         have = {r['id']: r for r in C.read_tsv(os.path.join(d, 'ui.tsv'))}
         lits = []
@@ -267,7 +338,7 @@ def main():
                 c = codes.code(ch); b += bytes((c >> 8, c & 0xff))
         story.setdefault(name, bytearray()).extend(b + b'\0\0')
     for name, b in story.items(): entries[('blob:' + name).encode()] = bytes(b) + b'\xff\xff'
-    if not ko_pack: entries[b'blob:name'] = encode_ui(NAMES.get(lang, lang), codes)
+    entries[b'blob:name'] = encode_ui(NAMES.get(lang, lang), codes)
     hp = os.path.join(d, '_hang.txt')
     if os.path.exists(hp):
         entries[b'blob:hang'] = b''.join(struct.pack('>H', codes.code(ch)) for ch in open(hp, encoding='utf-8').read().strip())

@@ -1,8 +1,8 @@
-"""맞춤법 수정 표(후보_전체.tsv) -> 언어팩 한국어 표(언어팩\\ko\\spell.tsv: id, ko, text).
-사용: python -X utf8 spell_pack.py <후보_전체.tsv> <추출 폴더(A.tsv~J.tsv, 같은 대사 칸)> <출력 spell.tsv>
+"""맞춤법 수정 표(후보_전체.tsv) -> 원본 글 키 표(모드\\구4\\맞춤법_수정\\맞춤법_표.tsv: id, ko, text).
+사용: python -X utf8 spell_pack.py <후보_전체.tsv> <추출 폴더(A.tsv~J.tsv, 같은 대사 칸)> <출력 맞춤법_표.tsv>
 - id = 원본 글 키(레코드@오프셋, 언어팩 lang_common.text_id 와 같음). 같은 대사가 여러 자리에 있으면 자리마다 한 줄.
 - 원래 대사가 원본 글 목록(언어팩\\원본_글목록.tsv)의 그 자리 글과 같은지, 고친 대사의 줄 폭(56)·쪽 수를 검사.
-- 팩은 언어팩\\build.py ko <출력 lang/ko> --dump <설치 묶음 글 목록> 으로 만든다(모드가 고친 줄은 그 자리에 키가 안 감)."""
+- 이 표는 lantern_merge.py 가 오역 수정과 합쳐 Lantern 모드 lantern-korean-fix 의 lang\\ko_fix.tsv 로 만든다."""
 import sys, os, re, csv
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), '언어팩'))

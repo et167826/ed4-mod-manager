@@ -1097,6 +1097,7 @@ class Build:
         self.orig = {}          # (f, i) -> 원본 타일셋 (풀린 것)
         self.patched = {}       # (f, i) -> [(시작, 끝, 모드 이름)]  바이트 패치 범위
         self.text_owner = {}    # ((f, i), 텍스트 시작) -> [모드 이름]  [[text]]
+        self.text_origins = []  # [(모드 id, 원본 글 키 A#15@0c58 / A#30.n3, 새 한국어 바이트)] — Lantern 언어 팩이 원본 키를 잇게
         self.replaced = {}      # (f, i) -> (모드 이름, 그 모드의 압축 레코드)  고친 DAT 에서 길이까지 바뀐 레코드 통째
         self.extra = {}         # f -> {번호: 압축 레코드}  고친 DAT 에서 새로 늘어난 레코드
         self.page_scenes = set(page_scenes)   # 새 대사를 대사 페이지(새 레코드)로 뺄 장면
@@ -1452,6 +1453,8 @@ class Build:
                         ok = False
                         continue
                     self.text_owner.setdefault((key, st), []).append(mod.name)
+                    seg = new[new.index(0x0f) + 1:] if 0x0f in new else new
+                    self.text_origins.append((mod.id, '%s#%d@%04x' % (key[0], key[1], st), bytes(seg[:seg.index(0)] if 0 in seg else seg)))
                     self.text_by.setdefault((key, st), []).append((mod.id, mod.name, flat(new).decode('cp949', 'replace')))
                     self.note('정보', mod, '%s @%#x: %s' % (where, st, how) + (' (나눈 새 레코드 %s#%d)' % key if key != okey else ''))
                 self.mark(okey, mod, '대사 고침')
@@ -1702,6 +1705,7 @@ class Build:
             names[k] = x['name'].encode('cp949')
             at, moved = s.set_names(names)
             own[(key, k)] = mod.name
+            self.text_origins.append((mod.id, '%s.n%d' % (x['scene'], k), names[k]))
             self.mark(key, mod, '이름표 %d번' % k)
             self.note('정보', mod, '%s: %s → %s (%s)' % (where, x['expect'], x['name'], '이름표를 %#x 로 옮김' % at if moved else '제자리'))
         return ok
@@ -2621,6 +2625,7 @@ def needed_files(mods):
     return need
 
 
+LAST_TEXT_ORIGINS = []       # 마지막 build 의 [(모드 id, 원본 글 키, 새 한국어 바이트)] (Build.text_origins)
 LAST_TEXT_CONFLICTS = []     # 마지막 build 의 [[text]] 충돌 [dict(cid, scene, expect, mods=[(id, 이름, 새 대사)])] — 창이 선택을 받음
 
 
@@ -2652,6 +2657,7 @@ def build(vanilla_dir, mods, text_choice=None):
     if b is not None and getattr(b, 'pages', 0):
         report.append(('정보', '', '대사 페이지 %d개 (%d바이트) — 장면: %s' % (b.pages, b.page_bytes, ', '.join('%s#%d' % k for k in sorted(b.page_scenes)))))
     LAST_TEXT_CONFLICTS[:] = getattr(b, 'text_conflicts', []) if b is not None else []
+    LAST_TEXT_ORIGINS[:] = getattr(b, 'text_origins', []) if b is not None else []
     return dats, report, ok
 
 
@@ -3327,8 +3333,16 @@ class Installer:
 
 def copy_langs(mods, out):
     """모드의 언어 표(모드 폴더 lang\\*.tsv: ko.tsv 는 모드 글의 키와 한국어, <언어>.tsv 는 번역)를 묶음의
-    lang\\<모드 id>\\ 로, 설치 순서를 lang\\mods.txt 로 (Lantern 언어 팩 도구 언어팩\\build.py --mods)."""
+    lang\\<모드 id>\\ 로, 언어 표가 있는 모드의 순서를 lang\\mods.txt 로 (Lantern 언어 팩 도구 언어팩\\build.py --mods).
+    lang\\order.txt = 모든 모드의 순서(뒤가 우선), lang\\text_origins.tsv = [[text]]·[[obj_name]] 이 바꾼 원본 글
+    (mod, key = 원본 글 키, ko = 새 한국어): 모드가 고친 원본 줄은 원본 키를 잇는다 (mod_lang.py, build.py)."""
     d = os.path.join(out, 'lang')
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, 'order.txt'), 'w', encoding='utf-8').write(''.join(m.id + '\n' for m in mods))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '언어팩'))
+    import lang_common as LC
+    LC.write_tsv(os.path.join(d, 'text_origins.tsv'), ['mod', 'key', 'ko'],
+                 [dict(mod=m, key=k, ko=LC.ko_text(b)) for m, k, b in LAST_TEXT_ORIGINS])
     ids = []
     for m in mods:
         src = os.path.join(m.folder, 'lang')

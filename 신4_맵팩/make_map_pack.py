@@ -1652,6 +1652,12 @@ UNCOVER = {
     # 신4 는 작은 병이라 탁자 뒤에 선 인물(가웨인)이 물병 모양으로 벽·식탁보에 가려진다.
     'F#7': [(81, 55, 1), (81, 56, 4)],
 }
+# UNCOVER 를 합성 번호로: 구4 맵 → {구4 합성 번호: 레이어}, 그 합성인 칸마다 uncover 줄.
+# 바로아(D#6 = D#0·D#1)·세타(D#7 = D#2, D#8 = D#4) 아치 창(합성 167·168 레이어 3, 177·178 레이어 2, 유리 깐 157·158 레이어 3):
+# 구4 창은 십자 창틀이 있고, 신4 는 창틀 없이 아치 전체가 뚫려 있다(같은 번호·레이어). 구4 창틀 모양으로 다시 그리면 창 뒤에 선
+# 인물이 창틀 없는 아치 안에서 십자 모양으로 잘린다. 신4 처럼 아치 안 인물이 다 보이게, 둘레 벽은 신4 레이어가 제 깊이에서 가린다.
+_ARCH_WINDOWS = {0x167: 3, 0x168: 3, 0x177: 2, 0x178: 2, 0x157: 3, 0x158: 3}
+UNCOVER_COMP = {'D#6': _ARCH_WINDOWS, 'D#7': _ARCH_WINDOWS, 'D#8': _ARCH_WINDOWS}
 
 
 def sea_effect(N, lay):
@@ -3245,6 +3251,11 @@ def main(argv):
             old_glow[cp] = [(c0 + i, oi_[f_[0]] != oi_[fr_[0][0]], ot_[f_[0]]) for i, f_ in enumerate(fr_)]
         for x, y, l in UNCOVER.get(mt, ()):
             lines.append('uncover\t%s\t%d\t%d\t%d' % (tag(rid), x, y, l))
+        if UNCOVER_COMP.get(mt):
+            for y, x in zip(*np.nonzero(o >= 0x8000)):
+                l = UNCOVER_COMP[mt].get(int(o[y, x]) >> 6 & 0x1ff)
+                if l is not None:
+                    lines.append('uncover\t%s\t%d\t%d\t%d' % (tag(rid), x, y, l))
         for l2, k, e in scene_water(ts, cp, bl[1] if bl else None):
             water_line(tag(rid), ts, cp, l2, k, e)
         if scene_sea(ts, cp, bl[1] if bl else None) is not None:

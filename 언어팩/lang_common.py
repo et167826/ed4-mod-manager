@@ -76,12 +76,20 @@ def read_dump(path):
     """글 목록. 프로그램 문자열 덩이(D)는 번역 단위(ds_segments)로 나눠 하나씩."""
     out = []
     for line in open(path, encoding='ascii'):
+        if line.startswith('#'): continue
         k, sc, rec, off, op, h = line.rstrip('\n').split('\t')
         if k == 'D':
             for a, seg in ds_segments(bytes.fromhex(h), int(off, 16)): out.append(Str(k, sc, rec, a, op, seg))
         else:
             out.append(Str(k, sc, rec, int(off, 16), op, bytes.fromhex(h)))
     return out
+
+
+def dump_digest(path):
+    """글 목록 첫 줄 "#digest <res.digest()>": 그 목록을 뽑은 데이터(쓰는 DAT 묶음)의 지문. 없으면 None."""
+    with open(path, encoding='ascii') as f:
+        line = f.readline().rstrip('\n').split('\t')
+    return line[1] if line[0] == '#digest' and len(line) > 1 else None
 
 
 KOREAN = re.compile(rb'[\xb0-\xc8][\xa1-\xfe]')

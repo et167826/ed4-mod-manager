@@ -48,10 +48,10 @@
 !신4_맵팩/custom_template.py
 !신4_맵팩/custom/
 신4_맵팩/custom/*
-!신4_맵팩/custom/D_6.png
-!신4_맵팩/custom/D_6.txt
-!신4_맵팩/custom/E_22.png
-!신4_맵팩/custom/E_22.txt
+!신4_맵팩/custom/*.png
+!신4_맵팩/custom/*.txt
+신4_맵팩/custom/*_보기.png
+신4_맵팩/custom/*_안내.png
 !신4_맵팩/custom/다시_만들기.bat
 !align_jp.py
 !glossary.py

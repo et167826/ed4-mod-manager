@@ -7,7 +7,8 @@
 
 출력 모드(id lantern-korean-fix):
   mod.toml          오역 수정의 [[patch]]·[[obj_name]], 말하는 사람을 나누는 [[text]] (한국어 팩으로 못 하는 것만 DAT 로)
-  lang/ko_fix.tsv   id, ko, text — 원본 글 키 → 고친 한국어. 맞춤법 표 위에 오역 수정 [[text]] 의 글(같은 줄이면 오역 수정)
+  lang/ko_fix.tsv   id, kind, ko, text — 원본 글 키 → 고친 한국어. 맞춤법 표(kind spell) 위에 오역 수정 [[text]] 의 글
+                    (kind mistranslation, 같은 줄이면 오역 수정). lantern.ini spelling=0 은 spell 만 끈다
   lang/ja.tsv       오역 수정의 일본어 표
   lang/ko.tsv       이 모드의 DAT 가 바꾼 글의 키 (mod_lang.py)
 한국어 팩(언어팩 build.py ko)은 lang/order.txt 순서로 고침 층과 DAT 를 쌓아 뒤의 것을 쓴다.
@@ -104,14 +105,14 @@ def main():
 
     # 3) 고침 표: 맞춤법 위에 오역 수정
     fix = {}
-    for r in C.read_tsv(spell): fix[r['id']] = dict(id=r['id'], ko=r['ko'], text=r['text'])
+    for r in C.read_tsv(spell): fix[r['id']] = dict(id=r['id'], ko=r['ko'], text=r['text'], kind='spell')
     over = 0; dropped = []
     for r in origins:
         k = r['key']
         if k in in_dat: continue
         if k in fix: over += 1
         old = fix.get(k, {}).get('ko')
-        fix[k] = dict(id=k, ko=old or '', text=r['ko'].rstrip(' '))
+        fix[k] = dict(id=k, ko=old or '', text=r['ko'].rstrip(' '), kind='mistranslation')
     for k in sorted(in_dat & set(fix)):
         dropped.append(k); del fix[k]
     van = {C.text_id(s): C.ko_text(s.raw) for s in C.read_dump(os.path.join(LANGDIR, '원본_글목록.tsv'))}
@@ -122,7 +123,7 @@ def main():
     os.makedirs(os.path.join(dst, 'lang'), exist_ok=True)
     with open(os.path.join(dst, 'mod.toml'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(HEADER % (MOD_ID, version) + '\n' + '\n'.join(keep))
-    C.write_tsv(os.path.join(dst, 'lang', 'ko_fix.tsv'), ['id', 'ko', 'text'],
+    C.write_tsv(os.path.join(dst, 'lang', 'ko_fix.tsv'), ['id', 'kind', 'ko', 'text'],
                 list(fix.values()))
     shutil.copy2(os.path.join(src, 'lang', 'ja.tsv'), os.path.join(dst, 'lang', 'ja.tsv'))
     C.write_tsv(os.path.join(dst, 'lang', 'ko.tsv'), ['id', 'where', 'text'],

@@ -36,6 +36,8 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   maps.tsv          oldanim <구4 장면> <x> <y> <레이어> <빼는 색 비트>: 신4 그림 위에 얹는 구4 합성 레이어(op 24 프레임을
                     따름, OLD_ANIM_OVER), 빼는 색은 구4 가 그린 바탕
   maps.tsv          uncover <구4 장면> <x> <y> <레이어>: 그 칸의 구4 합성 레이어가 인물을 가리지 않음(UNCOVER)
+  maps.tsv          covershape <구4 장면> <x> <y> <레이어> <비트>: 그 칸의 구4 합성 레이어가 비트(64자리 16진, 픽셀 0 이 첫
+                    자리 맨 위 비트)의 픽셀에서만 인물을 가림 — 신4 물건 모양(COVER_SHAPE)
   maps.tsv          motes <구4 장면> <칩 수> <주기> <무작위 몫> <높이> <거리> <흔들림> <흔들림 속도> <나타남> <사라짐> <그림> <x,y;…>:
                     그 칸들에서 떠오르는 빛 구슬(배치 효과표 종류 3, 엔진 map_pack.h), motes/그림.png = 칩 한 줄
   maps.tsv          spray <구4 장면> <프레임 수> <가로 칩> <세로 칩> <왼쪽> <위> <그림> <x,y;…>:
@@ -491,6 +493,10 @@ COPY_PICTURE = {
         # (38, 60)은 윗칸 (38, 59) 바닥, (38, 61)은 벽 띠 (39, 60) 그림으로.
         ((38, 59), (38, 60), 1, 1), ((39, 60), (38, 61), 1, 1),
     ],
+    # 베네키아 수도원 종탑(B#10, OLD_AREA 안) 아랫단 외벽(2~19, 13~15): 같은 건물을 밖에서 본 B#9 정문 외벽(48~65, 24~26)과
+    # 같은 구4 칸 배치라 그 신4 그림으로. 기둥·벽(2~7·14~19, 13~15)과 문 밑 그늘(8~13, 15). 문 아치 윗줄(8~13, 13)은
+    # B#9 아치 밑이 어두운 문 안이라 custom/B_11.png(신4 아치 타일 15~19 를 구4 바닥 타일 7 위에)로, 문 안 바닥(8~13, 14)은 구4.
+    'B#11': [((48, 24), (2, 13), 6, 3), ((60, 24), (14, 13), 6, 3), ((54, 26), (8, 15), 6, 1)],
 }
 # F7 타일 조사 창에서 손으로 고친 칸(tile_edit.txt, 스포이드로 찍은 칸 그림을 그대로): 구4 맵 → [(가져온 칸, 놓을 칸), ...].
 # COPY_PICTURE 끝에 붙여 다른 항목보다 나중에 그린다.
@@ -1658,6 +1664,33 @@ UNCOVER = {
 # 인물이 창틀 없는 아치 안에서 십자 모양으로 잘린다. 신4 처럼 아치 안 인물이 다 보이게, 둘레 벽은 신4 레이어가 제 깊이에서 가린다.
 _ARCH_WINDOWS = {0x167: 3, 0x168: 3, 0x177: 2, 0x178: 2, 0x157: 3, 0x158: 3}
 UNCOVER_COMP = {'D#6': _ARCH_WINDOWS, 'D#7': _ARCH_WINDOWS, 'D#8': _ARCH_WINDOWS}
+# 구4 합성 레이어가 신4 물건 모양만큼만 인물을 가리는 칸(maps.tsv covershape 줄): 구4 맵 → {구4 타일: 신4 타일들}.
+# 그 구4 타일이 있는 합성 레이어는 그 칸 신4 그림에 있는 그 신4 타일들의 불투명 픽셀에서만 가린다(신4 그림에 없으면 가리지 않음).
+# 바로아(D#6 = D#0·D#1)·세타(D#7 = D#2, D#8 = D#4)·바로아 등대(D#15 = D#14) 화분(구4 타일 3f 위·4f 아래): 구4 는 잎이 위 칸을
+# 거의 채우고, 신4 는 위 칸 아래 반만 잎이라 화분 뒤에 선 인물이 잎 없는 신4 뒷벽에 구4 잎 모양으로 가려졌다.
+_POTS = {0x3f: (0x3f, 0x4f), 0x4f: (0x3f, 0x4f)}
+COVER_SHAPE = {'D#6': _POTS, 'D#7': _POTS, 'D#8': _POTS, 'D#15': _POTS}
+
+
+def cover_shape_bits(rec, key, comp, tiles, x, y, want):
+    """칸 (x, y) 의 신4 그림(엔진 pack_cell 처럼: 장식 칸, fffe 면 같은 구4 값의 첫 장식 칸, 없으면 구4 번호 합성)에서
+    신4 타일 want 의 불투명 픽셀 → covershape 비트 문자열(64자리 16진, 픽셀 0 이 첫 자리 맨 위 비트)."""
+    k = int(key[y, x])
+    main, floor_, top = k, 0xffff, 0xffff
+    if rec is not None:
+        c = rec[y, x]
+        if c[2] == 0xfffe:
+            same = np.nonzero((rec[..., 0] == c[0]).ravel() & (rec[..., 2] != 0xfffe).ravel())[0]
+            c = rec.reshape(-1, 5)[same[0]] if len(same) else None
+        if c is not None:
+            floor_, main, top = int(c[1]), int(c[2]), int(c[3])
+    used = [floor_, top & 0x3fff]
+    if main < 0xfffd:
+        used += [int(t) for t in comp[main & 0x7fff][:14]] if main & 0x8000 else [main]
+    m = np.zeros((16, 16), bool)
+    for t in set(used) & set(want):
+        m |= tiles[t][..., 3] > 0
+    return ''.join('%x' % int(''.join('1' if b else '0' for b in q), 2) for q in m.ravel().reshape(64, 4))
 
 
 def sea_effect(N, lay):
@@ -3256,6 +3289,16 @@ def main(argv):
                 l = UNCOVER_COMP[mt].get(int(o[y, x]) >> 6 & 0x1ff)
                 if l is not None:
                     lines.append('uncover\t%s\t%d\t%d\t%d' % (tag(rid), x, y, l))
+        if COVER_SHAPE.get(mt):
+            d_ = swap_deco or (deco if deco != '-' else None)
+            p_ = d_ and os.path.join(out, 'deco', d_ + '.bin')
+            rec_ = np.fromfile(p_, '<u2').reshape(H, W, 5).astype(np.int64) if p_ and os.path.exists(p_) else None
+            key_ = np.where(o >= 0x8000, 0x8000 | ((o >> 6) & 0x1ff), (o >> 6) & 0xff)
+            for y, x in zip(*np.nonzero(o >= 0x8000)):
+                for l, t_ in enumerate(cp_arr[int(o[y, x]) >> 6 & 0x1ff][:14].tolist()):
+                    if t_ in COVER_SHAPE[mt]:
+                        lines.append('covershape\t%s\t%d\t%d\t%d\t%s' % (tag(rid), x, y, l, cover_shape_bits(
+                            rec_, key_, comps[cp], N.tiles(ts), x, y, COVER_SHAPE[mt][t_])))
         for l2, k, e in scene_water(ts, cp, bl[1] if bl else None):
             water_line(tag(rid), ts, cp, l2, k, e)
         if scene_sea(ts, cp, bl[1] if bl else None) is not None:
@@ -3341,6 +3384,7 @@ def main(argv):
         f.write('#   anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>  (신4 타일 애니메이션)\n')
         f.write('#   oldanim <구4 장면> <x> <y> <레이어> <빼는 색 비트>  (신4 그림 위 구4 op 24 레이어)\n')
         f.write('#   uncover <구4 장면> <x> <y> <레이어>  (그 구4 레이어는 인물을 가리지 않음)\n')
+        f.write('#   covershape <구4 장면> <x> <y> <레이어> <비트>  (그 구4 레이어는 비트 픽셀에서만 인물을 가림: 신4 물건 모양)\n')
         f.write('#   water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <water/ 의 원본>  (엔진이 그리는 신4 물)\n')
         f.write('#   motes <구4 장면> <값 9개> <motes/ 의 그림> <x,y;…>  (떠오르는 빛 구슬, 효과 종류 3)\n')
         f.write('#   spray <구4 장면> <프레임 수> <가로> <세로> <왼쪽> <위> <spray/ 의 그림> <x,y;…>  (분수 물, 효과 종류 17)\n')

@@ -8,7 +8,8 @@ python -X utf8 glossary_build.py <용어_후보.tsv> <구4_엔진\lua\glossary_d
 
 대사 칸이 원작 대사의 일부(이어진 줄들)면 그 대사를 찾아 lines = {첫 줄, 끝 줄} 을 적음: 줄은
 op 0f 글을 줄바꿈 01·쪽 넘김 02·11 로 나눈 것(1부터), 엔진은 그 줄들만 보임. 일부는 줄 경계에서
-시작하고 끝나야 함.
+시작하고 끝나야 함. 한국어 화면은 from·to(일부의 앞뒤 여섯 글자, 공백 뺌)로 자름: 맞춤법 모드가
+띄어쓰기·줄바꿈을 옮겨도 맞음. 줄 번호는 일본어 등 다른 언어에서 씀.
 
 장면 칸이 '엔딩'인 줄은 엔딩의 에필로그(한 장면에 뜨는 글 일곱 쪽) 전체: 엔진이 프로그램에서 글을
 읽고, 엔딩에서 에필로그가 나온 뒤 본 것으로 침.
@@ -126,6 +127,9 @@ def main(tsv, out):
             q['rec'], q['at'], q['scene'] = pick[0][:3]
             if rng:
                 q['lines'] = rng
+                # 한국어로는 글로 자름(맞춤법 모드가 띄어쓰기·줄바꿈을 옮겨도 맞게): 앞뒤 몇 글자, 공백 뺌
+                bare = re.sub(r'\s+', '', r['대사'])
+                q['from'], q['to'] = bare[:6], bare[-6:]
         items[name].append(q)
 
     def quote_lua(q, ind):
@@ -136,6 +140,8 @@ def main(tsv, out):
             parts.append('ending = true')
         if 'lines' in q:
             parts.append('lines = { %d, %d }' % q['lines'])
+        if 'from' in q:
+            parts.append('from = %s, to = %s' % (lua_str(q['from']), lua_str(q['to'])))
         if 'mod' in q:
             parts.append('mod = %s' % lua_str(q['mod']))
         parts.append('who = %s' % lua_str(q['who']))

@@ -1,0 +1,130 @@
+r"""용어 사전 데이터: 용어_후보.tsv 의 넣기 = 0 줄 → Lantern lua/glossary_data.lua
+
+python -X utf8 glossary_build.py <용어_후보.tsv> <구4_엔진\lua\glossary_data.lua>
+
+원작 대사는 원본 백업 데이터에서 그 op 0f 가 있는 레코드·자리를 찾아 적음(엔진은 그 자리의 글을
+읽어 본 대사인지(seen.lua 키)와 보일 글(언어 표)을 얻음). 모드 대사는 자리를 모르므로 장면과 글만
+적고, 엔진이 그 장면 레코드에서 글이 맞는 op 0f 를 찾음.
+"""
+import sys, os, re, collections
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import speakers as sp
+from speakers import ed4vm
+
+ORDER = ['영웅', '둘가', '4정령', '진실의 섬의 잊혀진 신', '발두스도 오크툼도 아닌', '우연은 없다',
+         '발두스', '오크툼', '신보', '에류시온', '가가브']
+# 두 항목을 잇는 대사: 이 대사를 보면 두 항목 끝에 붙고 서로 이어짐
+LINKS = [('둘가', '진실의 섬의 잊혀진 신', 'C#41', '도리아 교수', '진실의 섬과도 관계가')]
+MOD_IDS = {'초기 시나리오 복원': 'initial-scenario-restore'}
+
+
+def read_tsv(p):
+    t = open(p, encoding='utf-8-sig').read().splitlines()
+    h = t[0].split('\t')
+    return [dict(zip(h, l.split('\t'))) for l in t[1:] if l]
+
+
+def index_lines():
+    """clean 글 → [(레코드 tag, op 자리, 부모 장면)]"""
+    idx = collections.defaultdict(list)
+    allrec = {f: dict(ed4vm.records(f)) for f in ed4vm.FILES}
+
+    def take(rec_tag, parent, d, roots):
+        try:
+            w = ed4vm.Dis(d).walk(roots)
+        except Exception:
+            return set()
+        subs = set()
+        for a, line in w.items():
+            if line.startswith('!!'):
+                continue
+            if d[a] == 0x0f:
+                j = d.find(0, a + 1)
+                s = sp.clean(bytes(d[a + 1:j]).decode('cp949', 'replace'))
+                idx[s].append((rec_tag, a, parent))
+            if ' subscript ' in line:
+                subs.add(int(line.split('subscript ')[1].split()[0], 16))
+        return subs
+
+    for f in ed4vm.FILES:
+        for k, d in allrec[f].items():
+            if not ed4vm.is_scene(d):
+                continue
+            tag = '%s#%d' % (f, k)
+            for v in take(tag, tag, d, list(ed4vm.scene_roots(d))):
+                sf = ed4vm.FILES[v >> 12] if (v >> 12) < len(ed4vm.FILES) else None
+                sd = allrec.get(sf, {}).get(v & 0xfff) if sf else None
+                if sd is not None:
+                    take('%s#%d' % (sf, v & 0xfff), tag, sd, [0])
+    return idx
+
+
+def lua_str(s):
+    return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def main(tsv, out):
+    rows = [r for r in read_tsv(tsv) if r['넣기'].strip() == '0']
+    idx = index_lines()
+    items = collections.OrderedDict((n, []) for n in ORDER)
+    missing = []
+    for r in rows:
+        name = r['항목']
+        if name not in items:
+            items[name] = []
+        q = {'who': r['화자'], 'text': r['대사'], 'scene': r['장면']}
+        if r.get('출처', '원작') != '원작':
+            q['mod'] = MOD_IDS.get(r['출처'], r['출처'])
+            q['rec'] = r['장면']
+        else:
+            hits = idx.get(r['대사'], [])
+            pick = [h for h in hits if h[2] == r['장면']] or hits
+            if not pick:
+                missing.append((name, r['장면'], r['대사'][:30]))
+                continue
+            q['rec'], q['at'], q['scene'] = pick[0]
+        items[name].append(q)
+
+    def quote_lua(q, ind):
+        parts = ['rec = %s' % lua_str(q['rec']), 'scene = %s' % lua_str(q['scene'])]
+        if 'at' in q:
+            parts.append('at = 0x%04x' % q['at'])
+        if 'mod' in q:
+            parts.append('mod = %s' % lua_str(q['mod']))
+        parts.append('who = %s' % lua_str(q['who']))
+        parts.append('text = %s' % lua_str(q['text']))
+        return ind + '{ ' + ', '.join(parts) + ' },'
+
+    L = ['-- lang: dev-fields ref',
+         '-- Glossary entries (lua/glossary.lua): made by 구4_도구\\사전\\glossary_build.py from',
+         '-- the picked lines of 용어_후보.tsv. A quote is a line of the game: rec / at the record and',
+         '-- offset of its op 0f in the original data; a mod\'s line has no `at` (glossary.lua looks',
+         '-- for the op 0f of rec whose text is `text`). who: the speaker, or the book\'s title.',
+         '-- text: the Korean, to find a mod\'s line by. links: a quote that, once seen, joins two',
+         '-- entries (shown at the end of both).',
+         'return {', '  items = {']
+    for name, qs in items.items():
+        if not qs:
+            continue
+        L.append('    { name = %s, quotes = {' % lua_str(name))
+        for q in qs:
+            L.append(quote_lua(q, '      '))
+        L.append('    } },')
+    L.append('  },')
+    L.append('  links = {')
+    for a, b, scene, who, frag in LINKS:
+        hit = None
+        for name, qs in items.items():
+            for q in qs:
+                if q['scene'] == scene and q['who'] == who and frag in q['text']:
+                    hit = q
+        if hit:
+            L.append('    { a = %s, b = %s, quote = %s },' % (lua_str(a), lua_str(b), quote_lua(hit, '').rstrip(',')))
+    L.append('  },')
+    L.append('}')
+    open(out, 'w', encoding='utf-8', newline='').write('\r\n'.join(L) + '\r\n')
+    print('항목', sum(1 for v in items.values() if v), '대사', sum(len(v) for v in items.values()), '못 찾음', missing)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1], sys.argv[2])

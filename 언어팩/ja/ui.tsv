@@ -540,3 +540,6 @@ ui:사 운 드	사 운 드	サウンド	field_menu.lua
 ui:그 래 픽	그 래 픽	画面設定	field_menu.lua
 ui:그림	그림	グラフィック	field_menu.lua
 ui:구입 후 장비	구입 후 장비	購入後装備	field_menu.lua
+ui:용어 사전	용어 사전	用語辞典	keys.lua:56
+ui:아직 알게 된 용어가 없습니다.	아직 알게 된 용어가 없습니다.	まだ知った用語がありません。	glossary.lua
+ui:↑↓ 항목   ←→ 쪽   %s·Esc 닫기	↑↓ 항목   ←→ 쪽   %s·Esc 닫기	↑↓ 項目   ←→ ページ   %s・Esc 閉じる	glossary.lua

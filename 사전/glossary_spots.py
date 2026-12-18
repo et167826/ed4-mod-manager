@@ -1,0 +1,306 @@
+r"""용어 사전 선택 대사의 자리: lua/glossary_data.lua 의 side 대사마다 그 대사를 내는 사람·조사 자리와 조건
+→ Lantern lua/glossary_spots.lua (미니맵 사전 대사 마커, lua/glossguide.lua)
+
+python -X utf8 glossary_spots.py <구4_엔진\lua\glossary_data.lua> <구4_엔진\lua\glossary_spots.lua> [<모드 묶음 DAT 폴더>]
+
+- 대사 장면(scene)의 말 걸기(talk n)·움직임(anim n)·조사(touch n) 뿌리마다 스크립트를 따라가 대사의 op 0f
+  (rec·at)에 닿는지 봄. call·open_call 은 들어갔다 나오고, op 5f 하위 스크립트는 그 레코드 처음부터.
+- 닿는 길마다 조건: if_not 을 지나면 식이 참, 뛰면 거짓. 아는 식만 조건으로 적음
+    f flag / ! → 플래그 f 켜짐 / 꺼짐,  {flag_set f} 참 → f 꺼져 있었음(처음),
+    {job_get j} s == / != → 의뢰 j 상태,  b[0x8df] x == → 맡은 의뢰,  {item_has i} → 아이템,
+    && → 둘 다(참일 때만). 그 밖의 식(이벤트 번호, 고르기 값 등)은 적지 않음(늘 맞는 것으로 봄).
+- 대사 자리마다 길 조건은 가지가 여럿일 수 있음(ways): 하나라도 맞으면 그 자리에 마커.
+- 모드 대사(at 없음)는 셋째 인자 폴더(모드를 깐 DAT, 예: 시연판 mods\scenario-restore+mistranslation)의
+  레코드에서 글로 op 0f 를 찾아 같은 식으로 따라감. 그 자리 번호는 그 묶음 기준이고, mod = 모드 id 를 적어
+  엔진은 그 모드가 깔렸을 때만 씀. 폴더가 없으면 모드 대사는 뺌.
+- 장면에 들어가자마자 저절로 나오는 대사(w7·w9 뿌리, 예: 정령의 영굴 C#45)는 말 걸 자리가 없어 뺌.
+"""
+import sys, os, re, struct
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from speakers import ed4vm
+
+MAX_STATES = 200000
+MAX_WAYS = 4
+
+
+def read_quotes(path):
+    src = open(path, encoding='utf-8').read()
+    out = []
+    for line in src.splitlines():
+        if 'side = true' not in line:
+            continue
+        g = lambda k: (re.search(k + r' = "([^"]*)"', line) or [None, None])[1]
+        at = re.search(r'at = (0x[0-9a-f]+)', line)
+        q = {'rec': g('rec'), 'scene': g('scene'), 'who': g('who'), 'mod': g('mod'), 'text': g('text'),
+             'at': int(at.group(1), 16) if at else None}
+        if (q['rec'], q['at'], q['text'] if q['mod'] else None) not in [(x['rec'], x['at'], x['text'] if x['mod'] else None) for x in out]:
+            out.append(q)
+    return out
+
+
+_recs = {}
+MOD_DIR = None
+
+
+def record(tag, mod=False):
+    key = (tag, mod)
+    if key not in _recs:
+        f, k = tag.split('#')
+        if mod:
+            old = ed4vm.BK
+            ed4vm.BK = MOD_DIR
+            try:
+                _recs[key] = dict(ed4vm.records(f)).get(int(k))
+            finally:
+                ed4vm.BK = old
+        else:
+            _recs[key] = dict(ed4vm.records(f)).get(int(k))
+    return _recs[key]
+
+
+def clean(s):
+    return re.sub(r'[\s\x00-\x1f|^]', '', s)
+
+
+def find_text(tag, text):
+    """모드 데이터에서 글이 text 로 시작하는 op 0f: (레코드, 자리), 레코드 tag 먼저, 없으면 그 파일 전체"""
+    want = clean(text)[:16]
+
+    def look(t):
+        d = record(t, True)
+        if d is None:
+            return None
+        try:
+            w = ed4vm.Dis(d).walk(list(ed4vm.scene_roots(d)) if ed4vm.is_scene(d) else [0])
+        except Exception:
+            return None
+        for a in sorted(w):
+            if d[a] == 0x0f:
+                j = d.index(0, a + 1)
+                s = re.sub(r'\x0e[^\x0e]*\x0e?', '', bytes(d[a + 1:j]).decode('cp949', 'replace'))
+                if clean(s).startswith(want):
+                    return a
+        return None
+
+    a = look(tag)
+    if a is not None:
+        return tag, a
+    f = tag.split('#')[0]
+    old = ed4vm.BK
+    ed4vm.BK = MOD_DIR
+    try:
+        ks = [k for k, d in ed4vm.records(f) if d is not None]
+    finally:
+        ed4vm.BK = old
+    for k in ks:
+        t = '%s#%d' % (f, k)
+        a = look(t)
+        if a is not None:
+            return t, a
+    return None
+
+
+def tokens(s):
+    out, i = [], 0
+    while i < len(s):
+        if s[i] == ' ':
+            i += 1
+        elif s[i] == '{':
+            j, depth = i, 0
+            while True:
+                if s[j] == '{': depth += 1
+                elif s[j] == '}':
+                    depth -= 1
+                    if depth == 0: break
+                j += 1
+            out.append(s[i:j + 1]); i = j + 1
+        else:
+            j = s.find(' ', i)
+            j = len(s) if j < 0 else j
+            out.append(s[i:j]); i = j
+    return out
+
+
+def tree(expr):
+    """Dis 식 글(RPN) → 나무, 모르면 None"""
+    st = []
+    for t in tokens(expr):
+        if t == 'end':
+            break
+        if t.startswith('{'):
+            p = t[1:-1].split()
+            st.append(('op', p[0], int(p[1], 16) if len(p) > 1 and p[1].startswith('0x') else (int(p[1]) if len(p) > 1 and p[1].isdigit() else None)))
+        elif t == 'flag':
+            st.append(('flag', st.pop()))
+        elif t == '!':
+            st.append(('not', st.pop()))
+        elif t in ('&&', '==', '!=', '<', '>', '&', '|', '+', '-', '*', '/', '%', '^'):
+            b, a = st.pop(), st.pop()
+            st.append((t, a, b))
+        elif t in ('deref', 'neg'):
+            st.append((t, st.pop()))
+        elif re.fullmatch(r'[bw]\[0x[0-9a-f]+\]', t):
+            st.append(('mem', t[0], int(t[2:-1], 16)))
+        elif re.fullmatch(r'0x[0-9a-f]+|\d+', t):
+            st.append(('const', int(t, 0)))
+        else:
+            return None
+    return st[-1] if len(st) == 1 else None
+
+
+def const(n):
+    return n[1] if n and n[0] == 'const' else None
+
+
+def terms(n, truth):
+    """식 n 이 truth 일 때의 조건들(목록), 적을 수 없으면 []"""
+    if n is None:
+        return []
+    k = n[0]
+    if k == 'flag' and const(n[1]) is not None:
+        return ['%s0x%x' % ('' if truth else '!', const(n[1]))]
+    if k == 'not':
+        return terms(n[1], not truth)
+    if k == 'op' and n[1] == 'flag_set' and n[2] is not None:
+        return ['%s0x%x' % ('!' if truth else '', n[2])]
+    if k == 'op' and n[1] == 'item_has' and n[2] is not None:
+        return ['%sitem:%d' % ('' if truth else '!', n[2])]
+    if k == '&&':
+        return terms(n[1], True) + terms(n[2], True) if truth else []
+    if k in ('==', '!=') and const(n[2]) is not None:
+        eq = (k == '==') == truth
+        a, v = n[1], const(n[2])
+        if a[0] == 'op' and a[1] == 'job_get' and a[2] is not None:
+            return ['%sjob:%d=%d' % ('' if eq else '!', a[2], v)]
+        if a[0] == 'mem' and a[2] == 0x8df:
+            return ['%staken:%d' % ('' if eq else '!', v)]
+    return []
+
+
+def contradicts(ts, t):
+    neg = t[1:] if t.startswith('!') else '!' + t
+    return neg in ts
+
+
+def ways_to(rec_tag, at, scene_tag, roots, mod=False):
+    """뿌리 (주소, 이름) 들에서 rec_tag@at 의 op 0f 까지 가는 길의 조건들: {뿌리 이름: [조건 묶음]}"""
+    found = {}
+    for root, name in roots:
+        ways = []
+        seen = set()
+        todo = [(scene_tag, root, (), ())]   # (레코드, 주소, 조건, 돌아갈 곳 [(레코드, 주소)])
+        n = 0
+        while todo and n < MAX_STATES and len(ways) < MAX_WAYS:
+            tag, a, ts, ret = todo.pop()
+            n += 1
+            key = (tag, a, ts, ret)
+            if key in seen:
+                continue
+            seen.add(key)
+            d = record(tag, mod)
+            if d is None or a >= len(d):
+                continue
+            dis = ed4vm.Dis(d)
+            try:
+                nxt, txt = dis.op(a)
+            except Exception:
+                continue
+            op = d[a]
+            if tag == rec_tag and a == at and op == 0x0f:
+                if list(ts) not in ways:
+                    ways.append(list(ts))
+                continue
+            name_ = txt.split(' ', 1)[0]
+            if op in (0x00, 0x28, 0x14):
+                if ret:
+                    (rt, ra), rest = ret[-1], ret[:-1]
+                    todo.append((rt, ra, ts, rest))
+                continue
+            if op == 0x02:
+                todo.append((tag, struct.unpack_from('<H', d, a + 1)[0], ts, ret))
+                continue
+            if op == 0x01:
+                tgt = struct.unpack_from('<H', d, nxt - 2)[0]
+                e = tree(txt[len('if_not ('):txt.rindex(')')])
+                t_true, t_false = terms(e, True), terms(e, False)
+                if not any(contradicts(ts, t) for t in t_true):
+                    todo.append((tag, nxt, tuple(sorted(set(ts) | set(t_true))), ret))
+                if not any(contradicts(ts, t) for t in t_false):
+                    todo.append((tag, tgt, tuple(sorted(set(ts) | set(t_false))), ret))
+                continue
+            if op == 0x03:
+                for t, kind in dis.targets:
+                    todo.append((tag, t, ts, ret))
+                continue
+            if op in (0x07, 0x0e) and len(ret) < 6:
+                todo.append((tag, struct.unpack_from('<H', d, a + 1)[0], ts, ret + ((tag, nxt),)))
+                continue
+            if op == 0x5f and len(ret) < 6:
+                v = struct.unpack_from('<H', d, a + 1)[0]
+                if (v >> 12) < len(ed4vm.FILES):
+                    sub = '%s#%d' % (ed4vm.FILES[v >> 12], v & 0xfff)
+                    todo.append((sub, 0, ts, ret + ((tag, nxt),)))
+                continue
+            todo.append((tag, nxt, ts, ret))
+        if ways:
+            found[name] = ways
+    return found
+
+
+def lua_str(s):
+    return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def main(data_lua, out):
+    qs = read_quotes(data_lua)
+    L = ['-- lang: dev-fields ref',
+         '-- Places of the glossary\'s side lines (lua/glossguide.lua): made by',
+         '-- 구4_도구\\사전\\glossary_spots.py from lua/glossary_data.lua and the scripts. A quote (rec, at:',
+         '-- its op 0f) and the places that say it: kind obj n (talk / animation of object n) or rec n',
+         '-- (examine record n) of scene `scene`, and the ways: lists of terms (mainguide_data\'s',
+         '-- forms, and "job:j=s" job j in state s, "taken:j" job j taken), one of which must hold.',
+         '-- A mod\'s line (mod, text: as glossary_data names it) has the places of that mod\'s data.',
+         'return {']
+    none = []
+    for q in qs:
+        mod = bool(q['mod'])
+        if mod:
+            if not MOD_DIR:
+                none.append(q); continue
+            hit = find_text(q['rec'], q['text'])
+            if hit is None:
+                none.append(q); continue
+            q['in'], q['at'] = hit
+        d = record(q['scene'], mod)
+        if d is None or not ed4vm.is_scene(d):
+            none.append(q); continue
+        roots = [(a, nm) for a, nm in ed4vm.scene_roots(d).items()
+                 if nm.startswith(('talk', 'anim', 'touch'))]
+        found = ways_to(q.get('in', q['rec']), q['at'], q['scene'], roots, mod)
+        spots = []
+        for nm, ways in sorted(found.items()):
+            kind, n = re.match(r'(talk|anim|touch)(\d+)', nm).groups()
+            kind = 'rec' if kind == 'touch' else 'obj'
+            w = ', '.join('{ ' + ', '.join(lua_str(t) for t in way) + ' }' for way in ways)
+            spots.append('{ kind = "%s", n = %s, ways = { %s } }' % (kind, n, w))
+        if not spots:
+            none.append(q); continue
+        if mod:
+            # the glossary finds a mod's line by its text: the quote is named by it
+            L.append('  { rec = %s, mod = %s, text = %s, scene = %s, who = %s, spots = {' % (
+                lua_str(q['rec']), lua_str(q['mod']), lua_str(q['text']), lua_str(q['scene']), lua_str(q['who'])))
+        else:
+            L.append('  { rec = %s, at = 0x%04x, scene = %s, who = %s, spots = {' % (
+                lua_str(q['rec']), q['at'], lua_str(q['scene']), lua_str(q['who'])))
+        for s in spots:
+            L.append('    ' + s + ',')
+        L.append('  } },')
+    L.append('}')
+    open(out, 'w', encoding='utf-8', newline='').write('\r\n'.join(L) + '\r\n')
+    print('대사', len(qs), '자리 있음', len(qs) - len(none), '못 찾음', [(q['scene'], q['who']) for q in none])
+
+
+if __name__ == '__main__':
+    if len(sys.argv) > 3:
+        MOD_DIR = sys.argv[3]
+    main(sys.argv[1], sys.argv[2])

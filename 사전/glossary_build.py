@@ -1,6 +1,7 @@
 r"""용어 사전 데이터: 용어_후보.tsv 의 넣기 = 0 줄 → Lantern lua/glossary_data.lua
 
 python -X utf8 glossary_build.py <용어_후보.tsv> <구4_엔진\lua\glossary_data.lua>
+그 뒤 glossary_spots.py 로 선택 대사의 자리(lua/glossary_spots.lua, 미니맵 사전 대사 마커)도 다시 만듦.
 
 원작 대사는 원본 백업 데이터에서 그 op 0f 가 있는 레코드·자리를 찾아 적음(엔진은 그 자리의 글을
 읽어 본 대사인지(seen.lua 키)와 보일 글(언어 표)을 얻음). 모드 대사는 자리를 모르므로 장면과 글만
@@ -15,7 +16,7 @@ op 0f 글을 줄바꿈 01·쪽 넘김 02·11 로 나눈 것(1부터), 엔진은 
 cont = true: 엔진은 앞 대사와 묶어 보임(사이 줄 없이, 왼쪽 세로 막대).
 
 갈래 칸이 '선택'인 줄(진행하면 누구나 보는 장면이 아닌 대사: 말 걸기·조사·의뢰·고르기로만 보는 것)은
-side = true: 엔진은 편의 기능 '사전 대사 마커'가 켜져 있으면 초록으로 보임.
+side = true(스토리 진행만으로는 못 보는 대사의 표시).
 
 장면 칸이 '엔딩'인 줄은 엔딩의 에필로그(한 장면에 뜨는 글 일곱 쪽) 전체: 엔진이 프로그램에서 글을
 읽고, 엔딩에서 에필로그가 나온 뒤 본 것으로 침.
@@ -193,7 +194,7 @@ def main(tsv, out):
          '-- for the op 0f of rec whose text is `text`). who: the speaker, or the book\'s title.',
          '-- text: the Korean, to find a mod\'s line by. links: a quote that, once seen, joins two',
          '-- entries (shown at the end of both). side: a line seen only by talking, looking or',
-         '-- choosing, not in a scene every play goes through (green with 사전 대사 마커).',
+         '-- choosing, not in a scene every play goes through.',
          '-- cont: the line goes on from the quote before it in the entry (the same talk).',
          'return {', '  items = {']
     texts = {}                      # 레코드 → op 0f 자리들(정렬)

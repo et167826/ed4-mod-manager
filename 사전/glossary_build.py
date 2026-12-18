@@ -15,7 +15,12 @@ op 0f 글을 줄바꿈 01·쪽 넘김 02·11 로 나눈 것(1부터), 엔진은 
 한 항목에서 바로 앞 대사와 같은 레코드의 이어진 대화(앞 대사 뒤, 사이에 다른 op 0f 가 GAP 개 이하)면
 cont = true: 엔진은 앞 대사와 묶어 보임(사이 줄 없이, 왼쪽 세로 막대). 모드 대사는 모드 언어 표의
 줄 순서로 봄(같은 장면, 사이 줄 GAP 개 이하). 모드 대사가 모드 언어 표 한 줄의 일부면 원작처럼
-lines·from·to 를 적음.
+lines·from·to 를 적음. 원작 대사 바로 뒤의 같은 장면·화자 모드 대사 일부(모드가 그 대사에 덧붙인
+쪽)도 cont.
+
+주석 칸: 그 대사 아래 회색으로 붙는 설명. 글은 lua/glossary_notes.lua(같은 폴더)에 모으고 대사엔 그
+번호(note = n): 사전 데이터는 언어 검사에서 빠지므로 글을 따로 둬서 언어 표 ui: 로 옮겨지게 함. 모드가 원고를 옮겨 고친
+대사처럼 사용자가 밝혀 두고 싶은 것만.
 
 갈래 칸이 '선택'인 줄(진행하면 누구나 보는 장면이 아닌 대사: 말 걸기·조사·의뢰·고르기로만 보는 것)은
 side = true(스토리 진행만으로는 못 보는 대사의 표시).
@@ -190,6 +195,7 @@ def main(tsv, out):
     idx = index_lines()
     items = collections.OrderedDict((n, []) for n in ORDER)
     missing = []
+    notes = []                      # 주석 글: lua/glossary_notes.lua (언어 표 ui: 로 옮겨짐)
     for r in rows:
         name = r['항목']
         if name not in items:
@@ -197,6 +203,10 @@ def main(tsv, out):
         q = {'who': r['화자'], 'text': r['대사'], 'scene': r['장면']}
         if r.get('갈래', '').strip() == '선택':
             q['side'] = True
+        if r.get('주석', '').strip():
+            if r['주석'].strip() not in notes:
+                notes.append(r['주석'].strip())
+            q['note'] = notes.index(r['주석'].strip()) + 1
         if r['장면'] == '엔딩':
             q['ending'] = True              # 엔딩 에필로그(DATA_I #0), 엔진이 글을 읽음
             q['rec'] = 'DATA_I#0'
@@ -246,6 +256,8 @@ def main(tsv, out):
             parts.append('side = true')
         if q.get('cont'):
             parts.append('cont = true')
+        if q.get('note'):
+            parts.append('note = %d' % q['note'])
         parts.append('who = %s' % lua_str(q['who']))
         parts.append('text = %s' % lua_str(q['text']))
         return ind + '{ ' + ', '.join(parts) + ' },'
@@ -259,6 +271,8 @@ def main(tsv, out):
          '-- entries (shown at the end of both). side: a line seen only by talking, looking or',
          '-- choosing, not in a scene every play goes through.',
          '-- cont: the line goes on from the quote before it in the entry (the same talk).',
+         '-- note: n of lua/glossary_notes.lua, a remark shown under the line (a mod\'s line moved',
+         '-- from the draft, ...).',
          'return {', '  items = {']
     texts = {}                      # 레코드 → op 0f 자리들(정렬)
     for k, hs in idx.items():
@@ -277,6 +291,10 @@ def main(tsv, out):
                 nb = order.get((b['rec'], ' '.join(b['text'].split())))
                 if na is not None and nb is not None and 0 < nb - na <= GAP + 1:
                     b['cont'] = True
+            elif b.get('mod') and not a.get('mod') and a['scene'] == b['scene'] and a['who'] == b['who'] \
+                    and b.get('lines'):
+                # 모드가 원작 대사에 덧붙인 쪽(같은 장면·화자, 모드 대사의 일부): 원작 대사에 이어 보임
+                b['cont'] = True
 
     for name, qs in items.items():
         if not qs:
@@ -298,6 +316,15 @@ def main(tsv, out):
     L.append('  },')
     L.append('}')
     open(out, 'w', encoding='utf-8', newline='').write('\r\n'.join(L) + '\r\n')
+    N = ['-- Notes of glossary lines (lua/glossary.lua, glossary_data.lua note = n): made by',
+         '-- 구4_도구\\사전\\glossary_build.py from the 주석 column of 용어_후보.tsv. Text of the',
+         '-- language tables (K, ui:), not the game\'s.',
+         'return {']
+    for t in notes:
+        N.append('  %s,' % lua_str(t))
+    N.append('}')
+    open(os.path.join(os.path.dirname(out), 'glossary_notes.lua'), 'w', encoding='utf-8', newline='').write(
+        '\r\n'.join(N) + '\r\n')
     print('항목', sum(1 for v in items.values() if v), '대사', sum(len(v) for v in items.values()), '못 찾음', missing)
 
 

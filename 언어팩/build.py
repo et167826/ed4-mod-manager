@@ -140,6 +140,16 @@ def jis_of(ch):
     return None
 
 
+# JIS X 0208 에 없는 글자 (마법 도감 계산식의 ²·³, 엔진 magicbook.lua 의 그림과 같음)
+def _rows(*rows): return [int(r.replace('.', '0').replace('X', '1'), 2) for r in rows] + [0] * (16 - len(rows))
+EXTRA_GLYPHS = {
+    '²': _rows('................', '..XXXX..........', '.X....X.........', '......X.........',
+               '.....X..........', '...XX...........', '..X.............', '.XXXXXX.........'),
+    '³': _rows('................', '.XXXXX..........', '.....X..........', '....XX..........',
+               '......X.........', '......X.........', '.X....X.........', '..XXXX..........'),
+}
+
+
 def glyphs(lang, codes):
     if not codes.map: return b''
     bdf = read_bdf(FONTS[lang])
@@ -149,6 +159,7 @@ def glyphs(lang, codes):
         if ch != '　':
             j = jis_of(ch)
             if j in bdf: img = bdf[j]
+            elif ch in EXTRA_GLYPHS: img = EXTRA_GLYPHS[ch]
             else: lost.append(ch)
         out += struct.pack('>H', code) + b''.join(struct.pack('>H', v) for v in img)
     if lost: print('  글꼴에 없는 글자 %d: %s' % (len(lost), ''.join(lost)))

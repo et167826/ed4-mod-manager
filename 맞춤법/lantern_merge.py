@@ -7,10 +7,8 @@
 
 출력 모드(id lantern-korean-fix):
   mod.toml          오역 수정의 [[patch]]·[[obj_name]], 말하는 사람을 나누는 [[text]] (한국어 팩으로 못 하는 것만 DAT 로)
-  lang/ko_fix.tsv   id, kind, ko, text, spell — 원본 글 키 → 고친 한국어. 맞춤법 표(kind spell) 위에 오역 수정 [[text]] 의 글
-                    (kind mistranslation, 같은 줄이면 오역 수정). lantern.ini spelling=0 은 spell 만 끈다.
-                    spell = 같은 줄에 맞춤법 고침도 있고 오역 수정이 글귀 바꾸기(mistrans_gen EXTRA)뿐일 때, 둘 다 고친 글
-                    (맞춤법을 켜면 이것, 끄면 text)
+  lang/ko_fix.tsv   id, kind, ko, text — 원본 글 키 → 고친 한국어. 맞춤법 표(kind spell) 위에 오역 수정 [[text]] 의 글
+                    (kind mistranslation, 같은 줄이면 오역 수정). lantern.ini spelling=0 은 spell 만 끈다
   lang/ja.tsv       오역 수정의 일본어 표
   lang/ko.tsv       이 모드의 DAT 가 바꾼 글의 키 (mod_lang.py)
 한국어 팩(언어팩 build.py ko)은 lang/order.txt 순서로 고침 층과 DAT 를 쌓아 뒤의 것을 쓴다.
@@ -108,25 +106,14 @@ def main():
 
     # 3) 고침 표: 맞춤법 위에 오역 수정
     fix = {}
-    for r in (r for sp in spells for r in C.read_tsv(sp)): fix[r['id']] = dict(id=r['id'], ko=r['ko'], text=r['text'], kind='spell', spell='')
-    sys.path.insert(0, TOOLS)
-    from mistrans_gen import EXTRA                   # 같은 오기 바꾸기 (위치, 옛 글귀, 새 글귀)
-    terms = {}
-    for k, a, b, _ in EXTRA: terms.setdefault(k, []).append((a, b))
-    over = 0; kept = 0; dropped = []
+    for r in (r for sp in spells for r in C.read_tsv(sp)): fix[r['id']] = dict(id=r['id'], ko=r['ko'], text=r['text'], kind='spell')
+    over = 0; dropped = []
     for r in origins:
         k = r['key']
         if k in in_dat: continue
-        new = r['ko'].rstrip(' ')
-        alt = ''                                     # 맞춤법까지 고친 글: 오역 수정이 글귀 바꾸기뿐이면 맞춤법 글에도 같은 바꾸기
-        if k in fix:
-            over += 1
-            sp = fix[k]
-            t, u = sp['ko'], sp['text']
-            for a, b in terms.get(k, []): t, u = t.replace(a, b), u.replace(a, b)
-            if terms.get(k) and t.rstrip(' ') == new and all(b in u for _, b in terms[k]): alt = u; kept += 1
+        if k in fix: over += 1
         old = fix.get(k, {}).get('ko')
-        fix[k] = dict(id=k, ko=old or '', text=new, kind='mistranslation', spell=alt)
+        fix[k] = dict(id=k, ko=old or '', text=r['ko'].rstrip(' '), kind='mistranslation')
     for k in sorted(in_dat & set(fix)):
         dropped.append(k); del fix[k]
     van = {C.text_id(s): C.ko_text(s.raw) for s in C.read_dump(os.path.join(LANGDIR, '원본_글목록.tsv'))}
@@ -137,7 +124,7 @@ def main():
     os.makedirs(os.path.join(dst, 'lang'), exist_ok=True)
     with open(os.path.join(dst, 'mod.toml'), 'w', encoding='utf-8', newline='\n') as f:
         f.write(HEADER % (MOD_ID, version) + '\n' + '\n'.join(keep))
-    C.write_tsv(os.path.join(dst, 'lang', 'ko_fix.tsv'), ['id', 'kind', 'ko', 'text', 'spell'],
+    C.write_tsv(os.path.join(dst, 'lang', 'ko_fix.tsv'), ['id', 'kind', 'ko', 'text'],
                 list(fix.values()))
     shutil.copy2(os.path.join(src, 'lang', 'ja.tsv'), os.path.join(dst, 'lang', 'ja.tsv'))
     C.write_tsv(os.path.join(dst, 'lang', 'ko.tsv'), ['id', 'where', 'text'],
@@ -146,8 +133,8 @@ def main():
     # 5) 이 모드만 빌드해 ko.tsv 키 맞추기
     dump, origins2 = build_dump(game, dst, os.path.join(tmp, 'merged'), exe)
     print(run([sys.executable, '-X', 'utf8', os.path.join(LANGDIR, 'mod_lang.py'), dst, dump, '--origins', origins2]).rstrip())
-    print('mod.toml 블록 %d/%d (text %d), ko_fix %d (오역 수정이 맞춤법을 덮음 %d, 그중 맞춤법 글도 둠 %d), DAT 쪽 글 %d, 맞춤법을 뺀 DAT 줄 %d %s' % (
-        len(keep), len(bl), len(kept_text), len(fix), over, kept, len(in_dat), len(dropped), ' '.join(dropped)))
+    print('mod.toml 블록 %d/%d (text %d), ko_fix %d (오역 수정이 맞춤법을 덮음 %d), DAT 쪽 글 %d, 맞춤법을 뺀 DAT 줄 %d %s' % (
+        len(keep), len(bl), len(kept_text), len(fix), over, len(in_dat), len(dropped), ' '.join(dropped)))
 
 
 if __name__ == '__main__':

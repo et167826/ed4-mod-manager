@@ -19,6 +19,8 @@ python -X utf8 glossary_spots.py <구4_엔진\lua\glossary_data.lua> <구4_엔�
   C#14 조사 1(문) 자리.
   초기 시나리오 복원의 엘레노아 의뢰 설명(A#21 스튜워트)은 A#22 성문 칸(모드가 넣은 조사 0)에서 장면을 넘겨
   보이므로 그 칸 자리: 의뢰를 맡았고(맡음 2) 설명 전(el_brief: 깐 묶음의 플래그 번호), 엘레노아가 일행이 아님.
+  봉인의 땅 전이문 방(G#74)은 처음 들어설 때(입구 2, 플래그 0xe01 처음) w7 이 대사를 띄우므로, 그 방으로
+  들어가는 G#74 조사 1(문) 자리.
 - {in_party c} → party:c (c 가 일행).
 """
 import sys, os, re, struct
@@ -30,8 +32,10 @@ SPIRIT_CAVE = [{'scene': 'C#14', 'kind': 'rec', 'n': 1,
                 'ways': [['!0x8b', '0x7a', '0x7b', '0x7c', '0x7d', '!0x8c']]}]
 ELEANOR_BRIEF = [{'scene': 'A#22', 'kind': 'rec', 'n': None,
                   'ways': [['job:{eleanor}=2', '!{el_brief}', '!party:5']]}]
+SEAL_GATE = [{'scene': 'G#74', 'kind': 'rec', 'n': 1, 'ways': [['!0xe01']]}]
 # (rec, scene, 모드 대사인가) → 자리들 (scene: 그 자리의 장면)
-MANUAL = {('C#45', 'C#45', False): SPIRIT_CAVE, ('A#21', 'A#21', True): ELEANOR_BRIEF}
+MANUAL = {('C#45', 'C#45', False): SPIRIT_CAVE, ('A#21', 'A#21', True): ELEANOR_BRIEF,
+          ('G#74', 'G#74', False): SEAL_GATE}
 MAX_WAYS = 4
 
 

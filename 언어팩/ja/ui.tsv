@@ -55,6 +55,7 @@ ui:모두 허용	모두 허용	全て許可	field_menu.lua:1372
 ui:모두 금지	모두 금지	全て禁止	field_menu.lua:1373
 ui:금지	금지	禁止	field_menu.lua:1379
 ui:허용	허용	許可	field_menu.lua:1379
+ui:자주	자주	多用	field_menu.lua:1395
 ui:기본(%s)	기본(%s)	標準(%s)	field_menu.lua:1386
 ui:0.5배	0.5배	0.5倍	field_menu.lua:1562
 ui:%d배	%d배	%d倍	field_menu.lua:1562

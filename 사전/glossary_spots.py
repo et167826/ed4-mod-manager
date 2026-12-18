@@ -13,13 +13,19 @@ python -X utf8 glossary_spots.py <구4_엔진\lua\glossary_data.lua> <구4_엔�
 - 모드 대사(at 없음)는 셋째 인자 폴더(모드를 깐 DAT, 예: 시연판 mods\scenario-restore+mistranslation)의
   레코드에서 글로 op 0f 를 찾아 같은 식으로 따라감. 그 자리 번호는 그 묶음 기준이고, mod = 모드 id 를 적어
   엔진은 그 모드가 깔렸을 때만 씀. 폴더가 없으면 모드 대사는 뺌.
-- 장면에 들어가자마자 저절로 나오는 대사(w7·w9 뿌리, 예: 정령의 영굴 C#45)는 말 걸 자리가 없어 뺌.
+- 장면에 들어가자마자 저절로 나오는 대사(w7·w9 뿌리)는 말 걸 자리가 없어 뺌. 다만 그 장면으로 들어가는 문을
+  손으로 적은 것(MANUAL)은 그 문 자리에 마커: 정령의 영굴 C#45 은 얼음의 신전 C#12 에 4정령을 모두 되돌린 뒤
+  처음 들어가면(C#12 w7: !0x8b 0x7a 0x7b 0x7c 0x7d !0x8c → 이벤트 0x19 → C#45) 저절로 넘어가므로, C#12 로 가는
+  C#14 조사 1(문) 자리.
 """
 import sys, os, re, struct
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from speakers import ed4vm
 
 MAX_STATES = 200000
+SPIRIT_CAVE = [{'scene': 'C#14', 'kind': 'rec', 'n': 1,
+                'ways': [['!0x8b', '0x7a', '0x7b', '0x7c', '0x7d', '!0x8c']]}]
+MANUAL = {('C#45', 'C#45'): SPIRIT_CAVE}       # (rec, scene) → 자리들 (scene: 그 자리의 장면)
 MAX_WAYS = 4
 
 
@@ -257,7 +263,8 @@ def main(data_lua, out):
          '-- Places of the glossary\'s side lines (lua/glossguide.lua): made by',
          '-- 구4_도구\\사전\\glossary_spots.py from lua/glossary_data.lua and the scripts. A quote (rec, at:',
          '-- its op 0f) and the places that say it: kind obj n (talk / animation of object n) or rec n',
-         '-- (examine record n) of scene `scene`, and the ways: lists of terms (mainguide_data\'s',
+         '-- (examine record n) of scene `scene` (a place\'s own scene: the way into the line\'s scene,',
+         '-- when it plays by itself on entering), and the ways: lists of terms (mainguide_data\'s',
          '-- forms, and "job:j=s" job j in state s, "taken:j" job j taken), one of which must hold.',
          '-- A mod\'s line (mod, text: as glossary_data names it) has the places of that mod\'s data.',
          'return {']
@@ -278,6 +285,10 @@ def main(data_lua, out):
                  if nm.startswith(('talk', 'anim', 'touch'))]
         found = ways_to(q.get('in', q['rec']), q['at'], q['scene'], roots, mod)
         spots = []
+        if not found and (q['rec'], q['scene']) in MANUAL:
+            for m in MANUAL[(q['rec'], q['scene'])]:
+                w = ', '.join('{ ' + ', '.join(lua_str(t) for t in way) + ' }' for way in m['ways'])
+                spots.append('{ scene = %s, kind = "%s", n = %d, ways = { %s } }' % (lua_str(m['scene']), m['kind'], m['n'], w))
         for nm, ways in sorted(found.items()):
             kind, n = re.match(r'(talk|anim|touch)(\d+)', nm).groups()
             kind = 'rec' if kind == 'touch' else 'obj'

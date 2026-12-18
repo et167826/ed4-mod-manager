@@ -14,7 +14,8 @@ op 0f 글을 줄바꿈 01·쪽 넘김 02·11 로 나눈 것(1부터), 엔진은 
 
 한 항목에서 바로 앞 대사와 같은 레코드의 이어진 대화(앞 대사 뒤, 사이에 다른 op 0f 가 GAP 개 이하)면
 cont = true: 엔진은 앞 대사와 묶어 보임(사이 줄 없이, 왼쪽 세로 막대). 모드 대사는 모드 언어 표의
-줄 순서로 봄(같은 장면, 사이 줄 GAP 개 이하).
+줄 순서로 봄(같은 장면, 사이 줄 GAP 개 이하). 모드 대사가 모드 언어 표 한 줄의 일부면 원작처럼
+lines·from·to 를 적음.
 
 갈래 칸이 '선택'인 줄(진행하면 누구나 보는 장면이 아닌 대사: 말 걸기·조사·의뢰·고르기로만 보는 것)은
 side = true(스토리 진행만으로는 못 보는 대사의 표시).
@@ -35,6 +36,47 @@ GAP = 3                          # 묶음: 사이에 낀 다른 대사(op 0f) �
 MOD_IDS = {'초기 시나리오 복원': 'initial-scenario-restore'}
 # 모드 대사의 묶음은 모드 언어 표(ko.tsv)의 줄 순서로 봄: 같은 장면에서 사이 줄이 GAP 개 이하
 MOD_LANG = {'initial-scenario-restore': r'D:\영웅전설 관련\모드\구4\초기시나리오_복원\lang\ko.tsv'}
+
+
+def mod_lines(mod, scene, part):
+    """part 가 모드 ko.tsv 한 줄(장면 scene)의 이어진 일부면 (첫 줄, 끝 줄) 1부터: 줄은 데이터처럼
+    {p}·\\n 으로 나눈 것({p} 바로 뒤 \\n 은 한 번), 전체이거나 아니면 None"""
+    p = MOD_LANG.get(mod)
+    if not p or not os.path.exists(p):
+        return None
+    for l in open(p, encoding='utf-8-sig').read().splitlines():
+        c = l.split('\t')
+        if len(c) < 3 or c[1] != scene:
+            continue
+        ls = [' '.join(x.split()) for x in re.split(r'\{p\}\\n|\{p\}|\\n', c[2])]
+        if ' '.join(x for x in ls if x) == part:
+            return None
+        full = re.sub(r'\s+', '', ' '.join(ls))
+        for a in range(len(ls)):
+            if not ls[a] or not part.startswith(ls[a]):
+                continue
+            for b in range(a, len(ls)):
+                got = ' '.join(x for x in ls[a:b + 1] if x)
+                if got == part:
+                    return (a + 1, b + 1) + cut_marks(full, re.sub(r'\s+', '', part))
+                if not part.startswith(got):
+                    break
+    return None
+
+
+def cut_marks(full, bare):
+    """엔진 glossary.lua cut_at 이 full 에서 bare 만 자르는 앞뒤 글: 앞은 full 에서 한 번만 나오는
+    가장 짧은 머리(6자부터), 뒤는 그 자리 뒤 처음 나오는 곳이 bare 의 끝인 가장 짧은 꼬리"""
+    start = full.find(bare)
+    k = 6
+    while k < len(bare) and full.count(bare[:k]) > 1:
+        k += 1
+    head = bare[:k]
+    a = full.find(head)
+    k = 6
+    while k < len(bare) and full.find(bare[-k:], a) + k != start + len(bare):
+        k += 1
+    return head, bare[-k:]
 
 
 def mod_order(mod):
@@ -161,6 +203,10 @@ def main(tsv, out):
         elif r.get('출처', '원작') != '원작':
             q['mod'] = MOD_IDS.get(r['출처'], r['출처'])
             q['rec'] = r['장면']
+            rng = mod_lines(q['mod'], r['장면'], r['대사'])
+            if rng:                         # 긴 모드 대사의 일부: 원작 대사의 일부처럼 줄·앞뒤 글
+                q['lines'] = rng[:2]
+                q['from'], q['to'] = rng[2:]
         else:
             hits = idx.get(r['대사'], [])
             pick = [h for h in hits if h[2] == r['장면']] or hits

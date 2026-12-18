@@ -75,7 +75,7 @@ def clean(s):
 
 
 def find_text(tag, text):
-    """모드 데이터에서 글이 text 로 시작하는 op 0f: (레코드, 자리), 레코드 tag 먼저, 없으면 그 파일 전체"""
+    """모드 데이터에서 글이 text 로 시작하거나 text 를 담은 op 0f: (레코드, 자리), 레코드 tag 먼저, 없으면 그 파일 전체"""
     want = clean(text)[:16]
 
     def look(t):
@@ -90,7 +90,7 @@ def find_text(tag, text):
             if d[a] == 0x0f:
                 j = d.index(0, a + 1)
                 s = re.sub(r'\x0e[^\x0e]*\x0e?', '', bytes(d[a + 1:j]).decode('cp949', 'replace'))
-                if clean(s).startswith(want):
+                if want in clean(s):        # 처음, 또는 긴 대사의 일부(용어 사전 lines)
                     return a
         return None
 

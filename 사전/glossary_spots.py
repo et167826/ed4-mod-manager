@@ -17,6 +17,9 @@ python -X utf8 glossary_spots.py <구4_엔진\lua\glossary_data.lua> <구4_엔�
   손으로 적은 것(MANUAL)은 그 문 자리에 마커: 정령의 영굴 C#45 은 얼음의 신전 C#12 에 4정령을 모두 되돌린 뒤
   처음 들어가면(C#12 w7: !0x8b 0x7a 0x7b 0x7c 0x7d !0x8c → 이벤트 0x19 → C#45) 저절로 넘어가므로, C#12 로 가는
   C#14 조사 1(문) 자리.
+  초기 시나리오 복원의 엘레노아 의뢰 설명(A#21 스튜워트)은 A#22 성문 칸(모드가 넣은 조사 0)에서 장면을 넘겨
+  보이므로 그 칸 자리: 의뢰를 맡았고(맡음 2) 설명 전(el_brief: 깐 묶음의 플래그 번호), 엘레노아가 일행이 아님.
+- {in_party c} → party:c (c 가 일행).
 """
 import sys, os, re, struct
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,7 +28,10 @@ from speakers import ed4vm
 MAX_STATES = 200000
 SPIRIT_CAVE = [{'scene': 'C#14', 'kind': 'rec', 'n': 1,
                 'ways': [['!0x8b', '0x7a', '0x7b', '0x7c', '0x7d', '!0x8c']]}]
-MANUAL = {('C#45', 'C#45'): SPIRIT_CAVE}       # (rec, scene) → 자리들 (scene: 그 자리의 장면)
+ELEANOR_BRIEF = [{'scene': 'A#22', 'kind': 'rec', 'n': None,
+                  'ways': [['job:{eleanor}=2', '!{el_brief}', '!party:5']]}]
+# (rec, scene, 모드 대사인가) → 자리들 (scene: 그 자리의 장면)
+MANUAL = {('C#45', 'C#45', False): SPIRIT_CAVE, ('A#21', 'A#21', True): ELEANOR_BRIEF}
 MAX_WAYS = 4
 
 
@@ -169,6 +175,8 @@ def terms(n, truth):
         return terms(n[1], not truth)
     if k == 'op' and n[1] == 'flag_set' and n[2] is not None:
         return ['%s0x%x' % ('!' if truth else '', n[2])]
+    if k == 'op' and n[1] == 'in_party' and n[2] is not None:
+        return ['%sparty:%d' % ('' if truth else '!', n[2])]
     if k == 'op' and n[1] == 'item_has' and n[2] is not None:
         return ['%sitem:%d' % ('' if truth else '!', n[2])]
     if k == '&&':
@@ -253,6 +261,34 @@ def ways_to(rec_tag, at, scene_tag, roots, mod=False):
     return found
 
 
+def eleanor_gate():
+    """깐 모드 묶음의 A#22 성문 칸: (조사 번호, el_brief 플래그, 의뢰 번호). 엘레노아 의뢰(맡음 2)와 엘레노아(5)
+    일행을 묻는 조사 → 부르는 곳의 처음 두 갈래(엘레노아 일행인가, 그다음 플래그 하나가 el_brief)"""
+    d = record('A#22', True)
+    if d is None:
+        return None
+    for a, nm in ed4vm.scene_roots(d).items():
+        if not nm.startswith('touch'):
+            continue
+        dis = ed4vm.Dis(d)
+        nx, t = dis.op(a)
+        job = re.match(r'if_not \(\{job_get (0x[0-9a-f]+)\} 2 == \{in_party 0x5\}', t)
+        if not job:
+            continue
+        nx, t = dis.op(nx)
+        if not t.startswith('open_call'):
+            continue
+        b = struct.unpack_from('<H', d, nx - 2)[0]
+        _, t = dis.op(b)
+        if not t.startswith('if_not ({in_party 0x5}'):
+            continue
+        _, t = dis.op(int(t.rsplit('@', 1)[1], 16))
+        m = re.match(r'if_not \((0x[0-9a-f]+) flag end\)', t)
+        if m:
+            return int(nm[5:]), m.group(1), int(job.group(1), 16)
+    return None
+
+
 def lua_str(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
@@ -265,7 +301,8 @@ def main(data_lua, out):
          '-- its op 0f) and the places that say it: kind obj n (talk / animation of object n) or rec n',
          '-- (examine record n) of scene `scene` (a place\'s own scene: the way into the line\'s scene,',
          '-- when it plays by itself on entering), and the ways: lists of terms (mainguide_data\'s',
-         '-- forms, and "job:j=s" job j in state s, "taken:j" job j taken), one of which must hold.',
+         '-- forms, and "job:j=s" job j in state s, "taken:j" job j taken, "party:c" c in the party),',
+         '-- one of which must hold.',
          '-- A mod\'s line (mod, text: as glossary_data names it) has the places of that mod\'s data.',
          'return {']
     none = []
@@ -285,8 +322,14 @@ def main(data_lua, out):
                  if nm.startswith(('talk', 'anim', 'touch'))]
         found = ways_to(q.get('in', q['rec']), q['at'], q['scene'], roots, mod)
         spots = []
-        if not found and (q['rec'], q['scene']) in MANUAL:
-            for m in MANUAL[(q['rec'], q['scene'])]:
+        if not found and (q['rec'], q['scene'], mod) in MANUAL:
+            for m in MANUAL[(q['rec'], q['scene'], mod)]:
+                if m['n'] is None:              # 엘레노아 의뢰 설명: 깐 묶음에서 칸·플래그를 읽음
+                    g = eleanor_gate()
+                    if g is None:
+                        continue
+                    m = dict(m, n=g[0], ways=[[t.replace('{el_brief}', g[1]).replace('{eleanor}', str(g[2]))
+                                               for t in w] for w in m['ways']])
                 w = ', '.join('{ ' + ', '.join(lua_str(t) for t in way) + ' }' for way in m['ways'])
                 spots.append('{ scene = %s, kind = "%s", n = %d, ways = { %s } }' % (lua_str(m['scene']), m['kind'], m['n'], w))
         for nm, ways in sorted(found.items()):

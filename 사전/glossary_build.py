@@ -13,7 +13,8 @@ op 0f 글을 줄바꿈 01·쪽 넘김 02·11 로 나눈 것(1부터), 엔진은 
 띄어쓰기·줄바꿈을 옮겨도 맞음. 줄 번호는 일본어 등 다른 언어에서 씀.
 
 한 항목에서 바로 앞 대사와 같은 레코드의 이어진 대화(앞 대사 뒤, 사이에 다른 op 0f 가 GAP 개 이하)면
-cont = true: 엔진은 앞 대사와 묶어 보임(사이 줄 없이, 왼쪽 세로 막대).
+cont = true: 엔진은 앞 대사와 묶어 보임(사이 줄 없이, 왼쪽 세로 막대). 모드 대사는 모드 언어 표의
+줄 순서로 봄(같은 장면, 사이 줄 GAP 개 이하).
 
 갈래 칸이 '선택'인 줄(진행하면 누구나 보는 장면이 아닌 대사: 말 걸기·조사·의뢰·고르기로만 보는 것)은
 side = true(스토리 진행만으로는 못 보는 대사의 표시).
@@ -32,6 +33,22 @@ ORDER = ['영웅', '둘가', '진실의 섬의 잊혀진 신', '4정령', '발�
 LINKS = [('둘가', '진실의 섬의 잊혀진 신', 'C#41', '도리아 교수', '진실의 섬과도 관계가')]
 GAP = 3                          # 묶음: 사이에 낀 다른 대사(op 0f) 수 한도
 MOD_IDS = {'초기 시나리오 복원': 'initial-scenario-restore'}
+# 모드 대사의 묶음은 모드 언어 표(ko.tsv)의 줄 순서로 봄: 같은 장면에서 사이 줄이 GAP 개 이하
+MOD_LANG = {'initial-scenario-restore': r'D:\영웅전설 관련\모드\구4\초기시나리오_복원\lang\ko.tsv'}
+
+
+def mod_order(mod):
+    """(장면, 공백 정리한 글) → 모드 ko.tsv 줄 번호"""
+    p = MOD_LANG.get(mod)
+    if not p or not os.path.exists(p):
+        return {}
+    out = {}
+    for n, l in enumerate(open(p, encoding='utf-8-sig').read().splitlines()):
+        c = l.split('\t')
+        if len(c) >= 3:
+            t = ' '.join(c[2].replace('{p}', ' ').replace('\\n', ' ').split())
+            out.setdefault((c[1], t), n)
+    return out
 
 
 def read_tsv(p):
@@ -201,11 +218,18 @@ def main(tsv, out):
     for k, hs in idx.items():
         for h in hs:
             texts.setdefault(h[0], set()).add(h[1])
+    mods = {}
     for qs in items.values():
         for a, b in zip(qs, qs[1:]):
             if 'at' in a and 'at' in b and a['rec'] == b['rec'] and b['at'] > a['at']:
                 between = [t for t in texts.get(a['rec'], ()) if a['at'] < t < b['at']]
                 if len(between) <= GAP and runs_on(a['rec'], a['at'], b['at']):
+                    b['cont'] = True
+            elif a.get('mod') and a.get('mod') == b.get('mod') and a['rec'] == b['rec']:
+                order = mods.setdefault(a['mod'], mod_order(a['mod']))
+                na = order.get((a['rec'], ' '.join(a['text'].split())))
+                nb = order.get((b['rec'], ' '.join(b['text'].split())))
+                if na is not None and nb is not None and 0 < nb - na <= GAP + 1:
                     b['cont'] = True
 
     for name, qs in items.items():
@@ -224,7 +248,7 @@ def main(tsv, out):
                 if q['scene'] == scene and q['who'] == who and frag in q['text']:
                     hit = q
         if hit:
-            L.append('    { a = %s, b = %s, quote = %s },' % (lua_str(a), lua_str(b), quote_lua(hit, '').rstrip(',')))
+            L.append('    { a = %s, b = %s, quote = %s },' % (lua_str(a), lua_str(b), quote_lua(dict(hit, cont=False), '').rstrip(',')))
     L.append('  },')
     L.append('}')
     open(out, 'w', encoding='utf-8', newline='').write('\r\n'.join(L) + '\r\n')

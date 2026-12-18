@@ -202,6 +202,7 @@ def build_ko(out, bundle, dump, digest):
     base = load_tables('ko')
     layers = [(-1, '언어팩', {k: r['text'] for k, r in base.items() if r.get('text')})]
     spell_only = {('언어팩', k) for k, r in base.items() if r.get('kind') == 'spell'}   # 맞춤법·띄어쓰기만: spelling=0 이면 끔
+    spell_alt = {}                                     # (층, 키) → 맞춤법까지 고친 글(ko_fix 의 spell): spelling=0 이면 text
     owner, anc = {}, {}
     for mid, d in mods:
         for r in C.read_tsv(os.path.join(d, 'ko.tsv')):
@@ -213,12 +214,13 @@ def build_ko(out, bundle, dump, digest):
             layers.append((rank.get(mid, -1), mid, {r['id']: r['text'] for r in rows_f}))
             for r in rows_f:
                 if r.get('kind') == 'spell': spell_only.add((mid, r['id']))
+                if r.get('spell'): spell_alt[(mid, r['id'])] = r['spell']
     pos, van = {}, {}                                  # 원본 자리 → (키, 바이트), (나오는 곳, 바이트) → 원본 키
     for s in C.read_dump(VANILLA):
         if not C.has_korean(s.raw): continue
         pos[C.runtime_key(s)] = (C.text_id(s), s.raw)
         if s.kind != 'D': van.setdefault((C.where_of(s), s.raw), C.text_id(s))
-    at, val, spell = {}, {}, set()                                   # 실행 위치 → {장면: 고친 글의 키 또는 None}
+    at, val, spell, alt = {}, {}, set(), {}                                   # 실행 위치 → {장면: 고친 글의 키 또는 None}
     lost, under = [], 0
     for s in C.read_dump(dump):
         if s.kind == 'D' or not C.has_korean(s.raw): continue
@@ -243,6 +245,7 @@ def build_ko(out, bundle, dump, digest):
         if b == s.raw: continue
         val[k] = b; here[s.scene] = k
         if (by, k) in spell_only: spell.add(k)
+        if (by, k) in spell_alt and C.ko_bytes(spell_alt[(by, k)]) != b: alt[k] = C.ko_bytes(spell_alt[(by, k)])
     entries = {}
     for rk, sc in at.items():                         # 장면마다 같으면 자리 하나로, 다르면 고친 장면만
         ks = set(sc.values())
@@ -252,10 +255,11 @@ def build_ko(out, bundle, dump, digest):
             if k: entries[('k:%s|%s' % (rk, scene)).encode()] = k.encode()
     for k, b in val.items(): entries[b't:' + k.encode()] = b
     for k in spell: entries[b's:' + k.encode()] = b''
+    for k, a in alt.items(): entries[b's:' + k.encode()] = a      # 맞춤법을 켜면 이 글, 끄면 t:
     entries[b'blob:digest'] = digest.encode()
     write_pack(out, entries)
-    print('ko: 고친 글 %d (맞춤법만 %d) (층 %s), 뒤 모드가 덮어 안 씀 %d, 언어 표 없는 모드가 바꾼 자리 %d -> %s' % (
-        len(val), len(spell), ', '.join('%s %d' % (m, len(t)) for _, m, t in layers if t), under, len(lost), out))
+    print('ko: 고친 글 %d (맞춤법만 %d, 맞춤법 글 따로 %d) (층 %s), 뒤 모드가 덮어 안 씀 %d, 언어 표 없는 모드가 바꾼 자리 %d -> %s' % (
+        len(val), len(spell), len(alt), ', '.join('%s %d' % (m, len(t)) for _, m, t in layers if t), under, len(lost), out))
     return entries
 
 

@@ -11,6 +11,9 @@ op 0f 글을 줄바꿈 01·쪽 넘김 02·11 로 나눈 것(1부터), 엔진은 
 시작하고 끝나야 함. 한국어 화면은 from·to(일부의 앞뒤 여섯 글자, 공백 뺌)로 자름: 맞춤법 모드가
 띄어쓰기·줄바꿈을 옮겨도 맞음. 줄 번호는 일본어 등 다른 언어에서 씀.
 
+한 항목에서 바로 앞 대사와 같은 레코드의 이어진 대화(앞 대사 뒤, 사이에 다른 op 0f 가 GAP 개 이하)면
+cont = true: 엔진은 앞 대사와 묶어 보임(사이 줄 없이, 왼쪽 세로 막대).
+
 갈래 칸이 '선택'인 줄(진행하면 누구나 보는 장면이 아닌 대사: 말 걸기·조사·의뢰·고르기로만 보는 것)은
 side = true: 엔진은 편의 기능 '사전 대사 마커'가 켜져 있으면 초록으로 보임.
 
@@ -26,6 +29,7 @@ ORDER = ['영웅', '둘가', '진실의 섬의 잊혀진 신', '4정령', '발�
          '발두스와 오크툼', '신보', '에류시온', '가가브']
 # 두 항목을 잇는 대사: 이 대사를 보면 두 항목 끝에 붙고 서로 이어짐
 LINKS = [('둘가', '진실의 섬의 잊혀진 신', 'C#41', '도리아 교수', '진실의 섬과도 관계가')]
+GAP = 3                          # 묶음: 사이에 낀 다른 대사(op 0f) 수 한도
 MOD_IDS = {'초기 시나리오 복원': 'initial-scenario-restore'}
 
 
@@ -92,6 +96,31 @@ def line_range(raw, part):
     return None
 
 
+_dis = {}
+
+
+def runs_on(rec, a, b):
+    """rec 에서 자리 a 의 대사 뒤로 b 까지 끊기지 않고 이어지는가: 사이에 end·talk_end 나 b 너머로 뛰는 jmp 없음"""
+    if rec not in _dis:
+        f, k = rec.split('#')
+        d = dict(ed4vm.records(f))[int(k)]
+        roots = list(ed4vm.scene_roots(d)) if ed4vm.is_scene(d) else [0]
+        try:
+            _dis[rec] = ed4vm.Dis(d).walk(roots)
+        except Exception:
+            _dis[rec] = {}
+    w = _dis[rec]
+    for t in sorted(x for x in w if a < x < b):
+        op = w[t][40:].split()
+        if not op:
+            continue
+        if op[0] in ('end', 'talk_end', 'abort', 'goto_scene'):
+            return False
+        if op[0] == 'jmp' and int(op[1].lstrip('@'), 16) > b:
+            return False
+    return bool(w)
+
+
 def lua_str(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
@@ -151,6 +180,8 @@ def main(tsv, out):
             parts.append('mod = %s' % lua_str(q['mod']))
         if q.get('side'):
             parts.append('side = true')
+        if q.get('cont'):
+            parts.append('cont = true')
         parts.append('who = %s' % lua_str(q['who']))
         parts.append('text = %s' % lua_str(q['text']))
         return ind + '{ ' + ', '.join(parts) + ' },'
@@ -163,7 +194,19 @@ def main(tsv, out):
          '-- text: the Korean, to find a mod\'s line by. links: a quote that, once seen, joins two',
          '-- entries (shown at the end of both). side: a line seen only by talking, looking or',
          '-- choosing, not in a scene every play goes through (green with 사전 대사 마커).',
+         '-- cont: the line goes on from the quote before it in the entry (the same talk).',
          'return {', '  items = {']
+    texts = {}                      # 레코드 → op 0f 자리들(정렬)
+    for k, hs in idx.items():
+        for h in hs:
+            texts.setdefault(h[0], set()).add(h[1])
+    for qs in items.values():
+        for a, b in zip(qs, qs[1:]):
+            if 'at' in a and 'at' in b and a['rec'] == b['rec'] and b['at'] > a['at']:
+                between = [t for t in texts.get(a['rec'], ()) if a['at'] < t < b['at']]
+                if len(between) <= GAP and runs_on(a['rec'], a['at'], b['at']):
+                    b['cont'] = True
+
     for name, qs in items.items():
         if not qs:
             continue

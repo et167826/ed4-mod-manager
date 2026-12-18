@@ -5,6 +5,10 @@ python -X utf8 glossary_build.py <용어_후보.tsv> <구4_엔진\lua\glossary_d
 원작 대사는 원본 백업 데이터에서 그 op 0f 가 있는 레코드·자리를 찾아 적음(엔진은 그 자리의 글을
 읽어 본 대사인지(seen.lua 키)와 보일 글(언어 표)을 얻음). 모드 대사는 자리를 모르므로 장면과 글만
 적고, 엔진이 그 장면 레코드에서 글이 맞는 op 0f 를 찾음.
+
+대사 칸이 원작 대사의 일부(이어진 줄들)면 그 대사를 찾아 lines = {첫 줄, 끝 줄} 을 적음: 줄은
+op 0f 글을 줄바꿈 01·쪽 넘김 02·11 로 나눈 것(1부터), 엔진은 그 줄들만 보임. 일부는 줄 경계에서
+시작하고 끝나야 함.
 """
 import sys, os, re, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -12,7 +16,7 @@ import speakers as sp
 from speakers import ed4vm
 
 ORDER = ['영웅', '둘가', '4정령', '진실의 섬의 잊혀진 신', '발두스도 오크툼도 아닌', '우연은 없다, 우주의 흐름',
-         '발두스', '오크툼', '신보', '에류시온', '가가브']
+         '발두스와 오크툼', '신보', '에류시온', '가가브']
 # 두 항목을 잇는 대사: 이 대사를 보면 두 항목 끝에 붙고 서로 이어짐
 LINKS = [('둘가', '진실의 섬의 잊혀진 신', 'C#41', '도리아 교수', '진실의 섬과도 관계가')]
 MOD_IDS = {'초기 시나리오 복원': 'initial-scenario-restore'}
@@ -40,8 +44,9 @@ def index_lines():
                 continue
             if d[a] == 0x0f:
                 j = d.find(0, a + 1)
-                s = sp.clean(bytes(d[a + 1:j]).decode('cp949', 'replace'))
-                idx[s].append((rec_tag, a, parent))
+                raw = bytes(d[a + 1:j])
+                s = sp.clean(raw.decode('cp949', 'replace'))
+                idx[s].append((rec_tag, a, parent, raw))
             if ' subscript ' in line:
                 subs.add(int(line.split('subscript ')[1].split()[0], 16))
         return subs
@@ -57,6 +62,27 @@ def index_lines():
                 if sd is not None:
                     take('%s#%d' % (sf, v & 0xfff), tag, sd, [0])
     return idx
+
+
+def raw_lines(raw):
+    """op 0f 글 → 줄들(엔진 glossary.lua 와 같이: 0x0e 지시 빼고 01·02·11 로 나눔), 각 줄 clean"""
+    raw = re.sub(rb'\x0e[^\x0e]*\x0e?', b'', raw)
+    return [sp.clean(p.decode('cp949', 'replace')) for p in re.split(rb'[\x01\x02\x11]', raw)]
+
+
+def line_range(raw, part):
+    """part 가 raw 의 이어진 줄들이면 (첫 줄, 끝 줄) 1부터, 아니면 None"""
+    ls = raw_lines(raw)
+    for a in range(len(ls)):
+        if not ls[a] or not part.startswith(ls[a]):
+            continue
+        for b in range(a, len(ls)):
+            got = ' '.join(x for x in ls[a:b + 1] if x)
+            if got == part:
+                return a + 1, b + 1
+            if not part.startswith(got):
+                break
+    return None
 
 
 def lua_str(s):
@@ -79,16 +105,29 @@ def main(tsv, out):
         else:
             hits = idx.get(r['대사'], [])
             pick = [h for h in hits if h[2] == r['장면']] or hits
+            rng = None
+            if not pick:
+                part = [h for k, hs in idx.items() if r['대사'] in k for h in hs]
+                part = [h for h in part if h[2] == r['장면']] or part
+                for h in part:
+                    rng = line_range(h[3], r['대사'])
+                    if rng:
+                        pick = [h]
+                        break
             if not pick:
                 missing.append((name, r['장면'], r['대사'][:30]))
                 continue
-            q['rec'], q['at'], q['scene'] = pick[0]
+            q['rec'], q['at'], q['scene'] = pick[0][:3]
+            if rng:
+                q['lines'] = rng
         items[name].append(q)
 
     def quote_lua(q, ind):
         parts = ['rec = %s' % lua_str(q['rec']), 'scene = %s' % lua_str(q['scene'])]
         if 'at' in q:
             parts.append('at = 0x%04x' % q['at'])
+        if 'lines' in q:
+            parts.append('lines = { %d, %d }' % q['lines'])
         if 'mod' in q:
             parts.append('mod = %s' % lua_str(q['mod']))
         parts.append('who = %s' % lua_str(q['who']))

@@ -3,7 +3,8 @@ r"""용어 사전 데이터: 용어_후보.tsv 의 넣기 = 0 줄 → Lantern lu
 python -X utf8 glossary_build.py <용어_후보.tsv> <구4_엔진\lua\glossary_data.lua>
 그 뒤 glossary_spots.py 로 선택 대사의 자리(lua/glossary_spots.lua, 미니맵 사전 대사 마커)도 다시 만듦.
 
-원작 대사는 원본 백업 데이터에서 그 op 0f 가 있는 레코드·자리를 찾아 적음(엔진은 그 자리의 글을
+모드 대사는 모드 언어 표(ko.tsv)의 번호(key)도 적음: 엔진은 언어 팩의 자리 ↔ 번호로 찾고 본 대사도 그
+번호로 봄(모드가 글을 고쳐도 그대로). 원작 대사는 원본 백업 데이터에서 그 op 0f 가 있는 레코드·자리를 찾아 적음(엔진은 그 자리의 글을
 읽어 본 대사인지(seen.lua 키)와 보일 글(언어 표)을 얻음). 모드 대사는 자리를 모르므로 장면과 글만
 적고, 엔진이 그 장면 레코드에서 글이 맞는 op 0f 를 찾음.
 
@@ -82,6 +83,24 @@ def cut_marks(full, bare):
     while k < len(bare) and full.find(bare[-k:], a) + k != start + len(bare):
         k += 1
     return head, bare[-k:]
+
+
+def mod_key(mod, scene, part):
+    """모드 대사(전체 또는 일부 part)의 모드 언어 표 번호(ko.tsv id): 엔진은 이 번호로 대사를 찾고(언어 팩의
+    자리 ↔ 번호) 본 대사인지 봄(seen.lua 의 번호 키), 글이 바뀌어도 그대로"""
+    p = MOD_LANG.get(mod)
+    if not p or not os.path.exists(p):
+        return None
+    want = re.sub(r'\s+', '', part)
+    for l in open(p, encoding='utf-8-sig').read().splitlines():
+        c = l.split('\t')
+        if len(c) < 3 or c[1] != scene:
+            continue
+        have = re.sub(r'\s+', '', c[2].replace('{p}', '').replace('\\n', ''))
+        # 그 줄의 일부, 또는 게임 대사 뒤에 모드가 붙인 쪽(그 줄이 대사 안에)
+        if want in have or (len(have) >= 12 and have in want):
+            return c[0]
+    return None
 
 
 def mod_order(mod):
@@ -213,6 +232,9 @@ def main(tsv, out):
         elif r.get('출처', '원작') != '원작':
             q['mod'] = MOD_IDS.get(r['출처'], r['출처'])
             q['rec'] = r['장면']
+            q['key'] = mod_key(q['mod'], r['장면'], r['대사'])
+            if not q['key']:
+                missing.append((name, r['장면'], r['대사'][:30] + ' (모드 번호 없음)'))
             rng = mod_lines(q['mod'], r['장면'], r['대사'])
             if rng:                         # 긴 모드 대사의 일부: 원작 대사의 일부처럼 줄·앞뒤 글
                 q['lines'] = rng[:2]
@@ -252,6 +274,8 @@ def main(tsv, out):
             parts.append('from = %s, to = %s' % (lua_str(q['from']), lua_str(q['to'])))
         if 'mod' in q:
             parts.append('mod = %s' % lua_str(q['mod']))
+        if q.get('key'):
+            parts.append('key = %s' % lua_str(q['key']))
         if q.get('side'):
             parts.append('side = true')
         if q.get('cont'):
@@ -267,9 +291,11 @@ def main(tsv, out):
          '-- the picked lines of 용어_후보.tsv. A quote is a line of the game: rec / at the record and',
          '-- offset of its op 0f in the original data; a mod\'s line has no `at` (glossary.lua looks',
          '-- for the op 0f of rec whose text is `text`). who: the speaker, or the book\'s title.',
-         '-- text: the Korean, to find a mod\'s line by. links: a quote that, once seen, joins two',
-         '-- entries (shown at the end of both). side: a line seen only by talking, looking or',
-         '-- choosing, not in a scene every play goes through.',
+         '-- key: a mod\'s line, its key in the mod\'s language table (found and known seen by it).',
+         '-- text: the Korean, to find a mod\'s line by when there is no language pack.',
+         '-- links: a quote that, once seen, joins two entries (shown at the end of both).',
+         '-- side: a line seen only by talking, looking or choosing, not in a scene every play',
+         '-- goes through.',
          '-- cont: the line goes on from the quote before it in the entry (the same talk).',
          '-- note: n of lua/glossary_notes.lua, a remark shown under the line (a mod\'s line moved',
          '-- from the draft, ...).',

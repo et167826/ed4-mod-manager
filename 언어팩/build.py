@@ -22,7 +22,6 @@ lang\\order.txt 순서로 쌓아 뒤의 것이 이긴다. 글은 CP949 그대로
         "k:<실행 위치>"        키 (같은 자리가 장면마다 다른 키면 "k:<실행 위치>|<장면>")
         "t:<키>"               그 키의 글
         "p:ds.<주소>"          키 \\0 한국어 바이트 (프로그램 문자열: 메모리가 아직 그 바이트일 때만 바꿈)
-        "s:<키>"               (ko) 맞춤법·띄어쓰기만인 고침 — lantern.ini spelling=0 이면 엔진이 뺌
         "blob:digest"          글 목록의 데이터 지문
       glyphs.bin 글자 그림(16x16): u16 코드 + 16줄 u16 — 글의 비ASCII 글자는 전용 2바이트 코드(앞 0x81~0x9F)
 """
@@ -201,7 +200,6 @@ def build_ko(out, bundle, dump, digest):
     rank = {m: i for i, m in enumerate(order)}
     base = load_tables('ko')
     layers = [(-1, '언어팩', {k: r['text'] for k, r in base.items() if r.get('text')})]
-    spell_only = {('언어팩', k) for k, r in base.items() if r.get('kind') == 'spell'}   # 맞춤법·띄어쓰기만: spelling=0 이면 끔
     owner, anc = {}, {}
     for mid, d in mods:
         for r in C.read_tsv(os.path.join(d, 'ko.tsv')):
@@ -211,14 +209,12 @@ def build_ko(out, bundle, dump, digest):
         if os.path.exists(f):
             rows_f = [r for r in C.read_tsv(f) if r.get('text')]
             layers.append((rank.get(mid, -1), mid, {r['id']: r['text'] for r in rows_f}))
-            for r in rows_f:
-                if r.get('kind') == 'spell': spell_only.add((mid, r['id']))
     pos, van = {}, {}                                  # 원본 자리 → (키, 바이트), (나오는 곳, 바이트) → 원본 키
     for s in C.read_dump(VANILLA):
         if not C.has_korean(s.raw): continue
         pos[C.runtime_key(s)] = (C.text_id(s), s.raw)
         if s.kind != 'D': van.setdefault((C.where_of(s), s.raw), C.text_id(s))
-    at, val, spell = {}, {}, set()                                   # 실행 위치 → {장면: 고친 글의 키 또는 None}
+    at, val = {}, {}                                   # 실행 위치 → {장면: 고친 글의 키 또는 None}
     lost, under = [], 0
     for s in C.read_dump(dump):
         if s.kind == 'D' or not C.has_korean(s.raw): continue
@@ -235,14 +231,13 @@ def build_ko(out, bundle, dump, digest):
             continue
         fix = None
         for r, mid, t in layers:
-            if k in t and r >= own: fix, by = t[k], mid
+            if k in t and r >= own: fix = t[k]
         if fix is None:
             if any(k in t for _, _, t in layers): under += 1
             continue
         b = C.ko_bytes(fix)
         if b == s.raw: continue
         val[k] = b; here[s.scene] = k
-        if (by, k) in spell_only: spell.add(k)
     entries = {}
     for rk, sc in at.items():                         # 장면마다 같으면 자리 하나로, 다르면 고친 장면만
         ks = set(sc.values())
@@ -251,11 +246,10 @@ def build_ko(out, bundle, dump, digest):
         for scene, k in sc.items():
             if k: entries[('k:%s|%s' % (rk, scene)).encode()] = k.encode()
     for k, b in val.items(): entries[b't:' + k.encode()] = b
-    for k in spell: entries[b's:' + k.encode()] = b''
     entries[b'blob:digest'] = digest.encode()
     write_pack(out, entries)
-    print('ko: 고친 글 %d (맞춤법만 %d) (층 %s), 뒤 모드가 덮어 안 씀 %d, 언어 표 없는 모드가 바꾼 자리 %d -> %s' % (
-        len(val), len(spell), ', '.join('%s %d' % (m, len(t)) for _, m, t in layers if t), under, len(lost), out))
+    print('ko: 고친 글 %d (층 %s), 뒤 모드가 덮어 안 씀 %d, 언어 표 없는 모드가 바꾼 자리 %d -> %s' % (
+        len(val), ', '.join('%s %d' % (m, len(t)) for _, m, t in layers if t), under, len(lost), out))
     return entries
 
 

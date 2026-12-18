@@ -544,3 +544,5 @@ ui:용어 사전	용어 사전	用語辞典	keys.lua:56
 ui:아직 알게 된 용어가 없습니다.	아직 알게 된 용어가 없습니다.	まだ知った用語がありません。	glossary.lua
 ui:↑↓ 항목   Enter 읽기   ←→ 쪽   %s·Esc 닫기	↑↓ 항목   Enter 읽기   ←→ 쪽   %s·Esc 닫기	↑↓ 項目   Enter 読む   ←→ ページ   %s・Esc 閉じる	glossary.lua
 ui:↑↓ 줄   ←→ 쪽   Esc 목록   %s 닫기	↑↓ 줄   ←→ 쪽   Esc 목록   %s 닫기	↑↓ 行   ←→ ページ   Esc 一覧   %s 閉じる	glossary.lua
+ui:사전 대사 마커	사전 대사 마커	辞典の任意台詞	settings.lua:259
+ui:초록: 말 걸기·조사·선택 대사	초록: 말 걸기·조사·선택 대사	緑：話しかけ・調べ・選択の台詞	glossary.lua:528

@@ -11,6 +11,9 @@ op 0f 글을 줄바꿈 01·쪽 넘김 02·11 로 나눈 것(1부터), 엔진은 
 시작하고 끝나야 함. 한국어 화면은 from·to(일부의 앞뒤 여섯 글자, 공백 뺌)로 자름: 맞춤법 모드가
 띄어쓰기·줄바꿈을 옮겨도 맞음. 줄 번호는 일본어 등 다른 언어에서 씀.
 
+갈래 칸이 '선택'인 줄(진행하면 누구나 보는 장면이 아닌 대사: 말 걸기·조사·의뢰·고르기로만 보는 것)은
+side = true: 엔진은 편의 기능 '사전 대사 마커'가 켜져 있으면 초록으로 보임.
+
 장면 칸이 '엔딩'인 줄은 엔딩의 에필로그(한 장면에 뜨는 글 일곱 쪽) 전체: 엔진이 프로그램에서 글을
 읽고, 엔딩에서 에필로그가 나온 뒤 본 것으로 침.
 """
@@ -103,6 +106,8 @@ def main(tsv, out):
         if name not in items:
             items[name] = []
         q = {'who': r['화자'], 'text': r['대사'], 'scene': r['장면']}
+        if r.get('갈래', '').strip() == '선택':
+            q['side'] = True
         if r['장면'] == '엔딩':
             q['ending'] = True              # 엔딩 에필로그(DATA_I #0), 엔진이 글을 읽음
             q['rec'] = 'DATA_I#0'
@@ -144,6 +149,8 @@ def main(tsv, out):
             parts.append('from = %s, to = %s' % (lua_str(q['from']), lua_str(q['to'])))
         if 'mod' in q:
             parts.append('mod = %s' % lua_str(q['mod']))
+        if q.get('side'):
+            parts.append('side = true')
         parts.append('who = %s' % lua_str(q['who']))
         parts.append('text = %s' % lua_str(q['text']))
         return ind + '{ ' + ', '.join(parts) + ' },'
@@ -154,7 +161,8 @@ def main(tsv, out):
          '-- offset of its op 0f in the original data; a mod\'s line has no `at` (glossary.lua looks',
          '-- for the op 0f of rec whose text is `text`). who: the speaker, or the book\'s title.',
          '-- text: the Korean, to find a mod\'s line by. links: a quote that, once seen, joins two',
-         '-- entries (shown at the end of both).',
+         '-- entries (shown at the end of both). side: a line seen only by talking, looking or',
+         '-- choosing, not in a scene every play goes through (green with 사전 대사 마커).',
          'return {', '  items = {']
     for name, qs in items.items():
         if not qs:

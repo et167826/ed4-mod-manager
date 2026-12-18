@@ -9,13 +9,16 @@ python -X utf8 glossary_build.py <용어_후보.tsv> <구4_엔진\lua\glossary_d
 대사 칸이 원작 대사의 일부(이어진 줄들)면 그 대사를 찾아 lines = {첫 줄, 끝 줄} 을 적음: 줄은
 op 0f 글을 줄바꿈 01·쪽 넘김 02·11 로 나눈 것(1부터), 엔진은 그 줄들만 보임. 일부는 줄 경계에서
 시작하고 끝나야 함.
+
+장면 칸이 '엔딩'인 줄은 엔딩의 에필로그(한 장면에 뜨는 글 일곱 쪽) 전체: 엔진이 프로그램에서 글을
+읽고, 엔딩에서 에필로그가 나온 뒤 본 것으로 침.
 """
 import sys, os, re, collections
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import speakers as sp
 from speakers import ed4vm
 
-ORDER = ['영웅', '둘가', '4정령', '진실의 섬의 잊혀진 신', '발두스도 오크툼도 아닌', '우연은 없다, 우주의 흐름',
+ORDER = ['영웅', '둘가', '진실의 섬의 잊혀진 신', '4정령', '발두스도 오크툼도 아닌', '우연은 없다, 우주의 흐름',
          '발두스와 오크툼', '신보', '에류시온', '가가브']
 # 두 항목을 잇는 대사: 이 대사를 보면 두 항목 끝에 붙고 서로 이어짐
 LINKS = [('둘가', '진실의 섬의 잊혀진 신', 'C#41', '도리아 교수', '진실의 섬과도 관계가')]
@@ -99,7 +102,10 @@ def main(tsv, out):
         if name not in items:
             items[name] = []
         q = {'who': r['화자'], 'text': r['대사'], 'scene': r['장면']}
-        if r.get('출처', '원작') != '원작':
+        if r['장면'] == '엔딩':
+            q['ending'] = True              # 엔딩 에필로그(DATA_I #0), 엔진이 글을 읽음
+            q['rec'] = 'DATA_I#0'
+        elif r.get('출처', '원작') != '원작':
             q['mod'] = MOD_IDS.get(r['출처'], r['출처'])
             q['rec'] = r['장면']
         else:
@@ -126,6 +132,8 @@ def main(tsv, out):
         parts = ['rec = %s' % lua_str(q['rec']), 'scene = %s' % lua_str(q['scene'])]
         if 'at' in q:
             parts.append('at = 0x%04x' % q['at'])
+        if q.get('ending'):
+            parts.append('ending = true')
         if 'lines' in q:
             parts.append('lines = { %d, %d }' % q['lines'])
         if 'mod' in q:

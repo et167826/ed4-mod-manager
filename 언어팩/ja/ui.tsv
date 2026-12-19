@@ -27,6 +27,9 @@ ui:파티는 전멸했다...	파티는 전멸했다...	一行は全滅した…	
 ui:전투에서 벗어났다.	전투에서 벗어났다.	戦闘から離脱した。	battle.lua:2551
 ui:받은 의뢰 없음	받은 의뢰 없음	受けた依頼なし	corner.lua:866
 ui:완료 - 알선소에 보고	완료 - 알선소에 보고	完了 - 斡旋所へ報告	corner.lua:882
+ui:사파이어 채굴	사파이어 채굴	サファイアの採掘	corner.lua
+ui:루비 채굴	루비 채굴	ルビーの採掘	corner.lua
+ui:아메지스트 채굴	아메지스트 채굴	アメジストの採掘	corner.lua
 ui:%s %s %d번 (MP %d)	%s %s %d번 (MP %d)	%s %s %d回 (MP %d)	field_menu.lua:699
 ui:MP가 모자라 다 회복하지 못했다.	MP가 모자라 다 회복하지 못했다.	MPが足りず、回復しきれなかった。	field_menu.lua:701
 ui:자동 회복	자동 회복	自動回復	field_menu.lua:721

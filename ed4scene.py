@@ -27,7 +27,7 @@ def enc_line(line):
     for m in CODE_RE.finditer(line):
         s = line[p:m.start()].encode('cp949')
         out += s
-        width += len(s)
+        width += len(TRAILER.sub(b'', s))
         code = bytes(int(x, 16) for x in re.split(r'[ ,]+', m.group(1)))
         if 0 in code or 1 in code or 2 in code:
             raise ValueError('특수 코드에 00·01·02 는 못 씀 (끝·줄바꿈·쪽바꿈은 pages 로): %s' % m.group(0))
@@ -35,7 +35,7 @@ def enc_line(line):
         p = m.end()
     s = line[p:].encode('cp949')
     out += s
-    width += len(s)
+    width += len(TRAILER.sub(b'', s))
     if '{' in line[p:] or '}' in line[p:]:
         raise ValueError('중괄호는 특수 코드 {14} 처럼 16진수 두 자리만: %s' % line)
     return bytes(out), width
@@ -60,7 +60,8 @@ def text_warnings(pages, max_lines=3):
 
 
 def enc_text(pages):
-    """pages = [[줄, 줄...], ...] -> 0f ... 00.  줄 안의 {14} 등은 특수 코드 (enc_line)."""
+    """pages = [[줄, 줄...], ...] -> 0f ... 00.  줄 안의 {14} 등은 특수 코드 (enc_line).
+    Lantern 빌드의 글 키(0c <키>, 쪽 끝마다 붙음)는 한 텍스트에 첫 것만, 맨 끝에 (텍스트의 키 = 첫 쪽의 키)."""
     out = bytearray(b'\x0f')
     for pi, lines in enumerate(pages):
         if pi:
@@ -70,7 +71,147 @@ def enc_text(pages):
                 out.append(0x01)
             out += enc_line(line)[0]
     out.append(0)
+    m = TRAILER.search(out)
+    if m:
+        out = TRAILER.sub(b'', out[:-1]) + m.group() + b'\0'
     return bytes(out)
+
+
+# ---- Lantern 글 키 ----
+# Lantern 빌드(ed4mm build --lantern)는 모드가 넣는 글마다 문자열 끝(00 앞)에 0c <키>(ASCII 21~7E)를 붙인다.
+# Lantern 은 그 키로 언어 표의 글을 찾고 0c <키> 는 보이지 않는다. 원작 글에는 0c 바이트가 없다. DOS 빌드는 붙이지 않는다.
+TRAILER = re.compile(rb'\x0c[\x21-\x7e]*')
+
+
+def trailer(key):
+    return b'\x0c' + key.encode('ascii')
+
+
+def keyed(text_op, key):
+    """텍스트 명령(0f ... 00) 끝에 키를 붙임 — 이미 키가 있으면 그대로."""
+    if b'\x0c' in text_op:
+        return bytes(text_op)
+    return bytes(text_op[:-1]) + trailer(key) + b'\x00'
+
+
+def keyed_as(text, key):
+    """[[text]] 가 바꾼 글: 첫 키 자리표 "=" 를 바꾸는 원래 글의 키로."""
+    m = TRAILER.search(text)
+    if m and m.group() == b'\x0c=':
+        return bytes(text[:m.start()]) + trailer(key) + bytes(text[m.end():])
+    return bytes(text)
+
+
+# 스크립트 명령의 인자 꼴 (Lantern lua/vm.lua FORMAT 과 같음): B 바이트, W 워드, O 오브젝트, V 값, E 식, J/C 주소,
+# S/T 00 으로 끝나는 문자열, * 분기표, N 길이+데이터, X 6바이트, L 선택지(4바이트 + 문자열)
+OP_FORMAT = {
+    0x00: '', 0x01: 'EJ', 0x02: 'J', 0x03: 'E*', 0x04: 'E', 0x05: 'BE', 0x06: 'VE', 0x07: 'C', 0x08: 'V', 0x09: '',
+    0x0a: 'V', 0x0b: 'V', 0x0c: '', 0x0d: '', 0x0e: 'C', 0x0f: 'T', 0x10: '', 0x11: '', 0x12: 'B', 0x13: 'B',
+    0x14: 'BWBB', 0x15: 'S', 0x16: 'OB', 0x17: '', 0x18: '', 0x19: '', 0x1a: '', 0x1b: 'W', 0x1c: '', 0x1d: 'OB',
+    0x1e: 'B', 0x1f: 'OB', 0x20: 'B', 0x21: 'C', 0x22: 'OB', 0x23: 'W', 0x24: 'WW', 0x25: 'WWW', 0x26: 'WWWW',
+    0x27: 'B', 0x28: '', 0x29: '', 0x2a: '', 0x2b: '', 0x2c: 'B', 0x2d: '', 0x2e: 'OB', 0x2f: 'OWB', 0x30: 'O',
+    0x31: '', 0x32: 'B', 0x33: 'OO', 0x34: '', 0x35: '', 0x36: 'VWWWW', 0x37: 'B', 0x38: '', 0x39: 'B', 0x3a: 'W',
+    0x3b: 'L', 0x3c: 'B', 0x3d: 'B', 0x3e: 'B', 0x3f: 'B', 0x40: 'V', 0x41: 'V', 0x42: 'B', 0x43: 'BB', 0x44: 'BB',
+    0x45: '', 0x46: 'W', 0x47: 'B', 0x48: 'N', 0x49: 'WWW', 0x4a: '', 0x4b: 'B', 0x4c: 'B', 0x4d: '', 0x4e: 'B',
+    0x4f: '', 0x50: 'W', 0x51: 'B', 0x52: 'OO', 0x53: 'B', 0x54: 'B', 0x55: 'B', 0x56: '', 0x57: '', 0x58: 'BS',
+    0x59: '', 0x5a: 'B', 0x5b: 'O', 0x5f: 'W', 0x60: '', 0x61: 'B', 0x62: '', 0x63: 'BW', 0x64: 'WW', 0x65: 'OW',
+    0x66: 'B', 0x67: 'WW', 0x68: 'V', 0x69: 'B', 0x6a: 'W', 0x6b: '', 0x6c: '', 0x6d: '', 0x6e: '', 0x6f: '',
+    0x70: 'B', 0x71: 'W', 0x72: 'W', 0x73: 'B', 0x74: 'B', 0x75: 'X', 0x76: 'O', 0x77: 'W', 0x78: 'W', 0x79: 'B',
+    0x7a: 'B', 0x7b: 'B', 0x7c: 'B', 0x7d: 'O', 0x7e: 'O', 0x7f: 'O', 0x80: 'O', 0x81: 'O', 0x82: 'O', 0x83: 'B',
+    0x84: 'B', 0x85: 'B', 0x86: 'B', 0x87: 'B', 0x88: 'W', 0x89: 'B', 0x8a: 'B', 0x8b: 'W', 0x8c: 'W', 0x8d: '',
+    0x8e: '', 0x8f: '',
+}
+EXPR_END = {0x60, 0x72, 0x73, 0x74, 0x75, 0x76, 0x77, 0x78, 0x79, 0x7a, 0x7c}
+TEXT_OPS = (0x0f, 0x15, 0x58, 0x3b)      # 화면에 글을 내는 명령 (그 문자열에 키를 붙임)
+
+
+def _skip_value(b, p):
+    v = b[p]
+    if v < 0x60:
+        return p + 1
+    if v < 0x80:
+        raise ValueError('값 %02x' % v)
+    return p + (2 if v < 0xe0 else 3)
+
+
+def _skip_expr(b, p, ends):
+    while True:
+        v = b[p]
+        if v == 0x7b:
+            p = _skip_op(b, p + 1, ends)
+        elif 0x60 <= v <= 0x7f:
+            if v in (0x7d, 0x7e, 0x7f):
+                raise ValueError('식 %02x' % v)
+            p += 1
+            if v in EXPR_END:
+                return p
+        else:
+            p = _skip_value(b, p)
+
+
+def _skip_op(b, p, ends):
+    op = b[p]
+    fmt = OP_FORMAT.get(op)
+    if fmt is None:
+        raise ValueError('명령 %02x' % op)
+    p += 1
+    for f in fmt:
+        if f in 'BO':
+            p += 1
+        elif f in 'WJC':
+            p += 2
+        elif f == 'V':
+            p = _skip_value(b, p)
+        elif f == 'E':
+            p = _skip_expr(b, p, ends)
+        elif f == '*':
+            n = b[p] | b[p + 1] << 8
+            p += 2 + 4 * n + 2
+        elif f in 'STL':
+            if f == 'L':
+                p += 4
+            z = b.index(0, p)
+            if op in TEXT_OPS and any(c >= 0x80 for c in b[p:z]):
+                ends.append(z)
+            p = z + 1
+        elif f == 'N':
+            p += 1 + b[p]
+        elif f == 'X':
+            p += 6
+    return p
+
+
+HEX_TOKEN = re.compile(r'\{@[A-Za-z_][A-Za-z0-9_]*\}|[0-9a-fA-F]{2}')
+
+
+def key_code(code, next_key):
+    """16진 스크립트 문자열({@라벨} = 2바이트)의 글 명령마다 문자열 끝에 키(next_key())를 붙인 16진 문자열.
+    명령 단위로 끝까지 읽히지 않으면 (None, 이유)."""
+    toks = HEX_TOKEN.findall(code)
+    if HEX_TOKEN.sub('', code).strip(' ,\t\r\n'):
+        return None, '16진·{@라벨} 이 아닌 것이 섞임'
+    b, at = bytearray(), []
+    for k, t in enumerate(toks):
+        n = 2 if t.startswith('{') else 1
+        b += bytes(n) if n == 2 else bytes([int(t, 16)])
+        at += [k] * n
+    ends, p = [], 0
+    try:
+        while p < len(b):
+            p = _skip_op(b, p, ends)
+    except (ValueError, IndexError) as e:
+        return None, str(e) or '명령이 끝에서 잘림'
+    if p != len(b):
+        return None, '명령이 끝에서 잘림'
+    if not ends:
+        return code, None
+    keys = [next_key() for _ in ends]
+    for z, key in reversed(list(zip(ends, keys))):
+        if key is None:
+            continue
+        k = at[z]
+        toks[k:k] = trailer(key).hex(' ').split()
+    return ' '.join(toks), None
 
 
 def flat(b):
@@ -121,6 +262,7 @@ class SceneEdit:
         self.movable = scene if movable is None else movable   # 대사를 레코드 끝으로 옮길 수 있나 (점프가 레코드 기준일 때만)
         self.text_changes = {}      # 텍스트 시작 -> {'orig','cur','back'}  ([[text]] 로 바꾼 대사)
         self.pager = None           # 대사 페이지: 바이트 -> 리소스 ID (새 레코드로 뺌). 장면이 한도를 넘을 때 빌더가 넣음
+        self.keyed = None           # Lantern 빌드: 이 레코드의 이름("A#10"). 원래 대사를 블록으로 옮길 때 원래 자리 키를 붙임
         self._n0, self._marks0 = 0, set()   # 처음(고치기 전) 오브젝트 수·스크립트 경계 — 원래 오브젝트 대화 구간은 이것으로
         if scene:
             try:
@@ -553,8 +695,8 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
         맨 앞에 끼우기 = 0f 자리에 02 <블록>, 쪽 0 앞 3바이트 이상 복사; 맨 끝 = 00 자리 앞에 00 02 <블록>, 블록 끝은 02 <e>.
         안 되는 모양(원래 쪽을 고침·순서 바꿈·쪽이 너무 짧음)이면 None."""
         orig = bytes(self.d[s:e])
-        if orig[0] != 0x0f or orig[-1] != 0 or not self.movable:
-            return None
+        if orig[0] != 0x0f or orig[-1] != 0 or not self.movable or self.keyed:
+            return None         # Lantern 빌드: 원래 쪽 조각을 블록으로 떼지 않음 (글 하나를 한 키로)
         body = orig[1:-1]
         if 0 in body:
             return None
@@ -695,6 +837,8 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
                 raise LookupError('대사가 너무 짧아 고칠 수 없음')
             body, back = self.text_body(s, e)
             tc = self.text_changes.get(s)
+            if self.keyed and not tc:
+                body = keyed(body, '%s@%04x' % (self.keyed, s))     # 옮겨도 원래 자리의 글
             if tc and tc.get('call'):
                 body = tc['call']       # [[text]] 를 대사 페이지로 뺀 대사: 블록에도 페이지 호출만
             dead = tc['dead'] if tc else (s + 3, e)

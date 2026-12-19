@@ -1,10 +1,10 @@
-"""언어팩 공통: 글 표기 ↔ 바이트, 표(tsv) 읽고 쓰기, 엔진 글 목록(--strings-dump) 읽기, 번호(ID) 정하기.
+"""언어팩 공통: 글 표기 ↔ 바이트, 표(tsv) 읽고 쓰기, 엔진 글 목록(--strings-dump) 읽기, 원본 글의 키.
 
 표기 (표의 ko·text 칸): 줄바꿈 01 = \\n, 쪽 넘김 02 = {p}\\n, {clear} 03, {erase} 04, {location} 05,
 {item} 06, {rose} 07, {name} 08, {c4} 14, {c7} 17, {c8} 18, 그 밖의 제어 바이트 {xNN}. 표 안에서 줄바꿈은
 글자 그대로 \\n 두 글자로 적는다.
 """
-import os, re, hashlib, collections
+import os, re, collections
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -85,13 +85,6 @@ def read_dump(path):
     return out
 
 
-def dump_digest(path):
-    """글 목록 첫 줄 "#digest <res.digest()>": 그 목록을 뽑은 데이터(쓰는 DAT 묶음)의 지문. 없으면 None."""
-    with open(path, encoding='ascii') as f:
-        line = f.readline().rstrip('\n').split('\t')
-    return line[1] if line[0] == '#digest' and len(line) > 1 else None
-
-
 KOREAN = re.compile(rb'[\xb0-\xc8][\xa1-\xfe]')
 
 
@@ -99,61 +92,12 @@ def has_korean(raw): return KOREAN.search(raw) is not None
 
 
 def text_id(s):
-    """원본 데이터의 글 번호: 대사 등 = 레코드@오프셋, 이름표 = 장면.n번호, 프로그램 문자열 = ds.주소, 지명 = place.번호, 몬스터 = mon.번호, 의뢰 글 = job.의뢰번호.t(제목)/a·b(설명)."""
+    """원본 데이터의 글 키: 대사 등 = 레코드@오프셋, 이름표 = 장면.n번호, 프로그램 문자열 = ds.주소, 지명 = place.번호, 몬스터 = mon.번호, 의뢰 글 = job.의뢰번호.t(제목)/a·b(설명)."""
     if s.kind == 'D': return 'ds.%04x' % s.off
     if s.kind == 'P': return 'place.%d' % s.off
     if s.kind == 'M': return 'mon.%d' % s.off
     if s.kind == 'J': return 'job.' + s.rec
     return '%s.n%d' % (s.scene, s.off) if s.kind == 'N' else '%s@%04x' % (s.rec, s.off)
-
-
-def runtime_key(s):
-    """엔진이 글을 찾는 자리: 대사 등 "<레코드>@<오프셋>", 이름표 "<장면>.n<번호>", 지명 place.<번호>,
-    몬스터 mon.<번호>, 의뢰 글 job.<오프셋>, 프로그램 문자열 ds.<주소>."""
-    if s.kind == 'J': return 'job.%x' % s.off
-    if s.kind in 'DPM': return text_id(s)
-    return '%s.n%d' % (s.scene, s.off) if s.kind == 'N' else '%s@%04x' % (s.rec, s.off)
-
-
-def where_of(s):
-    """글이 나오는 곳(모드 표 ko.tsv 의 where 칸): 대사 = 장면, 이름표 = <장면>.n, 지명 place, 몬스터 mon,
-    의뢰 글 job, 프로그램 문자열 ds.<주소>."""
-    if s.kind == 'T': return s.scene
-    if s.kind == 'N': return s.scene + '.n'
-    if s.kind == 'D': return 'ds.%04x' % s.off
-    return {'P': 'place', 'M': 'mon', 'J': 'job'}[s.kind]
-
-
-def mod_langs(bundle):
-    """설치 묶음의 모드 언어 표: <묶음>\\lang\\mods.txt 의 순서(뒤가 앞을 덮음)대로 [(모드 id, 폴더)]."""
-    d = os.path.join(bundle, 'lang')
-    p = os.path.join(d, 'mods.txt')
-    if not os.path.exists(p): return []
-    ids = [l.strip() for l in open(p, encoding='utf-8-sig') if l.strip()]
-    return [(i, os.path.join(d, i)) for i in ids if os.path.isdir(os.path.join(d, i))]
-
-
-def content_id(s):
-    """원본에 없는 한국어(모드가 넣거나 바꾼 글)의 번호: 장면:글의 해시."""
-    h = hashlib.sha1(s.raw).hexdigest()[:8]
-    return '%s:%s%s' % (s.scene, 'n' if s.kind == 'N' else '', h)
-
-
-def resolve(installed, vanilla):
-    """설치된 글마다 번호: 원본 같은 자리의 같은 글 → 그 번호, 같은 장면의 같은 글 → 그 번호(가장 앞),
-    아니면 글 자체의 번호. 반환 [(Str, id)]."""
-    def where(s): return (s.kind, s.rec) if s.kind == 'J' else (s.kind, s.rec, s.off)
-    at = {where(s): s for s in vanilla}
-    by_scene = {}
-    for s in sorted(vanilla, key=lambda s: (s.rec, s.off)):
-        by_scene.setdefault((s.kind, s.scene, s.raw), text_id(s))
-    out = []
-    for s in installed:
-        v = at.get(where(s))
-        if v is not None and v.raw == s.raw and v.scene == s.scene: i = text_id(v)
-        else: i = by_scene.get((s.kind, s.scene, s.raw)) or content_id(s)
-        out.append((s, i))
-    return out
 
 
 # ---------------------------------------------------------------- 프로그램 문자열 (ds)

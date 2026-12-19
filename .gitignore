@@ -73,13 +73,13 @@
 !언어팩/ja/
 언어팩/ja/*
 !언어팩/ja/*.tsv
+!언어팩/ja/font.bin
 !언어팩/글꼴/
 !언어팩/글꼴/shnmk16.bdf
 !언어팩/글꼴/LICENSE_shinonome.txt
-!언어팩/원본_글목록.tsv
 !언어팩/ko/
 언어팩/ko/*
-!언어팩/ko/spell.tsv
+!언어팩/ko/*.tsv
 !사전/
 사전/*
 !사전/*.py

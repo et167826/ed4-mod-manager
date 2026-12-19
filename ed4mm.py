@@ -9,9 +9,9 @@
 
 CLI:
   python ed4mm.py check   <원본 ED4 폴더> <모드 폴더> [<모드 폴더>...]
-  python ed4mm.py build   <원본 ED4 폴더> <출력 폴더> [--conf <설정.json>] [--lantern <lantern.exe>] <모드 폴더>...
+  python ed4mm.py build   <원본 ED4 폴더> <출력 폴더> [--conf <설정.json>] [--lantern] <모드 폴더>...
                      --conf: 그 설정의 text_choice(대사 충돌마다 고른 모드)로 빌드
-                     --lantern: 묶음을 쓴 뒤 그 묶음 전용 Lantern 언어 팩(lang\\ja·ko)도 만듦 (언어팩\\pack_bundle.py)
+                     --lantern: Lantern 용 묶음 — 모드 글마다 글 키를 붙이고 모드 언어 표를 lang\\ 에 (copy_langs)
   python ed4mm.py install            ed4mm_설정.json 의 게임 폴더·켜 둔 모드·순서대로 게임에 적용 (창의 "게임에 적용"과 같음)
   python ed4mm.py restore            매니저가 바꾼 DAT 를 바닐라로 되돌림
 """
@@ -19,7 +19,7 @@ import os, sys, struct, hashlib, tomllib, shutil, json, re, copy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ed4lib import decomp_record, mode0_chunk
 from ed4pack import read_archive, build_archive, compress_mode0
-from ed4scene import hook_body, body_labels, scene_signals, mem_byte, flat, enc_text_pages, norm_text_pages, text_speaker, plan_split, sub_units, SceneEdit, enc_text, enc_pages, hide_unless, talk_code, before_code, when_expr, find_texts, is_scene, text_warnings, expr_val, SpaceError
+from ed4scene import TRAILER, trailer, key_code, keyed_as, hook_body, body_labels, scene_signals, mem_byte, flat, enc_text_pages, norm_text_pages, text_speaker, plan_split, sub_units, SceneEdit, enc_text, enc_pages, hide_unless, talk_code, before_code, when_expr, find_texts, is_scene, text_warnings, expr_val, SpaceError
 
 FILES = 'ABCDEFGHIJ'                      # 장면·타일셋 DAT (DATA_A~J)
 ALL_FILES = list(FILES) + ['DATA10', 'DATA11', 'DATA12', 'DATA13']   # [[patch]] 로 고칠 수 있는 DAT 전부
@@ -304,6 +304,74 @@ class Mod:
             return x
         for a in self.FLAG_ATTRS:
             setattr(self, a, sub(self._raw[a]))
+        if self.keyed:
+            self.key_texts()
+
+    keyed = False       # Lantern 빌드 (Build 가 켬): bind_flags 뒤 글마다 키를 붙임
+    KEY_NAME = re.compile(r'^[A-Za-z0-9_.#:-]+$')
+
+    def key_texts(self):
+        """Lantern 빌드: 항목(key = "...")의 글마다 문자열 끝(00 앞)에 0c <모드 id>.<key>.<n>.
+        n = 항목 안 글의 차례 (쪽마다, 16진 코드의 글 명령마다, NPC name·책 title). 한 텍스트에 이어진 쪽들은 첫 쪽의 키
+        (enc_text). key 가 없는 항목의 글은 키 없이 들어가 Lantern 이 한국어 그대로 보임.
+        [[text]] 의 첫 쪽 = "=" (바꾸는 원래 글의 키, apply_texts) — 원래 글의 번역을 이음."""
+        self.key_warnings = []
+        for a in self.FLAG_ATTRS:
+            for x in getattr(self, a):
+                if not isinstance(x, dict):
+                    continue
+                ek = x.get('key')
+                n = [0]
+
+                def nk(ek=ek, n=n, eq=a == 'texts'):
+                    n[0] += 1
+                    if eq and n[0] == 1:
+                        return '='
+                    return '%s.%s.%d' % (self.id, ek, n[0]) if ek else None
+
+                def page(lines, nk=nk):
+                    if lines and all(isinstance(ln, str) for ln in lines):
+                        k = nk()
+                        if k:
+                            lines[-1] += '\x0c' + k
+
+                def code(c, nk=nk, x=x):
+                    new, why = key_code(c, nk)
+                    if new is None:
+                        if re.search(r'(^|\s)0f\s', c, re.I) and re.search(r'\b[bc][0-9a-f]\s+[a-f][0-9a-f]\b', c, re.I):
+                            self.key_warnings.append('%s: 16진 코드의 글에 키를 못 붙임 (%s): %s' % (x.get('key') or x.get('scene'), why, c[:60]))
+                        return c
+                    return new
+
+                def walk(v, nk=nk, page=page, code=code):
+                    if isinstance(v, dict):
+                        for k2 in list(v):
+                            w = v[k2]
+                            if k2 == 'lines' and isinstance(w, list):
+                                page(w)
+                            elif k2 in ('code', 'body', 'thread') and isinstance(w, str):
+                                v[k2] = code(w)
+                            elif k2 in ('pages', 'pages_repeat', 'body', 'thread') and isinstance(w, list):
+                                for j, it in enumerate(w):
+                                    if isinstance(it, list):
+                                        page(it)
+                                    elif isinstance(it, str):
+                                        w[j] = code(it)
+                                    else:
+                                        walk(it)
+                            elif k2 in ('expect', 'bytes', 'note', 'key', 'scene', 'scenes', 'id'):
+                                continue
+                            else:
+                                walk(w)
+                    elif isinstance(v, list):
+                        for it in v:
+                            walk(it)
+                for k2 in ('name', 'title'):
+                    if a in ('npcs', 'touches') and isinstance(x.get(k2), str) and x[k2]:
+                        k = nk()
+                        if k:
+                            x[k2] += '\x0c' + k
+                walk(x)
 
     def local_names(self):
         """local:이름 을 쓰는 (장면, 이름) 목록 (나오는 순서)."""
@@ -485,7 +553,7 @@ class Mod:
                 msgs.append(('오류', '%s: 표가 아님' % who))
                 continue
             for key in x:
-                if key not in ('id', 'scene', 'pages', 'note'):
+                if key not in ('id', 'scene', 'pages', 'note', 'key'):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
             q = x.get('id')
             if not isinstance(q, str) or not FLAG_NAME.match(q):
@@ -553,6 +621,16 @@ class Mod:
         for k in self.t:
             if k not in known:
                 msgs.append(('경고', '알 수 없는 항목 "%s" (무시됨)' % k))
+        keys = {}        # key = 글 키 이름 (Lantern 이 언어 표에서 이 항목의 글을 찾는 열쇠, DOS 빌드는 안 씀)
+        for a in self.FLAG_ATTRS:
+            for x in getattr(self, a):
+                if isinstance(x, dict) and 'key' in x:
+                    if not isinstance(x['key'], str) or not self.KEY_NAME.match(x['key']):
+                        msgs.append(('오류', 'key "%s": 영문·숫자·_ . # : - 만' % x['key']))
+                    elif x['key'] in keys:
+                        msgs.append(('오류', 'key "%s" 가 두 항목에' % x['key']))
+                    else:
+                        keys[x['key']] = True
         labels = {}      # 장면 -> 이 모드 블록(hook body·npc thread·touch pages·thread body)에 정의된 라벨 (다른 블록에서 {@이름} 으로 부름)
         for x in self.hooks + self.threads:
             if isinstance(x, dict) and isinstance(x.get('body'), list):
@@ -570,7 +648,7 @@ class Mod:
                 msgs.append(('오류', '%s: [[thread]]·[[room_enter]] 표가 아님' % who))
                 continue
             for k in x:
-                if k not in ('scene', 'body', 'signals', 'note', '_enter'):
+                if k not in ('scene', 'body', 'signals', 'note', '_enter', 'key'):
                     msgs.append(('경고', '%s: 알 수 없는 항목 "%s" (무시됨)' % (who, k)))
             if 'scene' not in x:
                 msgs.append(('오류', '%s: scene 없음' % who))
@@ -592,7 +670,7 @@ class Mod:
                 msgs.append(('오류', '%s: [[hook]] 표가 아님' % who))
                 continue
             for k in x:
-                if k not in ('scene', 'at', 'expect', 'body', 'note'):
+                if k not in ('scene', 'at', 'expect', 'body', 'note', 'key'):
                     msgs.append(('경고', '%s: 알 수 없는 항목 "%s" (무시됨)' % (who, k)))
             for k in ('scene', 'at', 'expect', 'body'):
                 if k not in x:
@@ -711,7 +789,7 @@ class Mod:
             for k in x:
                 if k == 'supersede':
                     msgs.append(('경고', '%s: supersede 는 없어짐 (무시됨) — 같은 대사를 어느 모드 것으로 쓸지는 사용자가 매니저에서 충돌마다 고름' % who))
-                elif k not in ('scene', 'scenes', 'expect', 'pages', 'all', 'note', 'speaker'):
+                elif k not in ('scene', 'scenes', 'expect', 'pages', 'all', 'note', 'speaker', 'key'):
                     msgs.append(('경고', '%s: 알 수 없는 항목 "%s" (무시됨)' % (who, k)))
             # 줄 길이 경고는 빌드 때(apply_texts) — 바닐라 원래 대사에 똑같이 있는 줄은 빼고
             msgs += [('경고', '%s: %s' % (who, w)) for w in self._warn(x.get('pages', [])) if not w.startswith('줄이 ')]
@@ -768,7 +846,7 @@ class Mod:
             if ('pages' in x) == ('code' in x):
                 msgs.append(('오류', '%s: pages 와 code 중 하나만' % who))
             for k in x:
-                if k not in ('scene', 'pos', 'z', 'size', 'flags', 'title', 'pages', 'code', 'when', 'note', 'walk', 'chain', 'room'):
+                if k not in ('scene', 'pos', 'z', 'size', 'flags', 'title', 'pages', 'code', 'when', 'note', 'walk', 'chain', 'room', 'key'):
                     msgs.append(('경고', '%s: 알 수 없는 항목 "%s" (무시됨)' % (who, k)))
             if x.get('chain') not in (None, False, True, 'instead'):
                 msgs.append(('오류', '%s: chain 은 true(대사 뒤 원본으로) 또는 "instead"(조건이 맞으면 원본 대신)' % who))
@@ -1097,7 +1175,8 @@ class Build:
         self.orig = {}          # (f, i) -> 원본 타일셋 (풀린 것)
         self.patched = {}       # (f, i) -> [(시작, 끝, 모드 이름)]  바이트 패치 범위
         self.text_owner = {}    # ((f, i), 텍스트 시작) -> [모드 이름]  [[text]]
-        self.text_origins = []  # [(모드 id, 원본 글 키 A#15@0c58 / A#30.n3, 새 한국어 바이트)] — Lantern 언어 팩이 원본 키를 잇게
+        self.lantern = False    # Lantern 빌드: 모드 글마다 키(0c <키>)를 붙이고 원래 글을 고친 것은 lang_rows 에
+        self.lang_rows = []     # Lantern 빌드: [(모드 id, 원래 글 키 A#15@0c58 / A#30.n3, 새 한국어 바이트)] — 묶음 lang\<모드 id>\ko.tsv 에 더함
         self.replaced = {}      # (f, i) -> (모드 이름, 그 모드의 압축 레코드)  고친 DAT 에서 길이까지 바뀐 레코드 통째
         self.extra = {}         # f -> {번호: 압축 레코드}  고친 DAT 에서 새로 늘어난 레코드
         self.page_scenes = set(page_scenes)   # 새 대사를 대사 페이지(새 레코드)로 뺄 장면
@@ -1177,6 +1256,8 @@ class Build:
             subs = self.subscripts()
             added = key[1] >= len(self.archive(key[0])[1])     # 모드가 [[record]] 로 덧붙인 장면 아닌 레코드 = 모드가 5f 로 부르는 보조 스크립트로 봄
             s = self.scene[key] = SceneEdit(d, scene=sc, movable=sc or key in subs or added)
+            if self.lantern:
+                s.keyed = '%s#%d' % key
             # 장면 임시 플래그는 보조 스크립트와 그것을 부르는 장면이 같이 씀 → 서로 피함
             s.peer_keys = sorted(self._callers.get(key, set()) | self._calls.get(key, set()))
             s.peer_edit = self.edit
@@ -1205,6 +1286,7 @@ class Build:
         rid = FILES.index(f) << 12 | xi
         x = SceneEdit(bytes(s.d), scene=False, movable=True)
         x.peer_keys, x.peer_edit = s.peer_keys, s.peer_edit
+        x.keyed = s.keyed           # 오프셋이 원래 레코드와 같음 → 옮긴 원래 대사의 키도 원래 레코드 자리
         tbl, ents, dflt, _ = pl['sw']
         units, mv, tramp, ret = pl['units'], pl['mv'], pl['tramp'], pl['ret']
         moved = self.split_plan[key]
@@ -1442,6 +1524,8 @@ class Build:
                             ok = False
                             continue
                         new = enc_text_pages(x['pages'], orig)
+                    vkey = '%s#%d@%04x' % (okey[0], okey[1], st)
+                    new = keyed_as(new, vkey)
                     try:
                         how = None
                         if spk_pages and orig is not None and len(new) > e - st and not s.pager:
@@ -1453,8 +1537,9 @@ class Build:
                         ok = False
                         continue
                     self.text_owner.setdefault((key, st), []).append(mod.name)
-                    seg = new[new.index(0x0f) + 1:] if 0x0f in new else new
-                    self.text_origins.append((mod.id, '%s#%d@%04x' % (key[0], key[1], st), bytes(seg[:seg.index(0)] if 0 in seg else seg)))
+                    if self.lantern:
+                        seg = new[new.index(0x0f) + 1:] if 0x0f in new else new
+                        self.lang_rows.append((mod.id, vkey, TRAILER.sub(b'', seg[:seg.index(0)] if 0 in seg else seg)))
                     self.text_by.setdefault((key, st), []).append((mod.id, mod.name, flat(new).decode('cp949', 'replace')))
                     self.note('정보', mod, '%s @%#x: %s' % (where, st, how) + (' (나눈 새 레코드 %s#%d)' % key if key != okey else ''))
                 self.mark(okey, mod, '대사 고침')
@@ -1705,7 +1790,8 @@ class Build:
             names[k] = x['name'].encode('cp949')
             at, moved = s.set_names(names)
             own[(key, k)] = mod.name
-            self.text_origins.append((mod.id, '%s.n%d' % (x['scene'], k), names[k]))
+            if self.lantern:
+                self.lang_rows.append((mod.id, '%s.n%d' % (x['scene'], k), names[k]))
             self.mark(key, mod, '이름표 %d번' % k)
             self.note('정보', mod, '%s: %s → %s (%s)' % (where, x['expect'], x['name'], '이름표를 %#x 로 옮김' % at if moved else '제자리'))
         return ok
@@ -1779,9 +1865,10 @@ class Build:
             if isinstance(desc, str):
                 desc = [desc]
             a = n * 8 + len(body)
-            t = x['title'].encode('cp949') + b'\0'
+            k = (lambda part: trailer('%s.%s.%s' % (m.id, x['id'], part))) if self.lantern else (lambda part: b'')
+            t = x['title'].encode('cp949') + k('t') + b'\0'
             it = bytes(x.get('items', []))
-            body += t + it + x.get('subtitle', '').encode('cp949') + b'\0' + b'\x01'.join(ln.encode('cp949') for ln in desc) + b'\0'
+            body += t + it + x.get('subtitle', '').encode('cp949') + k('a') + b'\0' + b'\x01'.join(ln.encode('cp949') for ln in desc) + k('b') + b'\0'
             head[q] = [a, a + len(t), a + len(t) + len(it), x.get('reward', 0)]
             self.note('정보', m, '새 의뢰 %s = 번호 %#x "%s" 보수 %d%s' % (x['id'], q, x['title'], x.get('reward', 0),
                       ', 아이템 %s' % ' '.join('%#x' % v for v in it) if it else ''))
@@ -2493,6 +2580,8 @@ class Build:
 
     def finish(self):
         """바뀐 레코드를 압축해 DAT 별로 묶음 → {f: bytes}. 같은 레코드를 여러 모드가 건드리면 알림."""
+        # DOS 메모리 한도. Lantern 은 레코드를 메모리 한 자리에 올리지 않고 바로 읽음 → 레코드 안 점프(u16)만 한도
+        scene_max, sub_max = (0xffff, 0xffff) if self.lantern else (SCENE_MAX, SUB_MAX)
         for key, at, fn, lab in getattr(self, 'walk_fix', []):     # [[talk]] pages 걷기: 이어 받는 블록 → 대사 블록 안 라벨
             d = self.scene[key].d
             assert bytes(d[at:at + 6]) == bytes.fromhex('04 c4 35 00 72 02'), '걷기 이어 받기 블록 자리가 어긋남'
@@ -2507,13 +2596,13 @@ class Build:
         for (f, i) in self.touch:
             if i >= len(self.archive(f)[1]):        # 덧붙인 새 레코드를 고친 것 → 다시 압축해 extra 로
                 d = bytes(self.scene[(f, i)].d if (f, i) in self.scene else self.work[(f, i)])
-                if (f, i) in self.scene and self.scene[(f, i)].scene and len(d) > SCENE_MAX:
+                if (f, i) in self.scene and self.scene[(f, i)].scene and len(d) > scene_max:
                     self.over.add((f, i))
                     self.note('오류', None, '%s#%d 장면 크기 %d바이트 — 원본 최대(%d) 초과: 스택과 겹칠 수 있음'
                               % (f, i, len(d), SCENE_MAX))
                     continue
                 ed = self.scene.get((f, i))
-                if ed is not None and not ed.scene and len(d) > SUB_MAX and d != decomp_record(self.extra[f][i][1]):
+                if ed is not None and not ed.scene and len(d) > sub_max and d != decomp_record(self.extra[f][i][1]):
                     self.note('오류', None, '%s#%d 보조 스크립트 크기 %d바이트 — 원본 최대(%d) 초과' % (f, i, len(d), SUB_MAX))
                     continue
                 x = self.extra[f][i]
@@ -2533,7 +2622,7 @@ class Build:
                 else:
                     changed.setdefault(f, {})[i] = d
                 continue
-            if (f, i) in self.scene and self.scene[(f, i)].scene and len(d) > SCENE_MAX:
+            if (f, i) in self.scene and self.scene[(f, i)].scene and len(d) > scene_max:
                 self.over.add((f, i))
                 self.note('오류', None, '%s#%d 장면 크기 %d바이트 — 원본 최대(%d) 초과: 스택과 겹칠 수 있음'
                           % (f, i, len(d), SCENE_MAX))
@@ -2544,7 +2633,7 @@ class Build:
                 if not ed.movable and len(d) != n0:
                     self.note('오류', None, '%s#%d 읽는 방식을 모르는 레코드의 크기가 바뀜' % (f, i))
                     continue
-                if ed.movable and len(d) > max(SUB_MAX, n0):
+                if ed.movable and len(d) > max(sub_max, n0):
                     self.sub_over.add((f, i))
                     self.note('오류', None, '%s#%d 보조 스크립트 크기 %d바이트 — 원본 최대(%d) 초과' % (f, i, len(d), SUB_MAX))
                     continue
@@ -2561,7 +2650,7 @@ class Build:
                 del changed[f][i]
         for key, ((f, xi), x) in self.split_x.items():
             xd = bytes(x.d)
-            if len(xd) > SUB_MAX:
+            if len(xd) > sub_max:
                 self.note('오류', None, '%s#%d 에서 나눈 새 레코드 #%d 크기 %d바이트 — 원본 최대(%d) 초과' % (key[0], key[1], xi, len(xd), SUB_MAX))
             self.extra[f][xi] = (self.extra[f][xi][0], compress_mode0(xd))
         for f in self.extra:
@@ -2625,15 +2714,16 @@ def needed_files(mods):
     return need
 
 
-LAST_TEXT_ORIGINS = []       # 마지막 build 의 [(모드 id, 원본 글 키, 새 한국어 바이트)] (Build.text_origins)
+LAST_LANG_ROWS = []          # 마지막 Lantern build 의 [(모드 id, 원래 글 키, 새 한국어 바이트)] (Build.lang_rows)
 LAST_TEXT_CONFLICTS = []     # 마지막 build 의 [[text]] 충돌 [dict(cid, scene, expect, mods=[(id, 이름, 새 대사)])] — 창이 선택을 받음
 
 
-def build(vanilla_dir, mods, text_choice=None):
+def build(vanilla_dir, mods, text_choice=None, lantern=False):
     """mods 를 순서대로 적용 → (DAT 딕셔너리, 보고 목록, 성공 여부).
     text_choice = 사용자 설정 {"A#27@0x1a7": 모드 id}: 같은 대사를 여러 모드가 [[text]] 로 고칠 때 대사마다 쓸 모드.
     고르지 않은 충돌은 [충돌]로 멈추고 LAST_TEXT_CONFLICTS 에 남김.
-    장면이 한도(SCENE_MAX)를 넘으면 그 장면의 새 대사를 대사 페이지(같은 파일 끝 새 레코드, op 5f 로 부름)로 빼고 다시 빌드."""
+    장면이 한도(SCENE_MAX)를 넘으면 그 장면의 새 대사를 대사 페이지(같은 파일 끝 새 레코드, op 5f 로 부름)로 빼고 다시 빌드.
+    lantern = Lantern 용 묶음: 모드 글마다 글 키(0c <키>)를 붙이고 원래 글을 고친 것은 LAST_LANG_ROWS 에 (copy_langs 가 씀)."""
     page = set()
     for m in mods:
         for sc in m.page:
@@ -2642,22 +2732,22 @@ def build(vanilla_dir, mods, text_choice=None):
                 page.add((file_key(f), int(i)))
             except ValueError:
                 pass
-    dats, report, ok, b = _build(vanilla_dir, mods, page, text_choice)
+    dats, report, ok, b = _build(vanilla_dir, mods, page, text_choice, lantern=lantern)
     if b is not None and b.over and not b.over <= page:
         again = page | b.over
-        dats, report, ok, b = _build(vanilla_dir, mods, again, text_choice)
+        dats, report, ok, b = _build(vanilla_dir, mods, again, text_choice, lantern=lantern)
         report.insert(0, ('정보', '', '장면 한도를 넘어 새 대사를 대사 페이지로 뺌: %s' % ', '.join('%s#%d' % k for k in sorted(again))))
     if b is not None and b.sub_over:
         split, why = auto_split(b)
         if split:
-            dats, report, ok, b = _build(vanilla_dir, mods, page | b.page_scenes, text_choice, split)
+            dats, report, ok, b = _build(vanilla_dir, mods, page | b.page_scenes, text_choice, split, lantern=lantern)
             report.insert(0, ('정보', '', '보조 스크립트 한도를 넘어 고친 시작점을 새 레코드로 나눔: %s' % ', '.join(
                 '%s#%d(%s)' % (k + (', '.join('%#x' % v for v in sorted(vs)),)) for k, vs in sorted(split.items()))))
         report += [('오류', '', w) for w in why]
     if b is not None and getattr(b, 'pages', 0):
         report.append(('정보', '', '대사 페이지 %d개 (%d바이트) — 장면: %s' % (b.pages, b.page_bytes, ', '.join('%s#%d' % k for k in sorted(b.page_scenes)))))
     LAST_TEXT_CONFLICTS[:] = getattr(b, 'text_conflicts', []) if b is not None else []
-    LAST_TEXT_ORIGINS[:] = getattr(b, 'text_origins', []) if b is not None else []
+    LAST_LANG_ROWS[:] = getattr(b, 'lang_rows', []) if b is not None else []
     return dats, report, ok
 
 
@@ -3202,12 +3292,13 @@ def auto_split(b):
     return split, why
 
 
-def _build(vanilla_dir, mods, page_scenes, text_choice=None, split=None):
+def _build(vanilla_dir, mods, page_scenes, text_choice=None, split=None, lantern=False):
     for f in sorted(needed_files(mods)):
         p = os.path.join(vanilla_dir, dat_name(f))
         if not os.path.exists(p):
             return {}, [('오류', '', '원본 폴더에 %s 없음' % dat_name(f))], False, None
     b = Build(vanilla_dir, page_scenes)
+    b.lantern = lantern
     b.split_plan = dict(split or {})
     b.text_choice = dict(text_choice or {})
     b.mods_by_id = {m.id: m for m in mods}
@@ -3223,6 +3314,12 @@ def _build(vanilla_dir, mods, page_scenes, text_choice=None, split=None):
             if c in ids:
                 b.note('충돌', m, '"%s"와 같이 쓰면 안 된다고 적혀 있음' % c)
     good = [m for m in mods if b.check(m)]
+    for m in mods:
+        was, m.keyed = m.keyed, lantern and m in good
+        if m.keyed or was:
+            m.bind_flags(*m._binding)        # Lantern 빌드: 글 키를 붙여 다시 (앞 빌드에서 붙였으면 떼고)
+        for w in getattr(m, 'key_warnings', []) if m.keyed else []:
+            b.note('경고', m, w)
     for m in good:              # 고친 DAT 통째(다른 사람 모드)를 가장 먼저: 그 위에 mod.toml 항목이 글귀로 찾아 붙음
         b.apply_dats(m)
     b.assign_sprites(good)
@@ -3332,27 +3429,29 @@ class Installer:
 
 
 def copy_langs(mods, out):
-    """모드의 언어 표(모드 폴더 lang\\*.tsv: ko.tsv 는 모드 글의 키와 한국어, <언어>.tsv 는 번역)를 묶음의
-    lang\\<모드 id>\\ 로, 언어 표가 있는 모드의 순서를 lang\\mods.txt 로 (Lantern 언어 팩 도구 언어팩\\build.py --mods).
-    lang\\order.txt = 모든 모드의 순서(뒤가 우선), lang\\text_origins.tsv = [[text]]·[[obj_name]] 이 바꾼 원본 글
-    (mod, key = 원본 글 키, ko = 새 한국어): 모드가 고친 원본 줄은 원본 키를 잇는다 (mod_lang.py, build.py)."""
-    d = os.path.join(out, 'lang')
-    os.makedirs(d, exist_ok=True)
-    open(os.path.join(d, 'order.txt'), 'w', encoding='utf-8').write(''.join(m.id + '\n' for m in mods))
+    """Lantern 묶음의 언어 표: 모드마다 lang\\<모드 id>\\<언어>.tsv (id, text), 순서는 lang\\mods.txt (뒤가 우선).
+    ko.tsv = Lantern 빌드가 원래 글을 고친 것([[text]]·[[obj_name]]: 원래 글 키 → 새 한국어) 다음에 모드 폴더 lang\\ko.tsv.
+    다른 언어 = 모드 폴더 lang\\<언어>.tsv 그대로."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '언어팩'))
     import lang_common as LC
-    LC.write_tsv(os.path.join(d, 'text_origins.tsv'), ['mod', 'key', 'ko'],
-                 [dict(mod=m, key=k, ko=LC.ko_text(b)) for m, k, b in LAST_TEXT_ORIGINS])
+    d = os.path.join(out, 'lang')
+    rows = {}
+    for mid, key, raw in LAST_LANG_ROWS:
+        rows.setdefault(mid, []).append(dict(id=key, text=LC.ko_text(raw)))
     ids = []
     for m in mods:
         src = os.path.join(m.folder, 'lang')
-        if not os.path.isdir(src):
+        files = sorted(f for f in os.listdir(src) if f.endswith('.tsv')) if os.path.isdir(src) else []
+        if not files and m.id not in rows:
             continue
         dst = os.path.join(d, m.id)
         os.makedirs(dst, exist_ok=True)
-        for f in sorted(os.listdir(src)):
-            if f.endswith('.tsv'):
-                shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
+        if 'ko.tsv' not in files and m.id in rows:
+            files.append('ko.tsv')
+        for f in files:
+            have = LC.read_tsv(os.path.join(src, f))
+            got = (rows.get(m.id, []) if f == 'ko.tsv' else []) + [dict(id=r.get('id', ''), text=r.get('text', '')) for r in have]
+            LC.write_tsv(os.path.join(dst, f), ['id', 'text'], got)
         ids.append(m.id)
     if ids:
         open(os.path.join(d, 'mods.txt'), 'w', encoding='utf-8').write('\n'.join(ids) + '\n')
@@ -3405,25 +3504,24 @@ def main(argv):
         if k not in argv: return None
         i = argv.index(k); v = argv[i + 1]; argv = argv[:i] + argv[i + 2:]
         return v
-    lantern, conf = opt('--lantern'), opt('--conf')
+    lantern = '--lantern' in argv
+    argv = [a for a in argv if a != '--lantern']
+    conf = opt('--conf')
     choice = json.load(open(conf, encoding='utf-8')).get('text_choice', {}) if conf else None
     if cmd == 'build':
         out, folders = argv[2], argv[3:]
     else:
         out, folders = None, argv[2:]
     mods = [Mod(d) for d in folders]
-    dats, report, ok = build(src, mods, choice)
+    dats, report, ok = build(src, mods, choice, lantern=lantern)
     print_report(report)
     if cmd == 'build' and ok:
         os.makedirs(out, exist_ok=True)
         for f, data in dats.items():
             open(os.path.join(out, dat_name(f)), 'wb').write(data)
             print('출력', os.path.join(out, dat_name(f)))
-        copy_langs(mods, out)
         if lantern:
-            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '언어팩'))
-            import pack_bundle
-            pack_bundle.build_packs(src, out, lantern)
+            copy_langs(mods, out)
     print('결과:', '성공' if ok else '실패', '/ 바뀌는 파일:', ', '.join(dat_name(f) for f in sorted(dats)) or '없음')
     return 0 if ok else 1
 

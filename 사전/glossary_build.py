@@ -3,8 +3,8 @@ r"""용어 사전 데이터: 용어_후보.tsv 의 넣기 = 0 줄 → Lantern lu
 python -X utf8 glossary_build.py <용어_후보.tsv> <구4_엔진\lua\glossary_data.lua>
 그 뒤 glossary_spots.py 로 선택 대사의 자리(lua/glossary_spots.lua, 미니맵 사전 대사 마커)도 다시 만듦.
 
-모드 대사는 모드 언어 표(ko.tsv)의 번호(key)도 적음: 엔진은 언어 팩의 자리 ↔ 번호로 찾고 본 대사도 그
-번호로 봄(모드가 글을 고쳐도 그대로). 원작 대사는 원본 백업 데이터에서 그 op 0f 가 있는 레코드·자리를 찾아 적음(엔진은 그 자리의 글을
+모드 대사는 모드 언어 표(lang\ja.tsv 의 id)의 열쇠(key)도 적음: 엔진은 데이터에서 그 열쇠가 붙은 글을 찾고 본
+대사도 그 열쇠로 봄(모드가 글을 고쳐도 그대로). 원작 대사는 원본 백업 데이터에서 그 op 0f 가 있는 레코드·자리를 찾아 적음(엔진은 그 자리의 글을
 읽어 본 대사인지(seen.lua 키)와 보일 글(언어 표)을 얻음). 모드 대사는 자리를 모르므로 장면과 글만
 적고, 엔진이 그 장면 레코드에서 글이 맞는 op 0f 를 찾음.
 
@@ -40,21 +40,30 @@ ORDER = ['영웅', '둘가', '진실의 섬의 잊혀진 신', '4정령', '발�
 LINKS = [('둘가', '진실의 섬의 잊혀진 신', 'C#41', '도리아 교수', '진실의 섬과도 관계가')]
 GAP = 3                          # 묶음: 사이에 낀 다른 대사(op 0f) 수 한도
 MOD_IDS = {'초기 시나리오 복원': 'initial-scenario-restore'}
-# 모드 대사의 묶음은 모드 언어 표(ko.tsv)의 줄 순서로 봄: 같은 장면에서 사이 줄이 GAP 개 이하
-MOD_LANG = {'initial-scenario-restore': r'D:\영웅전설 관련\모드\구4\초기시나리오_복원\lang\ko.tsv'}
+# 모드 언어 표: 칸 id(글의 열쇠), ko(한국어). 모드 대사의 묶음은 이 표의 줄 순서로 봄: 같은 장면에서 사이 줄이 GAP 개 이하
+MOD_LANG = {'initial-scenario-restore': r'D:\영웅전설 관련\모드\구4\초기시나리오_복원\lang\ja.tsv'}
+
+
+def mod_table(mod):
+    """모드 언어 표의 줄 [(열쇠, 장면, 한국어)]: 장면은 열쇠의 <모드 id>. 다음(A#21.event1.14 → A#21)"""
+    p = MOD_LANG.get(mod)
+    if not p or not os.path.exists(p):
+        return []
+    return [(r['id'], re.match(r'[A-Z]#\d+|', r['id'].removeprefix(mod + '.')).group(0), r['ko'])
+            for r in read_tsv(p)]
+
+
+def rows_for(mod, scene):
+    """장면 scene 의 줄 먼저, 그다음 나머지(장면이 부르는 서브스크립트의 글은 열쇠가 그 레코드)"""
+    rows = mod_table(mod)
+    return [r for r in rows if r[1] == scene] + [r for r in rows if r[1] != scene]
 
 
 def mod_lines(mod, scene, part):
-    """part 가 모드 ko.tsv 한 줄(장면 scene)의 이어진 일부면 (첫 줄, 끝 줄) 1부터: 줄은 데이터처럼
+    """part 가 모드 언어 표 한 줄(장면 scene)의 이어진 일부면 (첫 줄, 끝 줄) 1부터: 줄은 데이터처럼
     {p}·\\n 으로 나눈 것({p} 바로 뒤 \\n 은 한 번), 전체이거나 아니면 None"""
-    p = MOD_LANG.get(mod)
-    if not p or not os.path.exists(p):
-        return None
-    for l in open(p, encoding='utf-8-sig').read().splitlines():
-        c = l.split('\t')
-        if len(c) < 3 or c[1] != scene:
-            continue
-        ls = [' '.join(x.split()) for x in re.split(r'\{p\}\\n|\{p\}|\\n', c[2])]
+    for _, _, ko in rows_for(mod, scene):
+        ls = [' '.join(x.split()) for x in re.split(r'\{p\}\\n|\{p\}|\\n', ko)]
         if ' '.join(x for x in ls if x) == part:
             return None
         full = re.sub(r'\s+', '', ' '.join(ls))
@@ -86,34 +95,22 @@ def cut_marks(full, bare):
 
 
 def mod_key(mod, scene, part):
-    """모드 대사(전체 또는 일부 part)의 모드 언어 표 번호(ko.tsv id): 엔진은 이 번호로 대사를 찾고(언어 팩의
-    자리 ↔ 번호) 본 대사인지 봄(seen.lua 의 번호 키), 글이 바뀌어도 그대로"""
-    p = MOD_LANG.get(mod)
-    if not p or not os.path.exists(p):
-        return None
+    """모드 대사(전체 또는 일부 part)의 모드 언어 표 열쇠: 엔진은 이 열쇠로 대사를 찾고
+    본 대사인지 봄(seen.lua), 글이 바뀌어도 그대로"""
     want = re.sub(r'\s+', '', part)
-    for l in open(p, encoding='utf-8-sig').read().splitlines():
-        c = l.split('\t')
-        if len(c) < 3 or c[1] != scene:
-            continue
-        have = re.sub(r'\s+', '', c[2].replace('{p}', '').replace('\\n', ''))
+    for key, at, ko in rows_for(mod, scene):
+        have = re.sub(r'\s+', '', ko.replace('{p}', '').replace('\\n', ''))
         # 그 줄의 일부, 또는 게임 대사 뒤에 모드가 붙인 쪽(그 줄이 대사 안에)
-        if want in have or (len(have) >= 12 and have in want):
-            return c[0]
+        if want in have or (at == scene and len(have) >= 12 and have in want):
+            return key
     return None
 
 
 def mod_order(mod):
-    """(장면, 공백 정리한 글) → 모드 ko.tsv 줄 번호"""
-    p = MOD_LANG.get(mod)
-    if not p or not os.path.exists(p):
-        return {}
+    """(장면, 공백 정리한 글) → 모드 언어 표 줄 번호"""
     out = {}
-    for n, l in enumerate(open(p, encoding='utf-8-sig').read().splitlines()):
-        c = l.split('\t')
-        if len(c) >= 3:
-            t = ' '.join(c[2].replace('{p}', ' ').replace('\\n', ' ').split())
-            out.setdefault((c[1], t), n)
+    for n, (_, scene, ko) in enumerate(mod_table(mod)):
+        out.setdefault((scene, ' '.join(ko.replace('{p}', ' ').replace('\\n', ' ').split())), n)
     return out
 
 
@@ -234,7 +231,7 @@ def main(tsv, out):
             q['rec'] = r['장면']
             q['key'] = mod_key(q['mod'], r['장면'], r['대사'])
             if not q['key']:
-                missing.append((name, r['장면'], r['대사'][:30] + ' (모드 번호 없음)'))
+                missing.append((name, r['장면'], r['대사'][:30] + ' (모드 열쇠 없음)'))
             rng = mod_lines(q['mod'], r['장면'], r['대사'])
             if rng:                         # 긴 모드 대사의 일부: 원작 대사의 일부처럼 줄·앞뒤 글
                 q['lines'] = rng[:2]
@@ -292,7 +289,7 @@ def main(tsv, out):
          '-- offset of its op 0f in the original data; a mod\'s line has no `at` (glossary.lua looks',
          '-- for the op 0f of rec whose text is `text`). who: the speaker, or the book\'s title.',
          '-- key: a mod\'s line, its key in the mod\'s language table (found and known seen by it).',
-         '-- text: the Korean, to find a mod\'s line by when there is no language pack.',
+         '-- text: the Korean, to find a mod\'s line by when the data has none with its key.',
          '-- links: a quote that, once seen, joins two entries (shown at the end of both).',
          '-- side: a line seen only by talking, looking or choosing, not in a scene every play',
          '-- goes through.',

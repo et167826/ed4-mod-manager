@@ -8,7 +8,7 @@ python -X utf8 glossary_spots.py <구4_엔진\lua\glossary_data.lua> <구4_엔�
 - 닿는 길마다 조건: if_not 을 지나면 식이 참, 뛰면 거짓. 아는 식만 조건으로 적음
     f flag / ! → 플래그 f 켜짐 / 꺼짐,  {flag_set f} 참 → f 꺼져 있었음(처음),
     {job_get j} s == / != → 의뢰 j 상태,  b[0x8df] x == → 맡은 의뢰,  {item_has i} → 아이템,
-    && → 둘 다(참일 때만). 그 밖의 식(이벤트 번호, 고르기 값 등)은 적지 않음(늘 맞는 것으로 봄).
+    && → 참이면 둘 다, 거짓이면 어느 한쪽이 거짓인 길로 갈라짐. 그 밖의 식(이벤트 번호, 고르기 값 등)은 적지 않음(늘 맞는 것으로 봄).
 - 대사 자리마다 길 조건은 가지가 여럿일 수 있음(ways): 하나라도 맞으면 그 자리에 마커.
 - 모드 대사(at 없음)는 셋째 인자 폴더(모드를 깐 DAT, 예: 시연판 mods\scenario-restore+mistranslation)의
   레코드에서 글로 op 0f 를 찾아 같은 식으로 따라감. 그 자리 번호는 그 묶음 기준이고, mod = 모드 id 를 적어
@@ -196,6 +196,23 @@ def terms(n, truth):
     return []
 
 
+def branches(n, truth):
+    """식 n 이 truth 일 수 있는 길들: 조건 묶음의 목록 (&& 가 거짓이면 왼쪽이 거짓, 오른쪽이 거짓)"""
+    if n is not None and n[0] == 'not':
+        return branches(n[1], not truth)
+    if n is not None and n[0] == '&&':
+        if not truth:
+            return branches(n[1], False) + branches(n[2], False)
+        return [a + b for a in branches(n[1], True) for b in branches(n[2], True)]
+    return [terms(n, truth)]
+
+
+def simplest(ways):
+    """다른 길의 조건을 모두 담은 길은 뺌"""
+    return [w for i, w in enumerate(ways)
+            if not any(set(v) < set(w) or (j < i and set(v) == set(w)) for j, v in enumerate(ways))]
+
+
 def contradicts(ts, t):
     neg = t[1:] if t.startswith('!') else '!' + t
     return neg in ts
@@ -227,7 +244,7 @@ def ways_to(rec_tag, at, scene_tag, roots, mod=False):
             op = d[a]
             if tag == rec_tag and a == at and op == 0x0f:
                 if list(ts) not in ways:
-                    ways.append(list(ts))
+                    ways = simplest(ways + [list(ts)])
                 continue
             name_ = txt.split(' ', 1)[0]
             if op in (0x00, 0x28, 0x14):
@@ -241,11 +258,11 @@ def ways_to(rec_tag, at, scene_tag, roots, mod=False):
             if op == 0x01:
                 tgt = struct.unpack_from('<H', d, nxt - 2)[0]
                 e = tree(txt[len('if_not ('):txt.rindex(')')])
-                t_true, t_false = terms(e, True), terms(e, False)
-                if not any(contradicts(ts, t) for t in t_true):
-                    todo.append((tag, nxt, tuple(sorted(set(ts) | set(t_true))), ret))
-                if not any(contradicts(ts, t) for t in t_false):
-                    todo.append((tag, tgt, tuple(sorted(set(ts) | set(t_false))), ret))
+                for truth, to in ((True, nxt), (False, tgt)):
+                    for way in branches(e, truth):
+                        now = set(ts) | set(way)
+                        if not any(contradicts(now, t) for t in way):
+                            todo.append((tag, to, tuple(sorted(now)), ret))
                 continue
             if op == 0x03:
                 for t, kind in dis.targets:

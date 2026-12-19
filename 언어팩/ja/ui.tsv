@@ -197,11 +197,11 @@ ui:종류	종류	種類	itembook.lua:588
 ui:값	값	価格	itembook.lua:588
 ui:얻는 곳	얻는 곳	入手場所	itembook.lua:588
 ui:손에 넣은 아이템 %d/%d	손에 넣은 아이템 %d/%d	入手アイテム %d/%d	itembook.lua:648
-ui:Enter 키 바꾸기   Esc 돌아가기	Enter 키 바꾸기   Esc 돌아가기	Enter キー変更   Esc 戻る	keypage.lua:17
+ui:Enter 바꾸기   ←→ 키 1·키 2   Esc 돌아가기	Enter 바꾸기   ←→ 키 1·키 2   Esc 돌아가기	Enter 変更   ←→ キー1・キー2   Esc 戻る	keypage.lua
 ui:기본값으로 되돌리기	기본값으로 되돌리기	初期設定に戻す	keypage.lua:42
 ui:돌아간다.	돌아간다.	戻る	keypage.lua:43
 ui:새 키를 누르십시오.   Esc 취소	새 키를 누르십시오.   Esc 취소	新しいキーを入力   Esc 取消	keypage.lua:56
-ui:바꿈: %s = %s	바꿈: %s = %s	入れ替え: %s = %s	keypage.lua:70
+ui:바꿈: %s = %s, %s	바꿈: %s = %s, %s	入れ替え: %s = %s、%s	keypage.lua
 ui:이미 고정된 키입니다.   Esc 취소	이미 고정된 키입니다.   Esc 취소	そのキーは固定です   Esc 取消	keypage.lua:75
 ui:모두 기본값으로 되돌렸습니다.	모두 기본값으로 되돌렸습니다.	すべて初期設定に戻しました。	keypage.lua:89
 ui:미니맵	미니맵	ミニマップ	keys.lua:46
@@ -863,3 +863,16 @@ ui:고유 기술: %s	고유 기술: %s	固有の技: %s	magicbook.lua
 ui:고유 기술: 다음에 돌차기면 %s, 숨바꼭질이면 %s	고유 기술: 다음에 돌차기면 %s, 숨바꼭질이면 %s	固有の技: 次に石けりなら%s、かくれんぼなら%s	magicbook.lua
 ui:자동	자동	自動	save.lua
 ui:결정 키: 마법 이펙트 보기	결정 키: 마법 이펙트 보기	決定キー: 魔法のエフェクトを見る	magicbook.lua
+ui:결정	결정	決定	keypage.lua
+ui:취소	취소	取消	keypage.lua
+ui:동작	동작	操作	keypage.lua
+ui:키 1	키 1	キー1	keypage.lua
+ui:키 2	키 2	キー2	keypage.lua
+ui:마우스 왼쪽	마우스 왼쪽	マウス左	keypage.lua
+ui:마우스 오른쪽	마우스 오른쪽	マウス右	keypage.lua
+ui:마우스 가운데	마우스 가운데	マウス中央	keypage.lua
+ui:마우스 옆 1	마우스 옆 1	マウス横1	keypage.lua
+ui:마우스 옆 2	마우스 옆 2	マウス横2	keypage.lua
+ui:결정·취소의 키 1은 고정입니다.	결정·취소의 키 1은 고정입니다.	決定・取消のキー1は固定です	keypage.lua
+ui:새 키 입력   같은 키 = 비움   Esc 취소	새 키 입력   같은 키 = 비움   Esc 취소	新しいキーを入力   同じキー = 空にする   Esc 取消	keypage.lua
+ui:%s의 하나뿐인 키입니다.   Esc 취소	%s의 하나뿐인 키입니다.   Esc 취소	%sの唯一のキーです   Esc 取消	keypage.lua

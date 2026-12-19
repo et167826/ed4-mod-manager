@@ -21,7 +21,8 @@ lines·from·to 를 적음. 원작 대사 바로 뒤의 같은 장면·화자 �
 
 주석 칸: 그 대사 아래 회색으로 붙는 설명. 글은 lua/glossary_notes.lua(같은 폴더)에 모으고 대사엔 그
 번호(note = n): 사전 데이터는 언어 검사에서 빠지므로 글을 따로 둬서 언어 표 ui: 로 옮겨지게 함. 모드가 원고를 옮겨 고친
-대사처럼 사용자가 밝혀 두고 싶은 것만.
+대사처럼 사용자가 밝혀 두고 싶은 것만. 글의 \n 은 줄바꿈.
+대사 칸이 빈 줄의 주석은 항목의 것(항목의 note = n): 그 항목의 대사를 다 본 뒤 끝에 보임.
 
 갈래 칸이 '선택'인 줄(진행하면 누구나 보는 장면이 아닌 대사: 말 걸기·조사·의뢰·고르기로만 보는 것)은
 side = true(스토리 진행만으로는 못 보는 대사의 표시).
@@ -211,6 +212,7 @@ def main(tsv, out):
     idx = index_lines()
     items = collections.OrderedDict((n, []) for n in ORDER)
     missing = []
+    item_notes = {}                 # 항목 → 주석 번호 (대사 칸이 빈 줄)
     notes = []                      # 주석 글: lua/glossary_notes.lua (언어 표 ui: 로 옮겨짐)
     for r in rows:
         name = r['항목']
@@ -223,6 +225,9 @@ def main(tsv, out):
             if r['주석'].strip() not in notes:
                 notes.append(r['주석'].strip())
             q['note'] = notes.index(r['주석'].strip()) + 1
+        if not r['대사']:
+            item_notes[name] = q['note']
+            continue
         if r['장면'] == '엔딩':
             q['ending'] = True              # 엔딩 에필로그(DATA_I #0), 엔진이 글을 읽음
             q['rec'] = 'DATA_I#0'
@@ -295,7 +300,7 @@ def main(tsv, out):
          '-- goes through.',
          '-- cont: the line goes on from the quote before it in the entry (the same talk).',
          '-- note: n of lua/glossary_notes.lua, a remark shown under the line (a mod\'s line moved',
-         '-- from the draft, ...).',
+         '-- from the draft, ...); of an item: shown at its end once all its lines are seen.',
          'return {', '  items = {']
     texts = {}                      # 레코드 → op 0f 자리들(정렬)
     for k, hs in idx.items():
@@ -322,7 +327,8 @@ def main(tsv, out):
     for name, qs in items.items():
         if not qs:
             continue
-        L.append('    { name = %s, quotes = {' % lua_str(name))
+        note = 'note = %d, ' % item_notes[name] if name in item_notes else ''
+        L.append('    { name = %s, %squotes = {' % (lua_str(name), note))
         for q in qs:
             L.append(quote_lua(q, '      '))
         L.append('    } },')
@@ -344,7 +350,7 @@ def main(tsv, out):
          '-- language tables (K, ui:), not the game\'s.',
          'return {']
     for t in notes:
-        N.append('  %s,' % lua_str(t))
+        N.append('  %s,' % lua_str(t).replace('\\\\n', '\\n'))
     N.append('}')
     open(os.path.join(os.path.dirname(out), 'glossary_notes.lua'), 'w', encoding='utf-8', newline='').write(
         '\r\n'.join(N) + '\r\n')

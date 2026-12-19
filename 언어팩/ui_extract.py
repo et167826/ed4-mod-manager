@@ -75,7 +75,7 @@ def tokens(src):
 def scan(path):
     src = open(path, encoding='utf-8').read()
     name = os.path.basename(path)
-    if name == 'lang.lua' or re.search(r'^-- lang: dev\b', src[:3000], re.M): return [], []
+    if name == 'lang.lua' or re.search(r'^-- lang: dev(?!-)', src[:3000], re.M): return [], []
     lits, warns = [], []
     toks = tokens(src)
     # "-- lang: formats add say": in this file add(...) / say(...) pass their first argument to F

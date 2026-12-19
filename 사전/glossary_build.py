@@ -1,6 +1,7 @@
 r"""용어 사전 데이터: 용어_후보.tsv 의 넣기 = 0 줄 → Lantern lua/glossary_data.lua
 
 python -X utf8 glossary_build.py <용어_후보.tsv> <구4_엔진\lua\glossary_data.lua>
+항목 이름은 언어 표의 ui:<이름>, 화자는 게임 이름의 열쇠(wkey, 언어팩 ja 표의 ko 칸으로 찾음)로 언어마다 보임.
 그 뒤 glossary_spots.py 로 선택 대사의 자리(lua/glossary_spots.lua, 미니맵 사전 대사 마커)도 다시 만듦.
 
 모드 대사는 모드 언어 표(lang\ja.tsv 의 id)의 열쇠(key)도 적음: 엔진은 데이터에서 그 열쇠가 붙은 글을 찾고 본
@@ -43,6 +44,31 @@ GAP = 3                          # 묶음: 사이에 낀 다른 대사(op 0f) �
 MOD_IDS = {'초기 시나리오 복원': 'initial-scenario-restore'}
 # 모드 언어 표: 칸 id(글의 열쇠), ko(한국어). 모드 대사의 묶음은 이 표의 줄 순서로 봄: 같은 장면에서 사이 줄이 GAP 개 이하
 MOD_LANG = {'initial-scenario-restore': r'D:\영웅전설 관련\모드\구4\초기시나리오_복원\lang\ja.tsv'}
+
+
+# 화자 이름의 열쇠를 찾는 표(열 id, ko)
+LANG_JA = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), '언어팩', 'ja')
+NAME_TABLES = ('names', 'fill_script', 'ds', 'monster', 'script')
+
+
+def name_index():
+    """이름 → [열쇠]: 제어 표기({c8}·\\n)는 뺌. 게임 표, 그다음 모드 표"""
+    out = {}
+    rows = [r for t in NAME_TABLES for r in read_tsv(os.path.join(LANG_JA, t + '.tsv'))]
+    rows += [r for p in MOD_LANG.values() if os.path.exists(p) for r in read_tsv(p)]
+    for r in rows:
+        if r.get('text'):
+            name = re.sub(r'\{\w+\}|\\n', '', r['ko']).strip()
+            out.setdefault(name.replace('전이문', '전위문') if name.startswith('(') else name, []).append(r['id'])
+    return out
+
+
+def name_key(index, q):
+    """화자 이름의 열쇠: 대사 레코드·장면의 이름 칸, 주인공들(ds), 그 밖의 게임 이름 순서"""
+    ids = index.get(q['who'], [])
+    here = [i for i in ids if i.split('.n')[0].split('@')[0] in (q['rec'], q['scene'])]
+    party = [i for i in ids if i.startswith('ds.')]
+    return (here or party or ids or [None])[0]
 
 
 def mod_table(mod):
@@ -213,6 +239,7 @@ def main(tsv, out):
     items = collections.OrderedDict((n, []) for n in ORDER)
     missing = []
     item_notes = {}                 # 항목 → 주석 번호 (대사 칸이 빈 줄)
+    names = name_index()
     notes = []                      # 주석 글: lua/glossary_notes.lua (언어 표 ui: 로 옮겨짐)
     for r in rows:
         name = r['항목']
@@ -262,6 +289,10 @@ def main(tsv, out):
                 # 한국어로는 글로 자름(맞춤법 모드가 띄어쓰기·줄바꿈을 옮겨도 맞게): 앞뒤 몇 글자, 공백 뺌
                 bare = re.sub(r'\s+', '', r['대사'])
                 q['from'], q['to'] = bare[:6], bare[-6:]
+        if q['who']:
+            q['wkey'] = name_key(names, q)
+            if not q['wkey']:
+                missing.append((name, r['장면'], q['who'] + ' (이름 열쇠 없음)'))
         items[name].append(q)
 
     def quote_lua(q, ind):
@@ -285,14 +316,17 @@ def main(tsv, out):
         if q.get('note'):
             parts.append('note = %d' % q['note'])
         parts.append('who = %s' % lua_str(q['who']))
+        if q.get('wkey'):
+            parts.append('wkey = %s' % lua_str(q['wkey']))
         parts.append('text = %s' % lua_str(q['text']))
         return ind + '{ ' + ', '.join(parts) + ' },'
 
-    L = ['-- lang: dev-fields ref',
+    L = ['-- lang: dev-fields rec scene from to mod key who wkey text',
          '-- Glossary entries (lua/glossary.lua): made by 구4_도구\\사전\\glossary_build.py from',
          '-- the picked lines of 용어_후보.tsv. A quote is a line of the game: rec / at the record and',
          '-- offset of its op 0f in the original data; a mod\'s line has no `at` (glossary.lua looks',
-         '-- for the op 0f of rec whose text is `text`). who: the speaker, or the book\'s title.',
+         '-- for the op 0f of rec whose text is `text`). who: the speaker, or the book\'s title;',
+         '-- wkey: its key in the language tables. name: shown by the tables\' ui:<name>.',
          '-- key: a mod\'s line, its key in the mod\'s language table (found and known seen by it).',
          '-- text: the Korean, to find a mod\'s line by when the data has none with its key.',
          '-- links: a quote that, once seen, joins two entries (shown at the end of both).',

@@ -299,7 +299,7 @@ def lua_str(s):
 
 def main(data_lua, out):
     qs = read_quotes(data_lua)
-    L = ['-- lang: dev-fields ref',
+    L = ['-- lang: dev-fields rec mod text scene who',
          '-- Places of the glossary\'s side lines (lua/glossguide.lua): made by',
          '-- 구4_도구\\사전\\glossary_spots.py from lua/glossary_data.lua and the scripts. A quote (rec, at:',
          '-- its op 0f) and the places that say it: kind obj n (talk / animation of object n) or rec n',

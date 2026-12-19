@@ -4,20 +4,18 @@ python -X utf8 glossary_build.py <용어_후보.tsv> <구4_엔진\lua\glossary_d
 항목 이름은 언어 표의 ui:<이름>, 화자는 게임 이름의 열쇠(wkey, 언어팩 ja 표의 ko 칸으로 찾음)로 언어마다 보임.
 그 뒤 glossary_spots.py 로 선택 대사의 자리(lua/glossary_spots.lua, 미니맵 사전 대사 마커)도 다시 만듦.
 
-모드 대사는 모드 언어 표(lang\ja.tsv 의 id)의 열쇠(key)도 적음: 엔진은 데이터에서 그 열쇠가 붙은 글을 찾고 본
-대사도 그 열쇠로 봄(모드가 글을 고쳐도 그대로). 원작 대사는 원본 백업 데이터에서 그 op 0f 가 있는 레코드·자리를 찾아 적음(엔진은 그 자리의 글을
-읽어 본 대사인지(seen.lua 키)와 보일 글(언어 표)을 얻음). 모드 대사는 자리를 모르므로 장면과 글만
-적고, 엔진이 그 장면 레코드에서 글이 맞는 op 0f 를 찾음.
+대사의 열쇠: 모드 대사는 모드 언어 표(lang\\ja.tsv 의 id)의 열쇠(key), 원작 대사는 원본 백업 데이터에서 그
+op 0f 가 있는 레코드·자리(rec·at). 엔진은 이 열쇠로 대사를 찾고 본 대사인지(seen.lua)와 보일 글(언어 표)을
+얻음: 모드가 글을 고치거나 자리를 옮겨도 그대로. text 는 사람이 읽고 자리를 찾는 도구가 쓰는 한국어.
 
-대사 칸이 원작 대사의 일부(이어진 줄들)면 그 대사를 찾아 lines = {첫 줄, 끝 줄} 을 적음: 줄은
-op 0f 글을 줄바꿈 01·쪽 넘김 02·11 로 나눈 것(1부터), 엔진은 그 줄들만 보임. 일부는 줄 경계에서
-시작하고 끝나야 함. 한국어 화면은 from·to(일부의 앞뒤 여섯 글자, 공백 뺌)로 자름: 맞춤법 모드가
-띄어쓰기·줄바꿈을 옮겨도 맞음. 줄 번호는 일본어 등 다른 언어에서 씀.
+대사 칸이 원작 대사의 일부면 그 대사를 찾아 pages = {첫 쪽, 끝 쪽} 을 적음: 쪽은 op 0f 글을 쪽 넘김
+02·11 로 나눈 것(1부터), 엔진은 그 쪽들만 보임. 쪽은 어느 언어나 같으므로(맞춤법 모드는 줄바꿈만
+옮김) 일부는 쪽 첫머리에서 시작하고 쪽 끝에서 끝나야 함.
 
 한 항목에서 바로 앞 대사와 같은 레코드의 이어진 대화(앞 대사 뒤, 사이에 다른 op 0f 가 GAP 개 이하)면
 cont = true: 엔진은 앞 대사와 묶어 보임(사이 줄 없이, 왼쪽 세로 막대). 모드 대사는 모드 언어 표의
 줄 순서로 봄(같은 장면, 사이 줄 GAP 개 이하). 모드 대사가 모드 언어 표 한 줄의 일부면 원작처럼
-lines·from·to 를 적음. 원작 대사 바로 뒤의 같은 장면·화자 모드 대사 일부(모드가 그 대사에 덧붙인
+pages 를 적음. 원작 대사 바로 뒤의 같은 장면·화자 모드 대사 일부(모드가 그 대사에 덧붙인
 쪽)도 cont.
 
 주석 칸: 그 대사 아래 회색으로 붙는 설명. 글은 lua/glossary_notes.lua(같은 폴더)에 모으고 대사엔 그
@@ -86,39 +84,19 @@ def rows_for(mod, scene):
     return [r for r in rows if r[1] == scene] + [r for r in rows if r[1] != scene]
 
 
-def mod_lines(mod, scene, part):
-    """part 가 모드 언어 표 한 줄(장면 scene)의 이어진 일부면 (첫 줄, 끝 줄) 1부터: 줄은 데이터처럼
-    {p}·\\n 으로 나눈 것({p} 바로 뒤 \\n 은 한 번), 전체이거나 아니면 None"""
-    for _, _, ko in rows_for(mod, scene):
-        ls = [' '.join(x.split()) for x in re.split(r'\{p\}\\n|\{p\}|\\n', ko)]
-        if ' '.join(x for x in ls if x) == part:
-            return None
-        full = re.sub(r'\s+', '', ' '.join(ls))
-        for a in range(len(ls)):
-            if not ls[a] or not part.startswith(ls[a]):
-                continue
-            for b in range(a, len(ls)):
-                got = ' '.join(x for x in ls[a:b + 1] if x)
-                if got == part:
-                    return (a + 1, b + 1) + cut_marks(full, re.sub(r'\s+', '', part))
-                if not part.startswith(got):
-                    break
+def page_range(pages, part):
+    """part 가 쪽들의 이어진 일부면 (첫 쪽, 끝 쪽) 1부터, 전체이거나 쪽 경계에 맞지 않으면 None"""
+    for a in range(len(pages)):
+        for b in range(a, len(pages)):
+            if ' '.join(x for x in pages[a:b + 1] if x) == part:
+                return None if (a, b) == (0, len(pages) - 1) else (a + 1, b + 1)
     return None
 
 
-def cut_marks(full, bare):
-    """엔진 glossary.lua cut_at 이 full 에서 bare 만 자르는 앞뒤 글: 앞은 full 에서 한 번만 나오는
-    가장 짧은 머리(6자부터), 뒤는 그 자리 뒤 처음 나오는 곳이 bare 의 끝인 가장 짧은 꼬리"""
-    start = full.find(bare)
-    k = 6
-    while k < len(bare) and full.count(bare[:k]) > 1:
-        k += 1
-    head = bare[:k]
-    a = full.find(head)
-    k = 6
-    while k < len(bare) and full.find(bare[-k:], a) + k != start + len(bare):
-        k += 1
-    return head, bare[-k:]
+def mod_pages(key, mod):
+    """모드 언어 표의 열쇠 key 의 글 → 쪽들"""
+    ko = next(k for i, _, k in mod_table(mod) if i == key)
+    return [' '.join(p.replace('\\n', ' ').split()) for p in ko.split('{p}')]
 
 
 def mod_key(mod, scene, part):
@@ -183,25 +161,10 @@ def index_lines():
     return idx
 
 
-def raw_lines(raw):
-    """op 0f 글 → 줄들(엔진 glossary.lua 와 같이: 0x0e 지시 빼고 01·02·11 로 나눔), 각 줄 clean"""
+def raw_pages(raw):
+    """op 0f 글 → 쪽들(엔진 glossary.lua 와 같이: 0x0e 지시 빼고 02·11 로 나눔), 각 쪽 clean"""
     raw = re.sub(rb'\x0e[^\x0e]*\x0e?', b'', raw)
-    return [sp.clean(p.decode('cp949', 'replace')) for p in re.split(rb'[\x01\x02\x11]', raw)]
-
-
-def line_range(raw, part):
-    """part 가 raw 의 이어진 줄들이면 (첫 줄, 끝 줄) 1부터, 아니면 None"""
-    ls = raw_lines(raw)
-    for a in range(len(ls)):
-        if not ls[a] or not part.startswith(ls[a]):
-            continue
-        for b in range(a, len(ls)):
-            got = ' '.join(x for x in ls[a:b + 1] if x)
-            if got == part:
-                return a + 1, b + 1
-            if not part.startswith(got):
-                break
-    return None
+    return [sp.clean(p.decode('cp949', 'replace')) for p in re.split(rb'[\x02\x11]', raw)]
 
 
 _dis = {}
@@ -264,10 +227,10 @@ def main(tsv, out):
             q['key'] = mod_key(q['mod'], r['장면'], r['대사'])
             if not q['key']:
                 missing.append((name, r['장면'], r['대사'][:30] + ' (모드 열쇠 없음)'))
-            rng = mod_lines(q['mod'], r['장면'], r['대사'])
-            if rng:                         # 긴 모드 대사의 일부: 원작 대사의 일부처럼 줄·앞뒤 글
-                q['lines'] = rng[:2]
-                q['from'], q['to'] = rng[2:]
+            else:
+                rng = page_range(mod_pages(q['key'], q['mod']), r['대사'])
+                if rng:                     # 긴 모드 대사의 일부
+                    q['pages'] = rng
         else:
             hits = idx.get(r['대사'], [])
             pick = [h for h in hits if h[2] == r['장면']] or hits
@@ -276,7 +239,7 @@ def main(tsv, out):
                 part = [h for k, hs in idx.items() if r['대사'] in k for h in hs]
                 part = [h for h in part if h[2] == r['장면']] or part
                 for h in part:
-                    rng = line_range(h[3], r['대사'])
+                    rng = page_range(raw_pages(h[3]), r['대사'])
                     if rng:
                         pick = [h]
                         break
@@ -285,10 +248,7 @@ def main(tsv, out):
                 continue
             q['rec'], q['at'], q['scene'] = pick[0][:3]
             if rng:
-                q['lines'] = rng
-                # 한국어로는 글로 자름(맞춤법 모드가 띄어쓰기·줄바꿈을 옮겨도 맞게): 앞뒤 몇 글자, 공백 뺌
-                bare = re.sub(r'\s+', '', r['대사'])
-                q['from'], q['to'] = bare[:6], bare[-6:]
+                q['pages'] = rng
         if q['who']:
             q['wkey'] = name_key(names, q)
             if not q['wkey']:
@@ -301,10 +261,8 @@ def main(tsv, out):
             parts.append('at = 0x%04x' % q['at'])
         if q.get('ending'):
             parts.append('ending = true')
-        if 'lines' in q:
-            parts.append('lines = { %d, %d }' % q['lines'])
-        if 'from' in q:
-            parts.append('from = %s, to = %s' % (lua_str(q['from']), lua_str(q['to'])))
+        if 'pages' in q:
+            parts.append('pages = { %d, %d }' % q['pages'])
         if 'mod' in q:
             parts.append('mod = %s' % lua_str(q['mod']))
         if q.get('key'):
@@ -321,14 +279,13 @@ def main(tsv, out):
         parts.append('text = %s' % lua_str(q['text']))
         return ind + '{ ' + ', '.join(parts) + ' },'
 
-    L = ['-- lang: dev-fields rec scene from to mod key who wkey text',
+    L = ['-- lang: dev-fields rec scene mod key who wkey text',
          '-- Glossary entries (lua/glossary.lua): made by 구4_도구\\사전\\glossary_build.py from',
-         '-- the picked lines of 용어_후보.tsv. A quote is a line of the game: rec / at the record and',
-         '-- offset of its op 0f in the original data; a mod\'s line has no `at` (glossary.lua looks',
-         '-- for the op 0f of rec whose text is `text`). who: the speaker, or the book\'s title;',
-         '-- wkey: its key in the language tables. name: shown by the tables\' ui:<name>.',
-         '-- key: a mod\'s line, its key in the mod\'s language table (found and known seen by it).',
-         '-- text: the Korean, to find a mod\'s line by when the data has none with its key.',
+         '-- the picked lines of 용어_후보.tsv. A quote is a line of the game, named by its key: a',
+         '-- mod\'s line that of the mod\'s language table (key), a line of the original data its',
+         '-- place there (rec, at: the record and offset of its op 0f). pages: the pages of the line',
+         '-- shown, when not all. who: the speaker, or the book\'s title; wkey: its key in the',
+         '-- language tables. name: shown by the tables\' ui:<name>. text: the Korean, for reading.',
          '-- links: a quote that, once seen, joins two entries (shown at the end of both).',
          '-- side: a line seen only by talking, looking or choosing, not in a scene every play',
          '-- goes through.',
@@ -354,7 +311,7 @@ def main(tsv, out):
                 if na is not None and nb is not None and 0 < nb - na <= GAP + 1:
                     b['cont'] = True
             elif b.get('mod') and not a.get('mod') and a['scene'] == b['scene'] and a['who'] == b['who'] \
-                    and b.get('lines'):
+                    and b.get('pages'):
                 # 모드가 원작 대사에 덧붙인 쪽(같은 장면·화자, 모드 대사의 일부): 원작 대사에 이어 보임
                 b['cont'] = True
 

@@ -47,9 +47,10 @@ def read_quotes(path):
             continue
         g = lambda k: (re.search(k + r' = "([^"]*)"', line) or [None, None])[1]
         at = re.search(r'at = (0x[0-9a-f]+)', line)
-        q = {'rec': g('rec'), 'scene': g('scene'), 'who': g('who'), 'mod': g('mod'), 'text': g('text'),
+        q = {'rec': g('rec'), 'scene': g('scene'), 'who': g('who'), 'mod': g('mod'), 'text': g('text'), 'key': g(r'\bkey'),
              'at': int(at.group(1), 16) if at else None}
-        if (q['rec'], q['at'], q['text'] if q['mod'] else None) not in [(x['rec'], x['at'], x['text'] if x['mod'] else None) for x in out]:
+        q['key'] = q['key'] or '%s@%04x' % (q['rec'], q['at'])
+        if q['key'] not in [x['key'] for x in out]:
             out.append(q)
     return out
 
@@ -299,15 +300,15 @@ def lua_str(s):
 
 def main(data_lua, out):
     qs = read_quotes(data_lua)
-    L = ['-- lang: dev-fields rec mod text scene who',
+    L = ['-- lang: dev-fields key scene who',
          '-- Places of the glossary\'s side lines (lua/glossguide.lua): made by',
-         '-- 구4_도구\\사전\\glossary_spots.py from lua/glossary_data.lua and the scripts. A quote (rec, at:',
-         '-- its op 0f) and the places that say it: kind obj n (talk / animation of object n) or rec n',
+         '-- 구4_도구\\사전\\glossary_spots.py from lua/glossary_data.lua and the scripts. A line',
+         '-- (its key, as glossary.lua names it) and the places that say it: kind obj n (talk / animation of object n) or rec n',
          '-- (examine record n) of scene `scene` (a place\'s own scene: the way into the line\'s scene,',
          '-- when it plays by itself on entering), and the ways: lists of terms (mainguide_data\'s',
          '-- forms, and "job:j=s" job j in state s, "taken:j" job j taken, "party:c" c in the party),',
          '-- one of which must hold.',
-         '-- A mod\'s line (mod, text: as glossary_data names it) has the places of that mod\'s data.',
+         '-- A mod\'s line has the places of that mod\'s data.',
          'return {']
     none = []
     for q in qs:
@@ -343,13 +344,8 @@ def main(data_lua, out):
             spots.append('{ kind = "%s", n = %s, ways = { %s } }' % (kind, n, w))
         if not spots:
             none.append(q); continue
-        if mod:
-            # the glossary finds a mod's line by its text: the quote is named by it
-            L.append('  { rec = %s, mod = %s, text = %s, scene = %s, who = %s, spots = {' % (
-                lua_str(q['rec']), lua_str(q['mod']), lua_str(q['text']), lua_str(q['scene']), lua_str(q['who'])))
-        else:
-            L.append('  { rec = %s, at = 0x%04x, scene = %s, who = %s, spots = {' % (
-                lua_str(q['rec']), q['at'], lua_str(q['scene']), lua_str(q['who'])))
+        L.append('  { key = %s, scene = %s, who = %s, spots = {' % (
+            lua_str(q['key']), lua_str(q['scene']), lua_str(q['who'])))
         for s in spots:
             L.append('    ' + s + ',')
         L.append('  } },')

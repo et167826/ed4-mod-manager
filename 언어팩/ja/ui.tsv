@@ -792,3 +792,68 @@ ui:전위문	전위문	転位門	glossary_data.lua
 ui:신보	신보	神宝	glossary_data.lua
 ui:에류시온	에류시온	エリュシオン	glossary_data.lua
 ui:가가브	가가브	ガガーブ	glossary_data.lua
+ui:마일과 함께 길을 떠나자	마일과 함께 길을 떠나자	マイルと一緒に旅立とう	mainguide_data.lua
+ui:현자의 관을 찾아가자	현자의 관을 찾아가자	賢者の館を訪ねよう	mainguide_data.lua
+ui:디너켄에게 이야기를 들어 보자	디너켄에게 이야기를 들어 보자	ディナーケンに話を聞いてみよう	mainguide_data.lua
+ui:베네키아 수도원의 오레시아 원장을 만나자	베네키아 수도원의 오레시아 원장을 만나자	ベネキア修道院のオレシア院長に会おう	mainguide_data.lua
+ui:바로아로 향하자	바로아로 향하자	バロアへ向かおう	mainguide_data.lua
+ui:산포도숲에 들어간 여자아이를 찾자	산포도숲에 들어간 여자아이를 찾자	山ブドウの森に入った女の子を捜そう	mainguide_data.lua
+ui:기아 공장에 무슨 일이 있는 것 같다	기아 공장에 무슨 일이 있는 것 같다	ギアの工場で何かあったようだ	mainguide_data.lua
+ui:용광로를 체크하자	용광로를 체크하자	溶鉱炉をチェックしよう	mainguide_data.lua
+ui:경비원에게 알리자	경비원에게 알리자	警備係に知らせよう	mainguide_data.lua
+ui:공장으로 가 보자	공장으로 가 보자	工場へ行ってみよう	mainguide_data.lua
+ui:바로아에서 정기선을 타자	바로아에서 정기선을 타자	バロアで定期船に乗ろう	mainguide_data.lua
+ui:해적들을 상대하자	해적들을 상대하자	海賊たちを迎え撃とう	mainguide_data.lua
+ui:발크드로 가는 편한 방법이 없을까?	발크드로 가는 편한 방법이 없을까?	ヴァルクドへ楽に行く方法はないか？	mainguide_data.lua
+ui:신전 사람들에게 이야기를 들어 보자	신전 사람들에게 이야기를 들어 보자	神殿の人たちに話を聞いてみよう	mainguide_data.lua
+ui:루티스의 상태를 물어 보자	루티스의 상태를 물어 보자	ルティスの容態を聞いてみよう	mainguide_data.lua
+ui:도쿠스로 가 보자	도쿠스로 가 보자	ドークスへ行ってみよう	mainguide_data.lua
+ui:마을 사람들에게 가시나무잎을 부탁해 보자	마을 사람들에게 가시나무잎을 부탁해 보자	村の人たちに柊の葉を頼んでみよう	mainguide_data.lua
+ui:마을 사람 모두에게 허락을 받자	마을 사람 모두에게 허락을 받자	村の人みんなに了解をもらおう	mainguide_data.lua
+ui:다시 북쪽 문으로 가 보자	다시 북쪽 문으로 가 보자	もう一度、北門へ行ってみよう	mainguide_data.lua
+ui:가시나무숲으로 가 보자	가시나무숲으로 가 보자	柊の森へ行ってみよう	mainguide_data.lua
+ui:배를 빌려 바다를 건너자	배를 빌려 바다를 건너자	船を借りて海を渡ろう	mainguide_data.lua
+ui:유적으로 들어갈 길이 없을까?	유적으로 들어갈 길이 없을까?	遺跡に入る道はないか？	mainguide_data.lua
+ui:섬의 지하를 살펴보자	섬의 지하를 살펴보자	島の地下を調べてみよう	mainguide_data.lua
+ui:배로 돌아가자	배로 돌아가자	船に戻ろう	mainguide_data.lua
+ui:사람들과 얘기를 나눠 보자	사람들과 얘기를 나눠 보자	みんなと話をしてみよう	mainguide_data.lua
+ui:크로월을 만나자	크로월을 만나자	クロワールに会おう	mainguide_data.lua
+ui:지하의 신관장을 만나 보자	지하의 신관장을 만나 보자	地下の神官長に会ってみよう	mainguide_data.lua
+ui:얼음의 신전으로 가 보자	얼음의 신전으로 가 보자	氷の神殿へ行ってみよう	mainguide_data.lua
+ui:가든힐 수로를 살펴보자	가든힐 수로를 살펴보자	ガーデンヒルの水路を調べてみよう	mainguide_data.lua
+ui:레이톨을 찾아가자	레이톨을 찾아가자	レイトルを訪ねよう	mainguide_data.lua
+ui:이둔굴 깊은 곳으로	이둔굴 깊은 곳으로	イドゥン窟の奥へ	mainguide_data.lua
+ui:허수아비를 살펴보자	허수아비를 살펴보자	案山子を調べてみよう	mainguide_data.lua
+ui:노토스 미궁으로	노토스 미궁으로	ノトスの迷宮へ	mainguide_data.lua
+ui:네프티스굴 깊은 곳으로	네프티스굴 깊은 곳으로	ネフティス窟の奥へ	mainguide_data.lua
+ui:키트의 장로를 만나자	키트의 장로를 만나자	キトの長老に会おう	mainguide_data.lua
+ui:세리느를 만나자	세리느를 만나자	セリーヌに会おう	mainguide_data.lua
+ui:오스카에게 배를 부탁하자	오스카에게 배를 부탁하자	オスカーに船を頼もう	mainguide_data.lua
+ui:루네를 만나자	루네를 만나자	ルネに会おう	mainguide_data.lua
+ui:오스카에게 돌아가자	오스카에게 돌아가자	オスカーのところへ戻ろう	mainguide_data.lua
+ui:리타를 만나자	리타를 만나자	リタに会おう	mainguide_data.lua
+ui:배 위를 둘러보자	배 위를 둘러보자	船の上を見て回ろう	mainguide_data.lua
+ui:다시 배를 타자	다시 배를 타자	もう一度、船に乗ろう	mainguide_data.lua
+ui:아기 고양이를 살펴보자	아기 고양이를 살펴보자	子猫を調べてみよう	mainguide_data.lua
+ui:스코티아의 열쇠를 써 보자	스코티아의 열쇠를 써 보자	スコティアの鍵を使ってみよう	mainguide_data.lua
+ui:성스러운 미궁으로	성스러운 미궁으로	聖なる迷宮へ	mainguide_data.lua
+ui:스코티아굴로	스코티아굴로	スコティア窟へ	mainguide_data.lua
+ui:스코티아굴 깊은 곳으로	스코티아굴 깊은 곳으로	スコティア窟の奥へ	mainguide_data.lua
+ui:스코티아를 만나자	스코티아를 만나자	スコティアに会おう	mainguide_data.lua
+ui:크로월에게 돌아가자	크로월에게 돌아가자	クロワールのところへ戻ろう	mainguide_data.lua
+ui:브리작의 가웨인을 만나자	브리작의 가웨인을 만나자	ブリザックのガウェインに会おう	mainguide_data.lua
+ui:토마스에게 말을 걸어 배를 타자	토마스에게 말을 걸어 배를 타자	トーマスに話しかけて船に乗ろう	mainguide_data.lua
+ui:도미니크의 집을 찾아가자	도미니크의 집을 찾아가자	ドミニクの家を訪ねよう	mainguide_data.lua
+ui:마을을 둘러보자	마을을 둘러보자	村を見て回ろう	mainguide_data.lua
+ui:도미니크의 집으로 돌아가자	도미니크의 집으로 돌아가자	ドミニクの家へ戻ろう	mainguide_data.lua
+ui:묘지로 가 보자	묘지로 가 보자	墓地へ行ってみよう	mainguide_data.lua
+ui:묘지를 살펴보자	묘지를 살펴보자	墓地を調べてみよう	mainguide_data.lua
+ui:잘을 찾아가자	잘을 찾아가자	ザールを訪ねよう	mainguide_data.lua
+ui:토마스에게 말을 걸어 브리작에 돌아가자	토마스에게 말을 걸어 브리작에 돌아가자	トーマスに話しかけてブリザックへ戻ろう	mainguide_data.lua
+ui:크로월에게 알리자	크로월에게 알리자	クロワールに知らせよう	mainguide_data.lua
+ui:카테드랄 안쪽으로	카테드랄 안쪽으로	カテドラールの奥へ	mainguide_data.lua
+ui:해저동굴의 문으로	해저동굴의 문으로	海底洞窟の扉へ	mainguide_data.lua
+ui:봉인의 땅 안쪽으로	봉인의 땅 안쪽으로	封印の地の中へ	mainguide_data.lua
+ui:봉인의 땅 깊은 곳으로	봉인의 땅 깊은 곳으로	封印の地の奥へ	mainguide_data.lua
+ui:베리어스를 쫓자	베리어스를 쫓자	ベリアスを追おう	mainguide_data.lua
+ui:마지막 싸움으로	마지막 싸움으로	最後の戦いへ	mainguide_data.lua

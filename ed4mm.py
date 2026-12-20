@@ -71,6 +71,24 @@ QUEST_EXT_PATCH = bytes.fromhex(
     '81c3e008' '84c0' '7904' '81c3e0fc' 'c3'                      # b85a A2: add bx,0x8e0 / test al,al / jns +4 / add bx,-0x320 / ret
     'c3')
 QUEST_ID_DUMMY = 0x7e
+# 아이템. 기록표 = 엔진(DATA11#0) 데이터 세그먼트(파일 0xf480 = ds:0) 의 ds:0x420e, 번호마다 u16 기록 주소.
+# 기록 = u16 이름 주소, u8 종류(80 무기 40 갑옷 20 방패 10 장신구 08 팔 수 있음 02 쓰는 도구), u8 쓰는 사람·무기 갈래(무기의 80 = 양손),
+# u16 값, u8 쓸 때 마법, 장비만 u8 공격·방어력, u8 능력 둘(윗 4비트·아랫 4비트), s8 s8 그 보너스, 이름(00 끝).
+# 바닐라가 안 쓰는 번호는 이름이 ITEMnnn 인 기록. 새 아이템의 기록은 그 기록들 자리에 놓고, 덮인 빈 번호는 ITEM_BLANK 의 기록을 가리키게 함.
+ITEM_REC = ('DATA11', 0)
+ITEM_DS = 0xf480
+ITEM_TABLE = 0x420e
+ITEM_POOL = [104, 105, 106, 111, 112, 113, 114, 118, 119, 122, 123, 124, 125, 137, 138, 139, 144, 145, 173]
+ITEM_BLANK = 254
+ITEM_KINDS = {'소드': (0x88, 0x02), '액스': (0x88, 0x04), '메이스': (0x88, 0x08), '나이프': (0x88, 0x10), '윕': (0x88, 0x20),
+              '부메랑': (0x88, 0x40), '갑옷': (0x48, 0x7f), '방패': (0x28, 0x7f), '장신구': (0x18, 0x7f), '도구': (0x0a, 0x01), '중요': (0x00, 0x01)}
+ITEM_STATS = ['공격력', '방어력', '기능력', '행동력', '마력', '마법방어', '정신력', '이동력']     # ds:0x2ce1
+ITEM_NAME_MAX = 16              # 바닐라 최대
+# 도구·중요 아이템 설명 = 보조 스크립트 DATA12#10 (번호 0xb6 까지): [0xb14] 로 갈라지는 op 03. 원래 글 자리를 그대로 두려고
+# 새 갈래는 끝에 붙이고 원래 표의 기본 주소가 그리로 가게 함. 장비의 설명은 엔진이 기록에서 만듦.
+ITEM_DESC_REC = ('DATA12', 10)
+ITEM_DESC_MAX = 3452            # 같은 자리에 올라가는 DATA12#11 의 크기
+ITEM_ID_DUMMY = ITEM_POOL[0]
 FLAG_NAME = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*$')
 
 
@@ -165,6 +183,11 @@ def recompress(orig_rec, new):
 
 
 # ---------------------------------------------------------------- 모드 읽기
+def table_ids(tables):
+    """mod.toml 표 목록의 id 들 (문자열인 것만, 차례대로)."""
+    return [x['id'] for x in tables if isinstance(x, dict) and isinstance(x.get('id'), str)] if isinstance(tables, list) else []
+
+
 class Mod:
     def __init__(self, folder):
         self.folder = folder
@@ -204,6 +227,8 @@ class Mod:
         self.quests = self.t.get('quest', [])       # 새 알선소 의뢰 (번호는 매니저가 배정, {quest:id} = 1바이트)
         qids = [x.get('id') for x in self.quests if isinstance(x, dict) and isinstance(x.get('id'), str)] if isinstance(self.quests, list) else []
         self.quest_map = {x: QUEST_ID_DUMMY for x in qids}     # 검사용 임시 번호 (빌드 때 assign_quests 가 실제 번호로)
+        self.items = self.t.get('item', [])         # 새 아이템 (번호는 매니저가 배정, {item:id} = 1바이트)
+        self.item_map = {x: ITEM_ID_DUMMY for x in table_ids(self.items)}     # 검사용 임시 번호 (빌드 때 assign_items)
         # 영구 플래그 이름: when 의 "flag 이름", code·bytes·expect 의 {이름} → 매니저가 배정한 번호 (bind_flags)
         self.flag_names = self.t.get('flags', [])
         self._raw = {a: copy.deepcopy(getattr(self, a)) for a in self.FLAG_ATTRS}
@@ -214,7 +239,7 @@ class Mod:
         self.readme = open(readme, encoding='utf-8').read() if os.path.exists(readme) else ''
 
     FLAG_ATTRS = ('npcs', 'tiles', 'talks', 'patches', 'texts', 'places', 'objnames', 'npcpos', 'records', 'sprites', 'npcsheets', 'touches', 'hooks', 'threads', 'events')
-    FLAG_REF = re.compile(r'\{(local:|npc:|npcaddr:|npcmem:|quest:|questval:)?([A-Za-z_][A-Za-z0-9_]*)(?:\+(0x[0-9a-fA-F]+|\d+))?\}')
+    FLAG_REF = re.compile(r'\{(local:|npc:|npcaddr:|npcmem:|quest:|questval:|item:)?([A-Za-z_][A-Za-z0-9_]*)(?:\+(0x[0-9a-fA-F]+|\d+))?\}')
     FLAG_WHEN = re.compile(r'\bflag\s+(local:|npc:)?([A-Za-z_][A-Za-z0-9_]*)')
     LOCAL_DUMMY = 0x27
 
@@ -266,6 +291,12 @@ class Mod:
                         self.flag_errors.add('quest:%s (이 모드 [[quest]] 의 id 가 아님%s)' % (m.group(2), ', +오프셋 못 씀' if off else ''))
                         return m.group(0)
                     return '%02x' % n if kind == 'quest:' else expr_val(n).hex(' ')
+                if kind == 'item:':
+                    n = getattr(self, 'item_map', {}).get(m.group(2))
+                    if n is None or off:
+                        self.flag_errors.add('item:%s (이 모드 [[item]] 의 id 가 아님%s)' % (m.group(2), ', +오프셋 못 씀' if off else ''))
+                        return m.group(0)
+                    return '%02x' % n
                 if kind in ('npc:', 'npcaddr:', 'npcmem:'):
                     n = npc_no(m.group(2), scene)
                     if n is None:
@@ -399,7 +430,7 @@ class Mod:
                   '영구 플래그 %d개': 'Flags: %d', '대사 %d곳 고침': 'Lines edited: %d', '새 조형 %d개': 'New sprites: %d',
                   'NPC 모습 %d곳 바꿈': 'NPC looks changed: %d', '조사 자리 %d곳 추가': 'Examine spots added: %d', '새 레코드 %d개': 'New records: %d',
                   'NPC 자리 %d곳 바꿈': 'NPCs moved: %d', '이름표 %d곳 고침': 'Name tags edited: %d', '지명 %d개 고침': 'Place names edited: %d',
-                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
+                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '새 아이템 %d개': 'New items: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
 
     def summary(self, lang='ko'):
         def t(k):
@@ -426,6 +457,8 @@ class Mod:
             add('영구 플래그 %d개', len(self.flag_names), ', '.join(map(str, self.flag_names)))
         if isinstance(self.quests, list) and self.quests:
             add('새 의뢰 %d개', len(self.quests), ', '.join(str(x.get('title', '?')) for x in self.quests if isinstance(x, dict)))
+        if isinstance(self.items, list) and self.items:
+            add('새 아이템 %d개', len(self.items), ', '.join(str(x.get('name', '?')) for x in self.items if isinstance(x, dict)))
         if isinstance(self.events, list) and self.events:
             add('도착 이벤트 %d개', len(self.events), ', '.join(str(x.get('id', '?')) for x in self.events if isinstance(x, dict)))
         if self.texts:
@@ -541,6 +574,62 @@ class Mod:
             msgs.append(('오류', '[[quest]] 가 너무 많음 (%d개, 최대 %d)' % (len(self.quests), len(QUEST_POOL))))
         return msgs
 
+    def validate_items(self):
+        msgs = []
+        if not isinstance(self.items, list):
+            return [('오류', '[[item]] 는 표 목록')]
+        seen = set()
+
+        def num(v, lo, hi):
+            return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+        for k, x in enumerate(self.items, 1):
+            who = '[[item]] %s' % (x.get('id') if isinstance(x, dict) else k)
+            if not isinstance(x, dict):
+                msgs.append(('오류', '%s: 표가 아님' % who))
+                continue
+            for key in x:
+                if key not in ('id', 'name', 'kind', 'two_handed', 'price', 'power', 'bonus', 'magic', 'desc', 'note'):
+                    msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
+            q = x.get('id')
+            if not isinstance(q, str) or not FLAG_NAME.match(q):
+                msgs.append(('오류', '%s: id 는 영문·숫자·_ 이름' % who))
+            elif q in seen:
+                msgs.append(('오류', '%s: 같은 id 가 두 번' % who))
+            seen.add(q)
+            desc = x.get('desc', [])
+            if not isinstance(x.get('name'), str) or not x['name'] or not isinstance(desc, list) or not all(isinstance(ln, str) for ln in desc):
+                msgs.append(('오류', '%s: name 은 문자열, desc 는 줄 목록' % who))
+                continue
+            try:
+                nm = x['name'].encode('cp949')
+                lines = [ln.encode('cp949') for ln in desc]
+                if any(c < 0x20 for b in [nm] + lines for c in b):
+                    msgs.append(('오류', '%s: 제어 문자는 못 씀 (설명 줄바꿈은 desc 줄 목록으로)' % who))
+                if len(nm) > ITEM_NAME_MAX:
+                    msgs.append(('경고', '%s: 이름 %d바이트 — 바닐라 최대 %d' % (who, len(nm), ITEM_NAME_MAX)))
+                if len(lines) > 3 or any(len(ln) > 56 for ln in lines):
+                    msgs.append(('경고', '%s: 설명은 3줄·한 줄 56바이트까지' % who))
+            except UnicodeEncodeError as e:
+                msgs.append(('오류', '%s: 한글 코드(cp949)로 못 쓰는 글자 %s' % (who, e.object[e.start:e.end])))
+            if x.get('kind') not in ITEM_KINDS:
+                msgs.append(('오류', '%s: kind 는 %s 가운데 하나' % (who, '·'.join(ITEM_KINDS))))
+                continue
+            bits = ITEM_KINDS[x['kind']][0]
+            if not num(x.get('price', 0), 0, 0xffff) or not num(x.get('magic', 0), 0, 0xff) or not num(x.get('power', 0), 0, 0xff):
+                msgs.append(('오류', '%s: price 는 0~65535, power·magic 은 0~255' % who))
+            bn = x.get('bonus', {})
+            if not isinstance(bn, dict) or len(bn) > 2 or not all(s in ITEM_STATS and num(v, -128, 127) for s, v in bn.items()):
+                msgs.append(('오류', '%s: bonus 는 { 능력 = 값 } 둘까지, 능력은 %s, 값은 -128~127' % (who, '·'.join(ITEM_STATS))))
+            if not bits & 0xf0 and (x.get('power') or bn):
+                msgs.append(('오류', '%s: power·bonus 는 장비에만' % who))
+            if bits & 0xf0 and desc:
+                msgs.append(('경고', '%s: 장비의 설명은 엔진이 만들어 desc 는 안 보임 (무시됨)' % who))
+            if x.get('two_handed') and not bits & 0x80:
+                msgs.append(('오류', '%s: two_handed 는 무기에만' % who))
+        if len(self.items) > len(ITEM_POOL):
+            msgs.append(('오류', '[[item]] 이 너무 많음 (%d개, 최대 %d)' % (len(self.items), len(ITEM_POOL))))
+        return msgs
+
     def validate_events(self):
         """[[event]] 와 모든 warp 항목 검사: then 이 같은 장면의 이 모드 이벤트인지, 이벤트가 불리는지."""
         msgs = []
@@ -587,6 +676,9 @@ class Mod:
         for n in self.touches if isinstance(self.touches, list) else []:
             if isinstance(n, dict):
                 warps += [('조사 자리 %s %s' % (n.get('scene'), n.get('pos')), w) for w in page_warps(n.get('pages'))]
+        for n in self.hooks if isinstance(self.hooks, list) else []:
+            if isinstance(n, dict):
+                warps += [('걸기 %s' % n.get('scene'), w) for w in page_warps(n.get('body'))]
         for n in self.events:
             if isinstance(n, dict):
                 warps += [('[[event]] %s' % n.get('id'), w) for w in page_warps(n.get('pages'))]
@@ -617,7 +709,7 @@ class Mod:
     def validate(self):
         """빌드 전에 알 수 있는 문제: (등급, 메시지) 목록. 등급 = '오류' | '경고'"""
         msgs = []
-        known = {'id', 'name', 'version', 'author', 'game', 'requires', 'conflicts', 'npc', 'tile', 'talk', 'patch', 'text', 'place', 'obj_name', 'npc_pos', 'record', 'sprite', 'npc_sheet', 'page', 'touch', 'flags', 'hook', 'thread', 'quest', 'event', 'room_enter'}
+        known = {'id', 'name', 'version', 'author', 'game', 'requires', 'conflicts', 'npc', 'tile', 'talk', 'patch', 'text', 'place', 'obj_name', 'npc_pos', 'record', 'sprite', 'npc_sheet', 'page', 'touch', 'flags', 'hook', 'thread', 'quest', 'item', 'event', 'room_enter'}
         for k in self.t:
             if k not in known:
                 msgs.append(('경고', '알 수 없는 항목 "%s" (무시됨)' % k))
@@ -684,7 +776,7 @@ class Mod:
                     raise ValueError('expect 는 3바이트 이상 (앞 3바이트를 02 <블록> 으로 덮음)')
                 if not isinstance(x['body'], list) or not x['body']:
                     raise ValueError('body 는 항목 목록')
-                hook_body(x['body'], extern=labels.get(x.get('scene'), {}), known=labels.get(x.get('scene'), {}))
+                hook_body(talk_warps(x['body']), extern=labels.get(x.get('scene'), {}), known=labels.get(x.get('scene'), {}))
             except (ValueError, TypeError, KeyError, UnicodeEncodeError) as e:
                 msgs.append(('오류', '%s: %s' % (who, e)))
             talks = [pg for pg in x['body'] if isinstance(pg, dict) and 'label' not in pg]
@@ -697,6 +789,7 @@ class Mod:
         elif len(fl) > len(MOD_FLAG_POOL):
             msgs.append(('오류', 'flags 가 너무 많음 (%d개, 최대 %d)' % (len(fl), len(MOD_FLAG_POOL))))
         msgs += self.validate_quests()
+        msgs += self.validate_items()
         msgs += self.validate_events()
         for x in sorted(self.flag_errors):
             if x.startswith('quest:'):
@@ -1818,6 +1911,7 @@ class Build:
         ok = self.apply_places(mod) and ok
         ok = self.apply_patches(mod) and ok
         ok = self.apply_quests(mod) and ok
+        ok = self.apply_items(mod) and ok
         return ok
 
     def apply_quests(self, mod):
@@ -1893,6 +1987,92 @@ class Build:
                 self.mark(ek, m, '의뢰 번호 확장(cs:%#x)' % QUEST_EXT_AT)
             self.note('정보', None, '의뢰 번호 0x80 이상 사용: 엔진 의뢰 상태 읽기·쓰기(cs:%#x~%#x)를 고침 — 상태는 ds:0x600~0x60f'
                       % (QUEST_EXT_AT, QUEST_EXT_AT + len(QUEST_EXT_PATCH) - 1))
+
+    def apply_items(self, mod):
+        """[[item]] 을 모아 둠 — 아이템표(DATA11#0)는 모든 모드의 [[patch]] 뒤에 item_table 이 한 번에 씀."""
+        for x in mod.items if isinstance(mod.items, list) else []:
+            if x.get('id') not in getattr(mod, 'item_bound', ()):
+                self.note('오류', mod, '새 아이템 %s: 번호를 못 받음' % x.get('id'))
+                return False
+            self.__dict__.setdefault('item_new', []).append((mod, x, mod.item_map[x['id']]))
+        return True
+
+    def item_table(self):
+        """새 아이템의 기록을 안 쓰는 기록(ITEMnnn) 자리에 놓고 기록표를 고침. 도구·중요 아이템의 설명은 DATA12#10 끝에."""
+        adds = getattr(self, 'item_new', [])
+        if not adds:
+            return
+        d = self.scene[ITEM_REC].d if ITEM_REC in self.scene else self.record(*ITEM_REC)
+        v = unpack(*ITEM_REC, self.archive(ITEM_REC[0])[1][ITEM_REC[1]])
+
+        def slot(n):
+            return ITEM_DS + ITEM_TABLE + 2 * n
+        blank = {}                  # 번호 -> (기록 처음, 끝) — 바닐라 그대로인 안 쓰는 기록
+        for n in range(1, ITEM_BLANK + 1):
+            a = struct.unpack_from('<H', v, slot(n))[0]
+            nm = struct.unpack_from('<H', v, ITEM_DS + a)[0]
+            e = v.index(0, ITEM_DS + nm) - ITEM_DS
+            if re.fullmatch(rb'ITEM\d+', bytes(v[ITEM_DS + nm:ITEM_DS + e])) and d[slot(n):slot(n) + 2] == v[slot(n):slot(n) + 2] \
+                    and d[ITEM_DS + a:ITEM_DS + e + 1] == v[ITEM_DS + a:ITEM_DS + e + 1]:
+                blank[n] = (a, e + 1)
+        if ITEM_BLANK not in blank or any(q not in blank for _, _, q in adds):
+            self.note('오류', None, '아이템표: 바닐라의 빈 번호가 다른 모드에서 바뀜 (%s)' % ', '.join(str(q) for _, _, q in adds if q not in blank))
+            return
+        runs = []
+        for n, (a, e) in sorted(blank.items(), key=lambda t: t[1]):
+            if n == ITEM_BLANK:
+                continue
+            if runs and runs[-1][1] == a:
+                runs[-1][1] = e
+            else:
+                runs.append([a, e])
+        used, desc = [], []
+        for m, x, q in sorted(adds, key=lambda t: t[2]):
+            bits, cls = ITEM_KINDS[x['kind']]
+            k = (lambda part: trailer('%s.%s.%s' % (m.id, x['id'], part))) if self.lantern else (lambda part: b'')
+            body = bytes([bits, cls | (0x80 if x.get('two_handed') else 0)]) + struct.pack('<HB', x.get('price', 0), x.get('magic', 0))
+            if bits & 0xf0:
+                bn = list(x.get('bonus', {}).items())
+                hi, lo = bn[0] if bn else ('기능력', 0), bn[1] if len(bn) > 1 else ('마력', 0)
+                body += struct.pack('<BBbb', x.get('power', 0), ITEM_STATS.index(hi[0]) << 4 | ITEM_STATS.index(lo[0]), hi[1], lo[1])
+            elif x.get('desc'):
+                desc.append((m, q, b'\x0f' + b'\x01'.join(ln.encode('cp949') for ln in x['desc']) + k('desc') + b'\0\0'))
+            tail = x['name'].encode('cp949') + k('name') + b'\0'
+            size = 2 + len(body) + len(tail)
+            run = next((r for r in runs if r[1] - r[0] >= size), None)
+            if run is None:
+                self.note('오류', m, '새 아이템 %s: 기록을 놓을 자리가 모자람' % x['id'])
+                return
+            a = run[0]
+            run[0] += size
+            used.append((a, a + size))
+            d[ITEM_DS + a:ITEM_DS + a + size] = struct.pack('<H', a + 2 + len(body)) + body + tail
+            struct.pack_into('<H', d, slot(q), a)
+            self.mark(ITEM_REC, m, '새 아이템')
+            self.note('정보', m, '새 아이템 %s = 번호 %#x "%s"' % (x['id'], q, x['name']))
+        new = {q for _, _, q in adds}
+        for n, (a, e) in blank.items():
+            if n not in new and any(a < ue and us < e for us, ue in used):
+                struct.pack_into('<H', d, slot(n), blank[ITEM_BLANK][0])
+        if desc:
+            d = self.scene[ITEM_DESC_REC].d if ITEM_DESC_REC in self.scene else self.record(*ITEM_DESC_REC)
+            at = d.find(b'\x03\x8b\x14\x60')
+            if at < 0:
+                self.note('오류', None, '아이템 설명 %s#%d 의 갈래표를 못 찾음' % ITEM_DESC_REC)
+                return
+            dflt = at + 6 + 4 * struct.unpack_from('<H', d, at + 4)[0]
+            old, base = struct.unpack_from('<H', d, dflt)[0], len(d)
+            pos = base + 6 + 4 * len(desc) + 2
+            table = b'\x03\x8b\x14\x60' + struct.pack('<H', len(desc))
+            for _, q, t in desc:
+                table += struct.pack('<HH', q, pos)
+                pos += len(t)
+            d += table + struct.pack('<H', old) + b''.join(t for _, _, t in desc)
+            struct.pack_into('<H', d, dflt, base)
+            if len(d) > ITEM_DESC_MAX and not self.lantern:
+                self.note('오류', None, '아이템 설명 %d바이트 — 올라갈 자리(%d) 초과' % (len(d), ITEM_DESC_MAX))
+            for m in {id(m): m for m, _, _ in desc}.values():
+                self.mark(ITEM_DESC_REC, m, '새 아이템 설명')
 
     def apply_places(self, mod):
         """[[place]] 지명 바꾸기: 지명표를 다시 짬 (이름들을 번호 순으로 다시 쓰고 칸의 이름 위치를 고침). 같은 번호 두 모드 = 충돌."""
@@ -2179,11 +2359,11 @@ class Build:
     def prep_warps(self, mod):
         """이 모드의 warp 항목마다 표시 번호(빌드 전체에서 1부터 하나씩)를 w['_k'] 에 매기고 도착 장면별로 모아 둠 (mod._arrivals)."""
         mod._arrivals = {}
-        for attr in ('talks', 'touches', 'events'):
+        for attr in ('talks', 'touches', 'hooks', 'events'):
             for n in getattr(mod, attr, None) or []:
                 if not isinstance(n, dict):
                     continue
-                for w in page_warps(n.get('pages')):
+                for w in page_warps(n.get('body' if attr == 'hooks' else 'pages')):
                     try:
                         key, x, y, z, d, ent, then = warp_parts(w)
                     except ValueError:
@@ -2352,7 +2532,7 @@ class Build:
                 ok = False
                 continue
             try:
-                fn = hook_body(x['body'], s.page_call if s.pager else None, self.mod_labels(mod, key))
+                fn = hook_body(talk_warps(x['body']), s.page_call if s.pager else None, self.mod_labels(mod, key))
                 start = s.add_hook(at, exp, fn)
                 self.export_labels(mod, key, fn.labels)
             except ValueError as e:
@@ -2698,6 +2878,8 @@ def needed_files(mods):
                 need.add(file_key(str(x.get('file', ''))))
             except ValueError:
                 pass
+        if m.items:
+            need |= {ITEM_REC[0], ITEM_DESC_REC[0]}
         for p in m.patches:
             try:
                 need.add(file_key(p.get('file', '')))
@@ -3240,6 +3422,39 @@ def assign_quests(vanilla_dir, mods, b=None):
             b.note('정보', m, '의뢰 번호: %s' % ', '.join('%s=%#x' % (x, qmap[x]) for x in ids if x in qmap))
 
 
+def item_registry(folder):
+    """설치기록.json 의 아이템 번호 배정 {모드 id: {id: 번호}}."""
+    p = os.path.join(folder, '설치기록.json')
+    if os.path.exists(p):
+        try:
+            return json.load(open(p, encoding='utf-8')).get('items', {})
+        except (ValueError, OSError):
+            pass
+    return {}
+
+
+def assign_items(vanilla_dir, mods, b=None):
+    """새 아이템 번호 배정: 설치기록에 있으면 그대로(세이브 호환), 새 id 는 ITEM_POOL 에서 아무도(꺼진 모드 포함) 안 쓴 앞 번호."""
+    reg = item_registry(vanilla_dir)
+    taken = {n for mp in reg.values() for n in mp.values()}
+    for m in mods:
+        imap = {}
+        for x in table_ids(m.items):
+            n = reg.get(m.id, {}).get(x)
+            if n is None:
+                n = next((n for n in ITEM_POOL if n not in taken), None)
+            if n is None:
+                if b:
+                    b.note('오류', m, '새 아이템 번호가 모자람 (모든 모드 합쳐 %d개까지)' % len(ITEM_POOL))
+                break
+            imap[x] = n
+            taken.add(n)
+        m.item_map = imap
+        m.item_bound = set(imap)
+        if b and imap:
+            b.note('정보', m, '아이템 번호: %s' % ', '.join('%s=%#x' % kv for kv in imap.items()))
+
+
 def assign_flags(vanilla_dir, mods, b=None):
     """모드 영구 플래그 배정. 설치기록에 있는 번호는 그대로(세이브 호환), 새 이름은 MOD_FLAG_POOL 에서 아무도(꺼진 모드 포함)
     안 쓴 가장 작은 번호. 설치기록은 설치할 때만 갱신(Installer.install)."""
@@ -3304,6 +3519,7 @@ def _build(vanilla_dir, mods, page_scenes, text_choice=None, split=None, lantern
     b.mods_by_id = {m.id: m for m in mods}
     b.text_by, b.text_conflicts = {}, []
     assign_quests(vanilla_dir, mods, b)
+    assign_items(vanilla_dir, mods, b)
     assign_flags(vanilla_dir, mods, b)
     ids = {m.id for m in mods}
     for m in mods:
@@ -3330,6 +3546,7 @@ def _build(vanilla_dir, mods, page_scenes, text_choice=None, split=None, lantern
             except SpaceError as e:
                 b.note('오류', m, '%s — 매니저 문제라 설치하지 않음, 매니저 쪽에 알려 주세요' % e)
     b.quest_table()
+    b.item_table()
     dats = b.finish()
     ok = not any(lv in ('오류', '충돌') for lv, _, _ in b.report)
     return dats, b.report, ok, b
@@ -3407,6 +3624,10 @@ class Installer:
         for m in mods:
             if getattr(m, 'quest_bound', None):
                 quests.setdefault(m.id, {}).update({x: m.quest_map[x] for x in m.quest_bound})
+        items = st.setdefault('items', {})      # 아이템 번호도 (세이브의 가방·장비에 번호가 남음)
+        for m in mods:
+            if getattr(m, 'item_bound', None):
+                items.setdefault(m.id, {}).update({x: m.item_map[x] for x in m.item_bound})
         self.save_state(st)
 
     def restore(self):

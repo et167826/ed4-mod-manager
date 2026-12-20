@@ -1686,12 +1686,17 @@ _POTS = {0x3f: (0x3f, 0x4f), 0x4f: (0x3f, 0x4f), 0x53: (0x53, 0x63), 0x63: (0x53
 # 수도원(B#11 = B#9·B#10) 의자(구4 등받이 6c·앉는 판 7c): 구4 는 등받이가 위 칸 3/4 을, 신4 는 아래 반을 채운다. 신4 의자 아래 칸은
 # 7c 또는 바닥이 다른 10c.
 _CHAIRS = {0x6c: (0x6c, 0x7c, 0x10c), 0x7c: (0x6c, 0x7c, 0x10c)}
-COVER_SHAPE = {'D#6': _POTS, 'D#7': _POTS, 'D#8': _POTS, 'D#15': _POTS, 'B#11': _CHAIRS}
+# 진실의 섬 지하(D#26 = D#23·D#24) 기둥머리(구4 타일 9e·9f / ae·af / be·bf, 낮은 기둥은 셋째 줄이 de·df): 구4 는 네모난 돌 틀, 신4 는
+# 유리창이 난 둥근 구슬이라 구슬 바깥 모서리의 바닥이 인물을 네모나게 가렸다. 신4 는 은빛 구슬(130·131 / 140·141 / 150·151)도 쓴다.
+_ORBS = {t: (t, n) for t, n in ((0x9e, 0x130), (0x9f, 0x131), (0xae, 0x140), (0xaf, 0x141), (0xbe, 0x150), (0xbf, 0x151),
+                                (0xde, 0x150), (0xdf, 0x151))}
+COVER_SHAPE = {'D#6': _POTS, 'D#7': _POTS, 'D#8': _POTS, 'D#15': _POTS, 'B#11': _CHAIRS, 'D#26': _ORBS}
 
 
-def cover_shape_bits(rec, key, comp, tiles, x, y, want):
+def cover_shape_bits(rec, key, comp, tiles, flags, x, y, want):
     """칸 (x, y) 의 신4 그림(엔진 pack_cell 처럼: 장식 칸, fffe 면 같은 구4 값의 첫 장식 칸, 없으면 구4 번호 합성)에서
-    신4 타일 want 의 다 불투명한 픽셀(반투명 그림자는 빼고) → covershape 비트 문자열(64자리 16진, 픽셀 0 이 첫 자리 맨 위 비트)."""
+    신4 타일 want 의 다 불투명한 픽셀(반투명 그림자는 빼고) → covershape 비트 문자열(64자리 16진, 픽셀 0 이 첫 자리 맨 위 비트).
+    엔진 물을 쓰는 타일(플래그 06)이 든 칸은 반투명 픽셀(유리)을 물과 함께 맨 밑에 그려 인물이 그 위로 나오므로 유리도 가린다."""
     k = int(key[y, x])
     main, floor_, top = k, 0xffff, 0xffff
     if rec is not None:
@@ -1705,8 +1710,9 @@ def cover_shape_bits(rec, key, comp, tiles, x, y, want):
     if main < 0xfffd:
         used += [int(t) for t in comp[main & 0x7fff][:14]] if main & 0x8000 else [main]
     m = np.zeros((16, 16), bool)
+    wet = any(flags[t] & 0x06 for t in used if t and t < len(flags))
     for t in set(used) & set(want):
-        m |= tiles[t][..., 3] == 255
+        m |= (tiles[t][..., 3] > 0) & ~shadow_pixels(tiles[t]) if wet else tiles[t][..., 3] == 255
     return ''.join('%x' % int(''.join('1' if b else '0' for b in q), 2) for q in m.ravel().reshape(64, 4))
 
 
@@ -3316,7 +3322,7 @@ def main(argv):
                 for l, t_ in enumerate(cp_arr[v_ >> 6 & 0x1ff][:14].tolist() if v_ >= 0x8000 else [v_ >> 6 & 0xff]):
                     if t_ in COVER_SHAPE[mt]:
                         lines.append('covershape\t%s\t%d\t%d\t%d\t%s' % (tag(rid), x, y, l, cover_shape_bits(
-                            rec_, key_, comps[cp], N.tiles(ts), x, y, COVER_SHAPE[mt][t_])))
+                            rec_, key_, comps[cp], N.tiles(ts), tile_flags(N, ts), x, y, COVER_SHAPE[mt][t_])))
         for l2, k, e in scene_water(ts, cp, bl[1] if bl else None):
             water_line(tag(rid), ts, cp, l2, k, e)
         if scene_sea(ts, cp, bl[1] if bl else None) is not None:

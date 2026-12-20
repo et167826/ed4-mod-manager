@@ -40,6 +40,8 @@ ORDER = ['영웅', '둘가', '진실의 섬의 잊혀진 신', '4정령', '발�
 LINKS = [('둘가', '진실의 섬의 잊혀진 신', 'C#41', '도리아 교수', '진실의 섬과도 관계가')]
 # 같은 글이 다른 자리에도 있는 대사(일본어 원문이 같음): 어느 쪽을 봐도 본 것(same = {열쇠}), 마커는 양쪽
 TWINS = {'E#30@0fe7': ['E#27@1270']}      # 책 「진실의 섬」: 발크드 신전의 중장·종장판, 전장판
+# 말 걸기 스크립트가 끝나고 장면 진행이 이어받는 같은 대화: (레코드, 앞 자리, 뒤 자리)
+HANDOFF = {('B#20', 0x0a10, 0x0a7f)}     # 촌장 집: 레이톨이 들어와 이어 말함
 GAP = 3                          # 묶음: 사이에 낀 다른 대사(op 0f) 수 한도
 MOD_IDS = {'초기 시나리오 복원': 'initial-scenario-restore'}
 # 모드 언어 표: 칸 id(글의 열쇠), ko(한국어). 모드 대사의 묶음은 이 표의 줄 순서로 봄: 같은 장면에서 사이 줄이 GAP 개 이하
@@ -307,7 +309,8 @@ def main(tsv, out):
         for a, b in zip(qs, qs[1:]):
             if 'at' in a and 'at' in b and a['rec'] == b['rec'] and b['at'] > a['at']:
                 between = [t for t in texts.get(a['rec'], ()) if a['at'] < t < b['at']]
-                if len(between) <= GAP and runs_on(a['rec'], a['at'], b['at']):
+                if len(between) <= GAP and (
+                        (a['rec'], a['at'], b['at']) in HANDOFF or runs_on(a['rec'], a['at'], b['at'])):
                     b['cont'] = True
             elif a.get('mod') and a.get('mod') == b.get('mod') and a['rec'] == b['rec']:
                 order = mods.setdefault(a['mod'], mod_order(a['mod']))

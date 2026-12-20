@@ -393,7 +393,9 @@ ui:발크드 여관	발크드 여관	ヴァルクドの宿屋	scene_names.lua:62
 ui:발크드 신전 앞	발크드 신전 앞	ヴァルクド神殿前	scene_names.lua:63
 ui:발크드 신전	발크드 신전	ヴァルクド神殿	scene_names.lua:64
 ui:발크드 신전 내부	발크드 신전 내부	ヴァルクド神殿内部	scene_names.lua:66
-ui:발크드 신전 안쪽	발크드 신전 안쪽	ヴァルクド神殿奥	scene_names.lua:70
+ui:동발크드	동발크드	東ヴァルクド	scene_names.lua
+ui:서발크드	서발크드	西ヴァルクド	scene_names.lua
+ui:발크드 신전 지하	발크드 신전 지하	ヴァルクド神殿地下	scene_names.lua:70
 ui:브리작 여관	브리작 여관	ブリザックの宿屋	scene_names.lua:72
 ui:브리작 민가	브리작 민가	ブリザックの民家	scene_names.lua:73
 ui:브리작 선착장	브리작 선착장	ブリザック船着き場	scene_names.lua:74

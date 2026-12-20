@@ -357,7 +357,7 @@ ui:놓침 - 게시되던 장이 지남	놓침 - 게시되던 장이 지남	見�
 ui:상태: %s	상태: %s	状態: %s	questbook.lua:805
 ui:^을 한 회차에서는 나오지 않음	^을 한 회차에서는 나오지 않음	を受けた周回では出現しない	questbook.lua:808
 ui:이전에 완료한 적 있음	이전에 완료한 적 있음	以前に完了済み	questbook.lua:810
-ui:전망좋은 오두막	전망좋은 오두막	見晴らし小屋	scene_names.lua:15
+ui:전망 좋은 오두막	전망 좋은 오두막	見晴らし小屋	scene_names.lua:15
 ui:필딘 도서관	필딘 도서관	フィルディン図書館	scene_names.lua:18
 ui:필딘 왕궁 안	필딘 왕궁 안	フィルディン王宮内	scene_names.lua:19
 ui:필딘 왕궁	필딘 왕궁	フィルディン王宮	scene_names.lua:20
@@ -513,7 +513,6 @@ ui:에이프 동굴	에이프 동굴	エイフ洞窟	warp.lua:49
 ui:프레곤 동굴	프레곤 동굴	プレゴン洞窟	warp.lua:49
 ui:아이톤 동굴	아이톤 동굴	アイトン洞窟	warp.lua:50
 ui:기타 1	기타 1	その他 1	warp.lua:52
-ui:오두막	오두막	小屋	warp.lua:53
 ui:현자의 관	현자의 관	賢者の館	warp.lua:54
 ui:마법대학교	마법대학교	魔法大学校	warp.lua:55
 ui:얼음의 신전	얼음의 신전	氷の神殿	warp.lua:55

@@ -260,6 +260,11 @@ _name, _objs = taoje_model.write(OUT, lambda i: chips_np(res4('CHR#%d' % i)))
 made[_name] = 1
 for _o in _objs:
     obj[_o] = ('직접', _name)
+import young_miner_model
+_name, _objs = young_miner_model.write(OUT, lambda i: chips_np(res4('CHR#%d' % i)))
+made[_name] = 1
+for _o in _objs:
+    obj[_o] = ('직접', _name)
 import oscar_helm_model
 for _name, _sheets in oscar_helm_model.write(OUT, lambda i: chips_np(res4('CHR#%d' % i))):
     made[_name] = 1

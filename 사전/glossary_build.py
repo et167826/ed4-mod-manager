@@ -38,6 +38,8 @@ ORDER = ['영웅', '둘가', '진실의 섬의 잊혀진 신', '4정령', '발�
          '발두스와 오크툼', '봉인의 땅', '전위문', '신보', '에류시온', '가가브']
 # 두 항목을 잇는 대사: 이 대사를 보면 두 항목 끝에 붙고 서로 이어짐
 LINKS = [('둘가', '진실의 섬의 잊혀진 신', 'C#41', '도리아 교수', '진실의 섬과도 관계가')]
+# 같은 글이 다른 자리에도 있는 대사(일본어 원문이 같음): 어느 쪽을 봐도 본 것(same = {열쇠}), 마커는 양쪽
+TWINS = {'E#30@0fe7': ['E#27@1270']}      # 책 「진실의 섬」: 발크드 신전의 중장·종장판, 전장판
 GAP = 3                          # 묶음: 사이에 낀 다른 대사(op 0f) 수 한도
 MOD_IDS = {'초기 시나리오 복원': 'initial-scenario-restore'}
 # 모드 언어 표: 칸 id(글의 열쇠), ko(한국어). 모드 대사의 묶음은 이 표의 줄 순서로 봄: 같은 장면에서 사이 줄이 GAP 개 이하
@@ -267,6 +269,8 @@ def main(tsv, out):
             parts.append('mod = %s' % lua_str(q['mod']))
         if q.get('key'):
             parts.append('key = %s' % lua_str(q['key']))
+        if 'at' in q and '%s@%04x' % (q['rec'], q['at']) in TWINS:
+            parts.append('same = { %s }' % ', '.join(map(lua_str, TWINS['%s@%04x' % (q['rec'], q['at'])])))
         if q.get('side'):
             parts.append('side = true')
         if q.get('cont'):
@@ -279,7 +283,7 @@ def main(tsv, out):
         parts.append('text = %s' % lua_str(q['text']))
         return ind + '{ ' + ', '.join(parts) + ' },'
 
-    L = ['-- lang: dev-fields rec scene mod key who wkey text',
+    L = ['-- lang: dev-fields rec scene mod key same who wkey text',
          '-- Glossary entries (lua/glossary.lua): made by 구4_도구\\사전\\glossary_build.py from',
          '-- the picked lines of 용어_후보.tsv. A quote is a line of the game, named by its key: a',
          '-- mod\'s line that of the mod\'s language table (key), a line of the original data its',
@@ -289,6 +293,7 @@ def main(tsv, out):
          '-- links: a quote that, once seen, joins two entries (shown at the end of both).',
          '-- side: a line seen only by talking, looking or choosing, not in a scene every play',
          '-- goes through.',
+         '-- same: the keys of the same line at other places; any of them seen, it is seen.',
          '-- cont: the line goes on from the quote before it in the entry (the same talk).',
          '-- note: n of lua/glossary_notes.lua, a remark shown under the line (a mod\'s line moved',
          '-- from the draft, ...); of an item: shown at its end once all its lines are seen.',

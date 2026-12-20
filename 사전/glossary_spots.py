@@ -22,6 +22,7 @@ python -X utf8 glossary_spots.py <구4_엔진\lua\glossary_data.lua> <구4_엔�
   보이므로 그 칸 자리: 의뢰를 맡았고(맡음 2) 설명 전(el_brief: 깐 묶음의 플래그 번호), 엘레노아가 일행이 아님.
   봉인의 땅 전이문 방(G#74)은 처음 들어설 때(입구 2, 플래그 0xe01 처음) w7 이 대사를 띄우므로, 그 방으로
   들어가는 G#74 조사 1(문) 자리.
+- same 이 있는 대사(같은 글이 다른 장면에도 있음)는 그 열쇠의 자리도 함께: 자리마다 장면(scene)을 적음.
 - {in_party c} → party:c (c 가 일행).
 """
 import sys, os, re, struct
@@ -50,6 +51,8 @@ def read_quotes(path):
         at = re.search(r'at = (0x[0-9a-f]+)', line)
         q = {'rec': g('rec'), 'scene': g('scene'), 'who': g('who'), 'mod': g('mod'), 'text': g('text'), 'key': g(r'\bkey'),
              'at': int(at.group(1), 16) if at else None}
+        same = re.search(r'same = \{([^}]*)\}', line)
+        q['same'] = re.findall(r'"([^"]+)"', same.group(1)) if same else []
         q['key'] = q['key'] or '%s@%04x' % (q['rec'], q['at'])
         if q['key'] not in [x['key'] for x in out]:
             out.append(q)
@@ -378,6 +381,15 @@ def main(data_lua, out):
             kind = 'rec' if kind == 'touch' else 'obj'
             w = ', '.join('{ ' + ', '.join(lua_str(t) for t in way) + ' }' for way in ways)
             spots.append('{ kind = "%s", n = %s, ways = { %s } }' % (kind, n, w))
+        for k in q['same']:
+            tag, at = k.split('@')
+            roots = [(a, nm) for a, nm in ed4vm.scene_roots(record(tag)).items()
+                     if nm.startswith(('talk', 'anim', 'touch'))]
+            for nm, ways in sorted(ways_to(tag, int(at, 16), tag, roots).items()):
+                kind, n = re.match(r'(talk|anim|touch)(\d+)', nm).groups()
+                w = ', '.join('{ ' + ', '.join(lua_str(t) for t in way) + ' }' for way in ways)
+                spots.append('{ scene = %s, kind = "%s", n = %s, ways = { %s } }' % (
+                    lua_str(tag), 'rec' if kind == 'touch' else 'obj', n, w))
         if not spots:
             none.append(q); continue
         L.append('  { key = %s, scene = %s, who = %s, spots = {' % (

@@ -15,8 +15,8 @@ op 0f 가 있는 레코드·자리(rec·at). 엔진은 이 열쇠로 대사를 �
 한 항목에서 바로 앞 대사와 같은 레코드의 이어진 대화(앞 대사 뒤, 사이에 다른 op 0f 가 GAP 개 이하)면
 cont = true: 엔진은 앞 대사와 묶어 보임(사이 줄 없이, 왼쪽 세로 막대). 모드 대사는 모드 언어 표의
 줄 순서로 봄(같은 장면, 사이 줄 GAP 개 이하). 모드 대사가 모드 언어 표 한 줄의 일부면 원작처럼
-pages 를 적음. 원작 대사 바로 뒤의 같은 장면·화자 모드 대사 일부(모드가 그 대사에 덧붙인
-쪽)도 cont.
+pages 를 적음. 원작 대사 바로 뒤의 같은 장면·화자 모드 대사(모드가 그 대사에 덧붙인 말)도
+cont.
 
 주석 칸: 그 대사 아래 회색으로 붙는 설명. 글은 lua/glossary_notes.lua(같은 폴더)에 모으고 대사엔 그
 번호(note = n): 사전 데이터는 언어 검사에서 빠지므로 글을 따로 둬서 언어 표 ui: 로 옮겨지게 함. 모드가 원고를 옮겨 고친
@@ -310,9 +310,8 @@ def main(tsv, out):
                 nb = order.get((b['rec'], ' '.join(b['text'].split())))
                 if na is not None and nb is not None and 0 < nb - na <= GAP + 1:
                     b['cont'] = True
-            elif b.get('mod') and not a.get('mod') and a['scene'] == b['scene'] and a['who'] == b['who'] \
-                    and b.get('pages'):
-                # 모드가 원작 대사에 덧붙인 쪽(같은 장면·화자, 모드 대사의 일부): 원작 대사에 이어 보임
+            elif b.get('mod') and not a.get('mod') and a['scene'] == b['scene'] and a['who'] == b['who']:
+                # 모드가 원작 대사에 덧붙인 말(같은 장면·화자): 원작 대사에 이어 보임
                 b['cont'] = True
 
     for name, qs in items.items():

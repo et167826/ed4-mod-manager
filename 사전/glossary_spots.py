@@ -23,6 +23,8 @@ python -X utf8 glossary_spots.py <구4_엔진\lua\glossary_data.lua> <구4_엔�
   봉인의 땅 전이문 방(G#74)은 처음 들어설 때(입구 2, 플래그 0xe01 처음) w7 이 대사를 띄우므로, 그 방으로
   들어가는 G#74 조사 1(문) 자리.
 - same 이 있는 대사(같은 글이 다른 장면에도 있음)는 그 열쇠의 자리도 함께: 자리마다 장면(scene)을 적음.
+  진실의 섬 북쪽 벽화(D#24 조사 4)는 처음 볼 때(플래그 0xa14) 이벤트 번호만 켜고 대사는 장면 틀(w9)이 내므로
+  그 조사 자리를 손으로 적음.
 - {in_party c} → party:c (c 가 일행).
 """
 import sys, os, re, struct
@@ -35,9 +37,10 @@ SPIRIT_CAVE = [{'scene': 'C#14', 'kind': 'rec', 'n': 1,
 ELEANOR_BRIEF = [{'scene': 'A#22', 'kind': 'rec', 'n': None,
                   'ways': [['job:{eleanor}=2', '!{el_brief}', '!party:5']]}]
 SEAL_GATE = [{'scene': 'G#74', 'kind': 'rec', 'n': 1, 'ways': [['!0xe01']]}]
+MURAL = [{'scene': 'D#24', 'kind': 'rec', 'n': 4, 'ways': [['!0xa14']]}]
 # (rec, scene, 모드 대사인가) → 자리들 (scene: 그 자리의 장면)
 MANUAL = {('C#45', 'C#45', False): SPIRIT_CAVE, ('A#21', 'A#21', True): ELEANOR_BRIEF,
-          ('G#74', 'G#74', False): SEAL_GATE}
+          ('G#74', 'G#74', False): SEAL_GATE, ('D#24', 'D#24', False): MURAL}
 MAX_WAYS = 4
 
 

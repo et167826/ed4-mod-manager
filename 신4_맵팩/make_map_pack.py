@@ -57,7 +57,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
                     위 레이어 깊이 = 신4 칸 바이트 [1](위 레이어가 있는 칸에서만 뜻이 있음, ffff = 위 레이어 없음): 그 깊이
                     이하의 인물 조각을 위 레이어가 가린다. 0 은 그림자처럼 인물 밑, 0x4d 는 나무 윗부분처럼 늘 위.
                     구4 합성 레이어 깊이(칸 높이 + 레이어)와 같은 눈금이다(구4 물건을 신4 가 위 레이어로 옮긴 칸에서
-                    가장 흔한 차이가 0).
+                    가장 흔한 차이가 0). fffe = 위 레이어가 있든 없든 그림 전체를 칸 높이에 둠(CELL_HEIGHT).
   keep/<장면>.txt   간판 칸: 줄마다 'x y sign 타일:깊이 …' = 그 칸의 신4 그림 위에 얹을 구4 타일과 합성 레이어
                     깊이(원본 타일은 0). 타일이 없는 줄은 칸 전체를 구4 로 그림
   report.tsv        구4 맵마다 짝 지은 배치와 일치율, 뺀 맵
@@ -550,6 +550,10 @@ _HAND_COPY = {
 }
 for _m, _cells in _HAND_COPY.items():
     COPY_PICTURE.setdefault(_m, []).extend((s_, d_, 1, 1) for s_, d_ in _cells)
+# 그림 전체를 칸 높이에 두는 칸: 구4 맵 → {(x, y), ...}. 다른 곳에서 가져온 합성의 층 높이를 쓰지 않아, 인물은 이 칸의 구4 레이어만
+# 가린다. tile_edit.txt 의 top깊이가 fffe 인 칸을 _HAND_COPY 에 옮길 때 그 칸을 여기에도 적는다.
+CELL_HEIGHT = {
+}
 # 바닥은 신4 배치 그대로 두고 칸 레이어만 구4 칸 번호의 신4 그림으로 그리는 칸: 구4 맵 → [(x, y), ...]. 신4 가 치운 구4 물건은
 # 높이 마스크가 달라 구4 번호로 그리지만, 그 옆 그림자 칸은 마스크가 같아 신4 배치의 빈 바닥이 되어 그림자가 물건 칸
 # 경계에서 잘린다. COPY_PICTURE 와 같은 단계에서 적용.
@@ -3141,6 +3145,8 @@ def main(argv):
                             d_anims[k_] = (n_, 1, per, 1)    # scene_anims 의 표: 이 배치 장면의 anim 줄로 나간다
                         main[y, x] = 0x8000 | effect_rows[cp, row, per]
                 depth = np.where(top == 0xffff, 0xffff, top >> TOP_SHIFT)
+                for x, y in CELL_HEIGHT.get(mt, ()):
+                    depth[y, x] = 0xfffe
                 rec = np.stack([o, floor, main, top & 0xffff, depth], -1).astype('<u2')
                 rec.tofile(os.path.join(out, 'deco', deco + '.bin'))
                 deco_recs[deco] = rec

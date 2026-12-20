@@ -8,6 +8,7 @@ python -X utf8 glossary_spots.py <구4_엔진\lua\glossary_data.lua> <구4_엔�
 - 닿는 길마다 조건: if_not 을 지나면 식이 참, 뛰면 거짓. 아는 식만 조건으로 적음
     f flag / ! → 플래그 f 켜짐 / 꺼짐,  {flag_set f} 참 → f 꺼져 있었음(처음),
     {job_get j} s == / != → 의뢰 j 상태,  b[0x8df] x == → 맡은 의뢰,  {item_has i} → 아이템,
+    switch 가 의뢰 상태나 맡은 의뢰로 갈라지면 갈래마다 그 값,
     && → 참이면 둘 다, 거짓이면 어느 한쪽이 거짓인 길로 갈라짐. 그 밖의 식(이벤트 번호, 고르기 값 등)은 적지 않음(늘 맞는 것으로 봄).
 - 대사 자리마다 길 조건은 가지가 여럿일 수 있음(ways): 하나라도 맞으면 그 자리에 마커.
 - 모드 대사(at 없음)는 셋째 인자 폴더(모드를 깐 DAT, 예: 시연판 mods\scenario-restore+mistranslation)의
@@ -207,6 +208,22 @@ def branches(n, truth):
     return [terms(n, truth)]
 
 
+def cases(txt):
+    """switch 의 갈래 [(주소, 조건)]: 의뢰 상태·맡은 의뢰로 갈라지면 그 값, else 는 나머지 값이 모두 아님"""
+    m = re.fullmatch(r'switch \((.*)\) \{(.*)\}', txt.strip())
+    e = tree(m.group(1))
+    out, values = [], []
+    for c in m.group(2).split(', '):
+        v, to = c.split(':@')
+        if v == 'else':
+            way = [t for x in values for t in terms(('!=', e, ('const', x)), True)] if e else []
+        else:
+            values.append(int(v, 0))
+            way = terms(('==', e, ('const', values[-1])), True) if e else []
+        out.append((int(to, 16), way))
+    return out
+
+
 def simplest(ways):
     """다른 길의 조건을 모두 담은 길은 뺌"""
     return [w for i, w in enumerate(ways)
@@ -265,8 +282,10 @@ def ways_to(rec_tag, at, scene_tag, roots, mod=False):
                             todo.append((tag, to, tuple(sorted(now)), ret))
                 continue
             if op == 0x03:
-                for t, kind in dis.targets:
-                    todo.append((tag, t, ts, ret))
+                for t, way in cases(txt):
+                    now = set(ts) | set(way)
+                    if not any(contradicts(now, x) for x in way):
+                        todo.append((tag, t, tuple(sorted(now)), ret))
                 continue
             if op in (0x07, 0x0e) and len(ret) < 6:
                 todo.append((tag, struct.unpack_from('<H', d, a + 1)[0], ts, ret + ((tag, nxt),)))

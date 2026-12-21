@@ -835,16 +835,8 @@ ui:이둔굴 깊은 곳으로	이둔굴 깊은 곳으로	イドゥン窟の奥�
 ui:허수아비를 살펴보자	허수아비를 살펴보자	案山子を調べてみよう	mainguide_data.lua
 ui:노토스 미궁으로	노토스 미궁으로	ノトスの迷宮へ	mainguide_data.lua
 ui:네프티스굴 깊은 곳으로	네프티스굴 깊은 곳으로	ネフティス窟の奥へ	mainguide_data.lua
-ui:키트의 장로를 만나자	키트의 장로를 만나자	キトの長老に会おう	mainguide_data.lua
-ui:세리느를 만나자	세리느를 만나자	セリーヌに会おう	mainguide_data.lua
-ui:오스카에게 배를 부탁하자	오스카에게 배를 부탁하자	オスカーに船を頼もう	mainguide_data.lua
-ui:루네를 만나자	루네를 만나자	ルネに会おう	mainguide_data.lua
-ui:오스카에게 돌아가자	오스카에게 돌아가자	オスカーのところへ戻ろう	mainguide_data.lua
-ui:리타를 만나자	리타를 만나자	リタに会おう	mainguide_data.lua
-ui:배 위를 둘러보자	배 위를 둘러보자	船の上を見て回ろう	mainguide_data.lua
-ui:다시 배를 타자	다시 배를 타자	もう一度、船に乗ろう	mainguide_data.lua
-ui:아기 고양이를 살펴보자	아기 고양이를 살펴보자	子猫を調べてみよう	mainguide_data.lua
-ui:스코티아의 열쇠를 써 보자	스코티아의 열쇠를 써 보자	スコティアの鍵を使ってみよう	mainguide_data.lua
+ui:키트 마을을 살펴보자	키트 마을을 살펴보자	キトの村を調べてみよう	mainguide_data.lua
+ui:열쇠로 보물상자를 열자	열쇠로 보물상자를 열자	鍵で宝箱を開けよう	mainguide_data.lua
 ui:성스러운 미궁으로	성스러운 미궁으로	聖なる迷宮へ	mainguide_data.lua
 ui:스코티아굴로	스코티아굴로	スコティア窟へ	mainguide_data.lua
 ui:스코티아굴 깊은 곳으로	스코티아굴 깊은 곳으로	スコティア窟の奥へ	mainguide_data.lua

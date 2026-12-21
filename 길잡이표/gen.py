@@ -9,8 +9,8 @@ HEAD_P="""-- Scenes in parts not joined on foot, for the guides (lua/jobguide.lu
 -- part has exits no one reaches on foot.
 -- An entrance with 0: a place of its own in no part here. Where the player stands goes before
 -- the entrance (net.here).
--- ways: from one part to another by no exit record: record stepped on (a lift, a crossing the
--- script walks) = { the part it leads to, x, y of its mark }.
+-- ways: from one part to another by no exit record: record stepped on (a lift, a mine cart, a
+-- crossing the script walks) = { the part it leads to, x, y of its mark }.
 -- join: with that item had, until flag `till` is set, the parts are one (오오스동굴's ring).
 -- Written by 구4_도구/길잡이표 (dump.py, gen.py), which walks every scene from its entrances.
 """
@@ -105,6 +105,8 @@ while go:
                 if not a<=V[t,k][0]|V[t,k][1]: opened.add((t,x,y))
                 V[t,k][0]|=a; V[t,k][2]|=c; go=True
 print("문",len(set(doors)),"구역을 이은 문",sorted(opened))
+# 기아광산: 턱에서 뛰어내릴 수만 있고 되돌아갈 때는 광차를 타야 함 (기록 -> 가는 쪽의 입구, 자리)
+CART={"J#136":{2:(1,107,61),3:(0,117,18)},"J#138":{2:(0,114,23),3:(1,75,12)}}
 joined=[]; leaks=[]
 for t in {t for t,_ in ents}:
     ks=[k for (u,k) in list(V) if u==t and len(V[u,k][2])>=12]
@@ -116,6 +118,7 @@ for t in {t for t,_ in ents}:
                 a=V[t,k][0]|V[t,j][0]|({home(t,j),home(t,k)}-{None}); c=V[t,k][2]|V[t,j][2]
                 if not a<=V[t,k][0]|V[t,k][1]: joined.append((t,k,j,sorted(a-V[t,k][0]-V[t,k][1])))
                 V[t,k][0]|=a; V[t,k][2]|=c
+    if t in CART: continue
     for k in ks:
         for j in ks:
             if j!=k and has(t,k,j) and not has(t,j,k):   # 한쪽으로만: 지붕·빈 곳으로 샌 것
@@ -149,6 +152,11 @@ for t in ("A#47","B#49","E#43","F#22"):
     ar,by,miss=T[t]; assert [a[0] for a in ar]==[{0},{7}]
     ar[0][0]|={1}; ar[1][0]|={7,10}; ar.append([{3,9},{f"0:{x}:{y}" for x in range(24,56) for y in range(23,39)}]); by.update({1:0,2:2})
     MORE[t]=", ways = { [1] = { 3, 15, 28 }, [3] = { 1, 79, 72 }, [9] = { 2, 79, 55 }, [10] = { 3, 79, 34 } }"
+for t,w in CART.items():
+    ar,by,miss=T[t]; assert sorted(map(len,(a[0] for a in ar)))==[1,2]
+    lo,hi=sorted(ar,key=lambda a:len(a[0])); hi[1]-=lo[1]      # 뛰어내려 닿는 자리는 아래쪽 구역 것
+    for r,(en,x,y) in w.items(): ar[1-by[en]][0].add(r)
+    MORE[t]=", ways = { "+", ".join(f"[{r}] = {{ {by[en]+1}, {x}, {y} }}" for r,(en,x,y) in w.items())+" }"
 o=["return {"]; nr=0
 for t,(ar,by,miss) in T.items():
     p=[]

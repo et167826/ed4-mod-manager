@@ -9,6 +9,8 @@ HEAD_P="""-- Scenes in parts not joined on foot, for the guides (lua/jobguide.lu
 -- part has exits no one reaches on foot.
 -- An entrance with 0: a place of its own in no part here. Where the player stands goes before
 -- the entrance (net.here).
+-- ways: from one part to another by no exit record: record stepped on (a lift, a crossing the
+-- script walks) = { the part it leads to, x, y of its mark }.
 -- join: with that item had, until flag `till` is set, the parts are one (오오스동굴's ring).
 -- Written by 구4_도구/길잡이표 (dump.py, gen.py), which walks every scene from its entrances.
 """
@@ -140,6 +142,13 @@ for t in sorted({t for t,_ in ents},key=lambda t:(t[0],int(t[2:]))):
 # 표에 손으로 더하는 것: 서발크드 입구 0(동발크드에서)은 마을 쪽, 오오스동굴은 반지(0xc9)로 건넘
 T["E#12"][1][0]=0; MORE={"J#191":", join = { item = 0xc9, till = 0xc25 }"}
 assert T["E#12"][0][1][0]=={1,5} and len(T["J#191"][0])==2
+# 문 세 개를 잇달아 지나야 해서 입구에서 걸은 것으로는 이어지지 않지만 한 구역임
+assert [a[0] for a in T.pop("A#35")[0]]==[{0},{1}]
+# 승강대(1 -> 위층, 3 -> 아래층)와 건너는 자리(9, 10)로 이어진 굴: 출구 기록이 아니라 걸어서는 안 나옴
+for t in ("A#47","B#49","E#43","F#22"):
+    ar,by,miss=T[t]; assert [a[0] for a in ar]==[{0},{7}]
+    ar[0][0]|={1}; ar[1][0]|={7,10}; ar.append([{3,9},{f"0:{x}:{y}" for x in range(24,56) for y in range(23,39)}]); by.update({1:0,2:2})
+    MORE[t]=", ways = { [1] = { 3, 15, 28 }, [3] = { 1, 79, 72 }, [9] = { 2, 79, 55 }, [10] = { 3, 79, 34 } }"
 o=["return {"]; nr=0
 for t,(ar,by,miss) in T.items():
     p=[]

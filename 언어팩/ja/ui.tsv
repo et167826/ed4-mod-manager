@@ -424,6 +424,7 @@ ui:필딘 지하수로	필딘 지하수로	フィルディン地下水路	scene_
 ui:가든힐 산길	가든힐 산길	ガーデンヒル山道	scene_names.lua:93
 ui:기아 민가 지하	기아 민가 지하	ギア民家の地下	scene_names.lua:94
 ui:발크드 지하수로	발크드 지하수로	ヴァルクド地下水路	scene_names.lua:95
+ui:해저동굴 입구	해저동굴 입구	海底洞窟の入口	scene_names.lua
 ui:1배	1배	1倍	settings.lua:86
 ui:2배	2배	2倍	settings.lua:86
 ui:4배	4배	4倍	settings.lua:86

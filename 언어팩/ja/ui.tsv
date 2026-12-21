@@ -391,7 +391,7 @@ ui:가든힐 이벤트	가든힐 이벤트	ガーデンヒルイベント	scene_
 ui:키트 이벤트 1	키트 이벤트 1	キトイベント1	scene_names.lua:51
 ui:묘지 이벤트	묘지 이벤트	墓地イベント	scene_names.lua:52
 ui:세타 근처 길	세타 근처 길	セータ近くの道	scene_names.lua:53
-ui:키트 물가	키트 물가	キトの水辺	scene_names.lua:57
+ui:스코티아호	스코티아호	スコティア号	scene_names.lua:57
 ui:키트 이벤트 2	키트 이벤트 2	キトイベント2	scene_names.lua:60
 ui:발크드 여관	발크드 여관	ヴァルクドの宿屋	scene_names.lua:62
 ui:발크드 신전 앞	발크드 신전 앞	ヴァルクド神殿前	scene_names.lua:63

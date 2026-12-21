@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><title>의뢰 마커 확인</title>
+<meta name="viewport" content="width=device-width">
+<style>
+:root{--bg:#14171c;--pane:#1c2027;--line:#333a45;--text:#e4e7ec;--dim:#98a1af;--blue:#4b9dff;--ok:#54b87a;--bad:#e8705f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Malgun Gothic",sans-serif;display:grid;grid-template-columns:290px 1fr;height:100vh}
+nav{border-right:1px solid var(--line);background:var(--pane);display:flex;flex-direction:column;min-height:0}
+.top{padding:10px;display:grid;gap:8px;border-bottom:1px solid var(--line)}
+input,button,textarea{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:4px 8px}
+button{cursor:pointer} button:hover{border-color:var(--dim)} :focus-visible{outline:2px solid var(--blue)}
+#list{overflow:auto;flex:1}
+#list button{display:flex;width:100%;gap:8px;border:0;border-radius:0;background:none;text-align:left;padding:5px 10px}
+#list button.on{background:#2b3444} #list small{color:var(--dim)} #list .n{width:30px;color:var(--dim);text-align:right;flex:none}
+#list .c{margin-left:auto;flex:none;white-space:nowrap}
+main{overflow:auto;padding:18px 24px;min-width:0}
+h1{font-size:21px;margin:0} .dim{color:var(--dim)}
+section{border-top:1px solid var(--line);padding:16px 0}
+h2{font-size:17px;margin:0 0 4px} ul{margin:4px 0;padding-left:20px}
+.views{display:flex;flex-wrap:wrap;gap:16px;margin:10px 0}
+figure{margin:0} figcaption{font-size:13px;margin-bottom:4px;max-width:420px}
+.map{position:relative;background:#000;overflow:hidden} .map img{display:block;width:100%;height:100%}
+.mk{position:absolute;transform:translate(-50%,-50%);background:var(--blue);color:#fff;font:bold 14px/18px sans-serif;width:14px;text-align:center;border:1px solid #fff;border-radius:3px}
+.me{position:absolute;transform:translate(-50%,-50%);width:9px;height:9px;border-radius:50%;background:#ffe14b;border:1px solid #000}
+.none{color:var(--bad)}
+.chk{display:flex;gap:6px;align-items:center;flex-wrap:wrap} .chk input{flex:1;min-width:200px}
+.chk .y.on{background:var(--ok);color:#000}.chk .x.on{background:var(--bad);color:#000}
+summary{cursor:pointer;padding:12px 0;border-top:1px solid var(--line)}
+@media(max-width:800px){body{grid-template-columns:1fr;grid-template-rows:38vh 1fr}}
+</style></head><body>
+<nav><div class="top"><input id="q" placeholder="의뢰 이름이나 번호" aria-label="찾기"><button id="copy">적은 것 모두 복사</button><span class="dim" id="sum"></span></div><div id="list"></div></nav>
+<main id="main"></main>
+<script>
+const D=/*DATA*/null, KEY="quest-marker-check";
+let S={};try{S=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+const $=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let cur=0;
+const id=(j,s)=>j.key+"/"+s.no;
+function tally(j){let y=0,x=0;for(const s of j.st){const c=S[id(j,s)];if(c?.r=="y")y++;if(c?.r=="x")x++}return[y,x]}
+function list(){const q=document.getElementById("q").value.trim(),L=document.getElementById("list");L.replaceChildren();let ch="";
+ D.jobs.forEach((j,i)=>{if(q&&!j.name.includes(q)&&j.id!=q)return;
+  const[y,x]=tally(j);const b=$("button",{onclick(){cur=i;list();show()},className:i==cur?"on":""},$("span",{className:"n"},j.id),$("span",{},j.name+" ",$("small",{},j.ch)),$("span",{className:"c"},(x?"틀림 "+x+" ":"")+(y==j.st.length?"✓":y?y+"/"+j.st.length:"")));L.append(b)});
+ const v=Object.values(S);document.getElementById("sum").textContent=`맞음 ${v.filter(c=>c.r=="y").length} · 틀림 ${v.filter(c=>c.r=="x").length}`}
+function map(v){const m=D.maps[v.t],k=Math.min(420/m[3],300/m[4],14),w=m[3]*k,h=m[4]*k;
+ const d=$("div",{className:"map"});d.style.cssText=`width:${w}px;height:${h}px`;d.append($("img",{src:"맵/"+m[0]+".jpg",alt:"",loading:"lazy"}));
+ const at=(c,x,y,t)=>{const e=$("span",{className:c,title:t},c=="mk"?"!":"");e.style.left=Math.max(6,Math.min(w-6,(x+.5-m[1])*k))+"px";e.style.top=Math.max(8,Math.min(h-8,(y+.5-m[2])*k))+"px";d.append(e)};
+ for(const p of v.from)at("me",p[0],p[1],"들어와 선 자리");for(const p of v.m)at("mk",p[0],p[1],`${p[0]},${p[1]}${p[3]?" 출구":""}${p[2]?" 방 "+(p[2].slice(1)%16)+","+(p[2].slice(1)>>4):""}`);return d}
+function stage(j,s){const c=S[id(j,s)]||(S[id(j,s)]={});const e=$("section");
+ e.append($("h2",{},(s.no=="1"?"의뢰를 맡은 직후":"한 일 — "+s.did)+(s.state=="3"?" → 보고하러 갈 차례":"")));
+ if(s.par>1&&s.par!=s.no-1)e.append($("div",{className:"dim"},s.par+"단계에서 이어짐"));
+ e.append($("div",{className:"dim"},s.no+"단계 · 길잡이가 보는 목표"));
+ e.append(s.goal.length?$("ul",{},...s.goal.map(g=>$("li",{},g))):$("p",{className:"none"},"목표 없음"));
+ const V=$("div",{className:"views"});
+ for(const v of s.v){if(!D.maps[v.t])continue;const f=$("figure",{},$("figcaption",{},D.label[v.t]+(v.next.length?" → "+v.next.join(", "):"")));if(!v.ok)f.firstChild.append($("span",{className:"none"},"  마커 없음"));f.append(map(v));V.append(f)}
+ e.append(V);
+ const y=$("button",{className:"y"},"맞음"),x=$("button",{className:"x"},"틀림"),t=$("input",{placeholder:"메모",value:c.t||"",oninput(){c.t=t.value;save()}});
+ const p=()=>{y.classList.toggle("on",c.r=="y");x.classList.toggle("on",c.r=="x")};
+ const set=r=>()=>{c.r=c.r==r?"":r;save();p();list()};y.onclick=set("y");x.onclick=set("x");p();
+ e.append($("div",{className:"chk"},y,x,t));return e}
+function show(){const j=D.jobs[cur],M=document.getElementById("main");M.replaceChildren($("h1",{},`${j.id}. ${j.name} `),$("p",{className:"dim"},`${j.ch} · 바탕 세이브 ${j.save.slice(5,8)}${j.how=="게시됨"?"":" ("+j.how+")"} · 노란 점 = 들어와 선 자리, 파란 ! = 마커. 방으로 나뉜 동굴은 여러 방이 한 그림을 같이 씀`));
+ j.st.filter(s=>!s.alt).forEach(s=>M.append(stage(j,s)));const a=j.st.filter(s=>s.alt);
+ if(a.length)M.append($("details",{},$("summary",{},`순서를 달리한 경우 ${a.length}가지`),...a.map(s=>stage(j,s))));M.scrollTop=0}
+document.getElementById("q").oninput=list;
+document.getElementById("copy").onclick=async e=>{const o=[];for(const j of D.jobs)for(const s of j.st){const c=S[id(j,s)];if(c&&(c.r=="x"||c.t))o.push(`의뢰 ${j.id} ${j.name} (${j.ch}) ${s.no}단계: ${c.r=="x"?"틀림":c.r=="y"?"맞음":""} ${c.t||""}`)}
+ const t=o.join("\n")||"적은 것 없음";try{await navigator.clipboard.writeText(t);e.target.textContent="복사했습니다"}catch(_){prompt("아래를 복사하세요",t)}setTimeout(()=>e.target.textContent="적은 것 모두 복사",1500)};
+list();show();
+</script></body></html>

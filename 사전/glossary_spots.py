@@ -9,6 +9,8 @@ python -X utf8 glossary_spots.py <구4_엔진\lua\glossary_data.lua> <구4_엔�
     f flag / ! → 플래그 f 켜짐 / 꺼짐,  {flag_set f} 참 → f 꺼져 있었음(처음),
     {job_get j} s == / != → 의뢰 j 상태,  b[0x8df] x == → 맡은 의뢰,  {item_has i} → 아이템,
     switch 가 의뢰 상태나 맡은 의뢰로 갈라지면 갈래마다 그 값,
+    eval 로 상수를 넣어 둔 바이트로 switch 가 갈라지면 그 값의 갈래만 따라감(동료들이 함께 쓰는 E#63 은 말 걸기에서
+    0xb15 에 넣은 사람 번호로 갈라짐),
     && → 참이면 둘 다, 거짓이면 어느 한쪽이 거짓인 길로 갈라짐. 그 밖의 식(이벤트 번호, 고르기 값 등)은 적지 않음(늘 맞는 것으로 봄).
 - 대사 자리마다 길 조건은 가지가 여럿일 수 있음(ways): 하나라도 맞으면 그 자리에 마커.
 - 모드 대사(at 없음)는 셋째 인자 폴더(모드를 깐 DAT, 예: 시연판 mods\scenario-restore+mistranslation)의
@@ -214,8 +216,9 @@ def branches(n, truth):
     return [terms(n, truth)]
 
 
-def cases(txt):
-    """switch 의 갈래 [(주소, 조건)]: 의뢰 상태·맡은 의뢰로 갈라지면 그 값, else 는 나머지 값이 모두 아님"""
+def cases(txt, known=None):
+    """switch 의 갈래 [(주소, 조건)]: 의뢰 상태·맡은 의뢰로 갈라지면 그 값, else 는 나머지 값이 모두 아님.
+    known: 갈라지는 값을 알면 그 값의 갈래만"""
     m = re.fullmatch(r'switch \((.*)\) \{(.*)\}', txt.strip())
     e = tree(m.group(1))
     out, values = [], []
@@ -227,7 +230,29 @@ def cases(txt):
             values.append(int(v, 0))
             way = terms(('==', e, ('const', values[-1])), True) if e else []
         out.append((int(to, 16), way))
+    if known is not None:
+        return [out[values.index(known)]] if known in values else [(to, way) for (to, way), c in
+                zip(out, m.group(2).split(', ')) if c.startswith('else:')]
     return out
+
+
+def assigned(txt, mem):
+    """eval 이 상수를 넣으면 mem((주소, 값) 묶음)에 적고, 모르는 값을 넣으면 그 주소를 지움"""
+    m = re.match(r'eval \((0x[0-9a-f]+|\d+) (.*)\)$', txt.strip())
+    if not m:
+        return mem
+    at, rest = int(m.group(1), 0), m.group(2)
+    out = [x for x in mem if x[0] != at]
+    v = re.fullmatch(r'(0x[0-9a-f]+|\d+) =', rest)
+    if v:
+        out.append((at, int(v.group(1), 0)))
+    return tuple(sorted(out))
+
+
+def switch_value(txt, mem):
+    """switch 가 mem 에 적힌 바이트 하나로 갈라지면 그 값, 아니면 None"""
+    e = tree(re.match(r'switch \((.*)\) \{', txt.strip()).group(1))
+    return dict(mem).get(e[2]) if e and e[0] == 'mem' else None
 
 
 def simplest(ways):
@@ -247,12 +272,12 @@ def ways_to(rec_tag, at, scene_tag, roots, mod=False):
     for root, name in roots:
         ways = []
         seen = set()
-        todo = [(scene_tag, root, (), ())]   # (레코드, 주소, 조건, 돌아갈 곳 [(레코드, 주소)])
+        todo = [(scene_tag, root, (), (), ())]   # (레코드, 주소, 조건, 돌아갈 곳 [(레코드, 주소)], 넣어 둔 값 [(주소, 값)])
         n = 0
         while todo and n < MAX_STATES and len(ways) < MAX_WAYS:
-            tag, a, ts, ret = todo.pop()
+            tag, a, ts, ret, mem = todo.pop()
             n += 1
-            key = (tag, a, ts, ret)
+            key = (tag, a, ts, ret, mem)
             if key in seen:
                 continue
             seen.add(key)
@@ -273,10 +298,10 @@ def ways_to(rec_tag, at, scene_tag, roots, mod=False):
             if op in (0x00, 0x28, 0x14):
                 if ret:
                     (rt, ra), rest = ret[-1], ret[:-1]
-                    todo.append((rt, ra, ts, rest))
+                    todo.append((rt, ra, ts, rest, mem))
                 continue
             if op == 0x02:
-                todo.append((tag, struct.unpack_from('<H', d, a + 1)[0], ts, ret))
+                todo.append((tag, struct.unpack_from('<H', d, a + 1)[0], ts, ret, mem))
                 continue
             if op == 0x01:
                 tgt = struct.unpack_from('<H', d, nxt - 2)[0]
@@ -285,24 +310,25 @@ def ways_to(rec_tag, at, scene_tag, roots, mod=False):
                     for way in branches(e, truth):
                         now = set(ts) | set(way)
                         if not any(contradicts(now, t) for t in way):
-                            todo.append((tag, to, tuple(sorted(now)), ret))
+                            todo.append((tag, to, tuple(sorted(now)), ret, mem))
                 continue
             if op == 0x03:
-                for t, way in cases(txt):
+                v = switch_value(txt, mem)
+                for t, way in cases(txt, v):
                     now = set(ts) | set(way)
                     if not any(contradicts(now, x) for x in way):
-                        todo.append((tag, t, tuple(sorted(now)), ret))
+                        todo.append((tag, t, tuple(sorted(now)), ret, mem))
                 continue
             if op in (0x07, 0x0e) and len(ret) < 6:
-                todo.append((tag, struct.unpack_from('<H', d, a + 1)[0], ts, ret + ((tag, nxt),)))
+                todo.append((tag, struct.unpack_from('<H', d, a + 1)[0], ts, ret + ((tag, nxt),), mem))
                 continue
             if op == 0x5f and len(ret) < 6:
                 v = struct.unpack_from('<H', d, a + 1)[0]
                 if (v >> 12) < len(ed4vm.FILES):
                     sub = '%s#%d' % (ed4vm.FILES[v >> 12], v & 0xfff)
-                    todo.append((sub, 0, ts, ret + ((tag, nxt),)))
+                    todo.append((sub, 0, ts, ret + ((tag, nxt),), mem))
                 continue
-            todo.append((tag, nxt, ts, ret))
+            todo.append((tag, nxt, ts, ret, assigned(txt, mem)))
         if ways:
             found[name] = ways
     return found

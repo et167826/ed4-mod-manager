@@ -16,6 +16,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 신4 합성으로 그려, 그림이 구4 의 걷는 판정과 맞게 한다(collision.tsv).
 배 장면(프라네토스호·정기선)은 배치가 달라도 구4 배치에 신4 타일을 번호대로 깔아 따로 만든다(ship_scenes.py).
 석별의 길은 구4 의 갈 수 있는 자리에 맞춰 신4 석별의 길 타일로 길과 절벽을 새로 깐다(road_scenes.py).
+발크드 서쪽 길도 같은 방법으로 신4 그 길의 타일로 깐다(baldk_west.py).
 신4 배치가 구4 와 많이 다른 맵(SAME_MIN, SAME_HEIGHT_MIN)과 신4 가 새로 지은 왕궁(REBUILT)은 팩에서 뺀다.
 
 신4 MAP.DAT (아카이브 3, 시나리오 머리말 w1 = 배치, w2 = 타일셋, w3 = 합성표):
@@ -83,6 +84,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), '신4_스프라이트팩'))
 import ed4lib  # noqa: E402
 import ed4dec  # noqa: E402
+import baldk_west  # noqa: E402
 import palette_swap  # noqa: E402
 import road_scenes  # noqa: E402
 import ship_scenes  # noqa: E402
@@ -3907,7 +3909,7 @@ def main(argv):
     by_number = defaultdict(dict)    # (타일셋, 합성표) → {(맵, 장식): (장면, 칸 번호, 바닥, 번호로 그리는 칸)}
     agree_cache = {}
     keep_report, clash_report, change_report = [], [], []
-    ships, roads = [], []
+    ships, roads, baldk = [], [], []
     for rid, d in scenes:
         w = struct.unpack_from('<4H', d, 0)
         mt, tt, ct = tag(w[0]), tag(w[2]), tag(w[3])
@@ -3920,6 +3922,9 @@ def main(argv):
             continue
         if tag(rid) in road_scenes.SCENES:    # 석별의 길은 road_scenes.py 가 따로 만든다
             roads.append((tag(rid), w))
+            continue
+        if tag(rid) == baldk_west.SCENE:    # 발크드 서쪽 길은 baldk_west.py 가 따로 만든다
+            baldk.append(w)
             continue
         if tag(rid) in excluded:
             report.append((tag(rid), mt, '-', '-', '-', '-', '제외(EXCLUDED)'))
@@ -4812,6 +4817,10 @@ def main(argv):
     road_lines, road_report = road_scenes.build(sys.modules[__name__], O, N, out, roads)
     lines += ship_lines + road_lines
     report += ship_report + road_report
+    for w in baldk:
+        baldk_lines, baldk_report = baldk_west.build(sys.modules[__name__], O, N, out, w)
+        lines += baldk_lines
+        report += baldk_report
 
     # 신4 가 다시 만든 맵: 구4 타일셋마다 색 파일 하나(palette_swap.choose), 장면마다 palette 줄
     palette_report = []

@@ -73,14 +73,6 @@ CRATE_STEP = stack(crate(-1, -1), crate(0, 0))                  # 비스듬히 �
 DEAD_TREE = {(x, y - 5): 16 * y + 0xc + x for y in range(6) for x in range(4) if (x, y) not in ((0, 0), (0, 3), (3, 5))}
 GREEN_TREE = {(x, y - 6): 0x201 + 16 * y + x for y in range(7) for x in range(6) if (x, y) not in ((0, 0), (1, 0), (4, 0), (5, 0), (5, 1))}
 SHUTTER = {(0, 0): 0xab, (1, 0): 0xac, (0, 1): 0xbb, (1, 1): 0xbc}  # 벽 앞면 둘째·셋째 줄의 나무 창살
-# 세로 다리(배치 405 의 (56..59, 38..43)): (칸, 위). 널빤지는 합성 칸 대신 같은 낱장 타일로 깔아 인물이 그 위에 선다
-BRIDGE = (((1, 0xbe), (1, None), (1, None), (1, 0xbe)),
-          ((0x7d, 0xce), (0x7e, None), (0x7e, None), (0x7f, 0xcf)),
-          ((0x7d, 0xde), (0x7e, None), (0x7e, None), (0x7f, 0xde)),
-          ((0x7d, 0xee), (0x7e, None), (0x7e, None), (0x7f, 0xee)),
-          ((0x7d, 0xfe), (0x7e, None), (0x7e, None), (0x7f, 0xff)),
-          ((0x109, None), (0x108, None), (0x108, None), (0x5c, None)))
-POSTS = (2, 2, 2, 4, 4)                              # 다리 줄마다 그 기둥이 선 줄
 # 동굴 입구(배치 286 의 (113..117, 4..8)): 폭 두 칸, 양옆 한 칸씩의 앞면까지. 첫 줄 = 테두리 줄
 MOUTH = ((None, 0x2a4, 0x2a5, 0x2a6), (0x2b3, 0x2b4, 0x2b5, 0x2b6), (0x2c3, 0x114, 0x114, 0x2c6), (0x2d3, 0x124, 0x124, 0x2d6), (0x2e3, None, None, 0x2e6))
 
@@ -91,8 +83,8 @@ LIP = {61: {C: 0x10, C | 1: 0x11, C | 2: 0x12}, 488: {C | 4: 0x10, C | 5: 0x11, 
 
 class Plan:
     """화면 하나에 손으로 정한 것. 자리는 맵 칸."""
-    def __init__(s, things=(), trees=(), filler=(), glow=(), bridge=None, mouth=None, shutter=None, open=()):
-        s.things, s.trees, s.filler, s.glow, s.bridge, s.mouth, s.shutter, s.open = things, trees, filler, dict(glow), bridge, mouth, shutter, open
+    def __init__(s, things=(), trees=(), filler=(), glow=(), mouth=None, shutter=None, open=()):
+        s.things, s.trees, s.filler, s.glow, s.mouth, s.shutter, s.open = things, trees, filler, dict(glow), mouth, shutter, open
 
 
 NATURE = (SPIRE, SPIKE)
@@ -102,7 +94,7 @@ SCENES = {
     'J#59': (HILL, ((96, 0, 32, 32), ((111, 31), (111, 1))), {(96, 0): Plan(
         [(DEAD_TREE, 108, 16)], [(GREEN_TREE, 124, 10)], mouth=(111, 1), open=[(108, 15), (109, 15), (108, 16), (109, 16)])}, {}),
     'J#60': (CAVE, ((0, 32, 32, 48), ((15, 79), (15, 33))), {(0, 32): Plan(
-        filler=NATURE, bridge=(16, 45), glow={(15, 78): C | 0x87, (16, 78): C | 0x13c, (15, 79): C | 0x97, (16, 79): C | 0x14c})}, {}),
+        filler=NATURE, glow={(15, 78): C | 0x87, (16, 78): C | 0x13c, (15, 79): C | 0x97, (16, 79): C | 0x14c})}, {}),
     'J#53': (CAVE, None, {
         (64, 0): Plan([(CRATE, 82, 6), (BARREL, 65, 4)]),
         (64, 16): Plan([(BARREL, 80, 25), (CRATE_STEP, 88, 24)]),
@@ -516,16 +508,6 @@ def paint(look, go, low, high, plan, x0, y0, rng, pool):
                     put(cells, x, y)
     if plan.shutter:
         put(SHUTTER, *best)
-    if plan.bridge:
-        for j, row in enumerate(BRIDGE):
-            for i, (k, k2) in enumerate(row):
-                x, y = plan.bridge[0] + X + i, plan.bridge[1] + Y + j
-                assert not wall[y, x]
-                main[y, x], top[y, x], free[y, x] = k, NONE, False
-                if 0 < j < len(BRIDGE) - 1:
-                    floor[y, x] = 0x33
-                if k2:                      # 기둥 뒤로 지나는 인물만 가린다
-                    top[y, x], depth[y, x] = k2, 8 + POSTS[j] - j
     if plan.mouth:
         for j, row in enumerate(MOUTH):
             for i, k in enumerate(row):

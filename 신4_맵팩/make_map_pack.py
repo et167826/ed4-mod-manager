@@ -20,6 +20,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 카테드랄 앞길도 같은 방법으로 신4 디오스 참배길 타일로 깐다(cathedral_scenes.py).
 필딘–보른 왕도도로도 같은 방법으로 신4 왕도도로 타일로 깔되 방마다 그림이 다르다(king_road.py).
 지지키 동굴도 같은 방법으로 신4 지지키산길·지지키 동굴 타일로 깐다(cave_scenes.py).
+아이톤 동굴도 같은 방법으로 신4 아이톤산길·아이톤 동굴 타일로 깐다(aiton_scenes.py).
 보레아스다리·티아다리는 신4 같은 다리의 그림을 구4 자리에 맞춰 옮긴다(bridge_scenes.py).
 신4 배치가 구4 와 많이 다른 맵(SAME_MIN, SAME_HEIGHT_MIN)과 신4 가 새로 지은 왕궁(REBUILT)은 팩에서 뺀다.
 
@@ -88,6 +89,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), '신4_스프라이트팩'))
 import ed4lib  # noqa: E402
 import ed4dec  # noqa: E402
+import aiton_scenes  # noqa: E402
 import baldk_west  # noqa: E402
 import bridge_scenes  # noqa: E402
 import cathedral_scenes  # noqa: E402
@@ -3918,7 +3920,7 @@ def main(argv):
     agree_cache = {}
     keep_report, clash_report, change_report = [], [], []
     kings = []
-    ships, roads, baldk, cathedral, bridges, caves = [], [], [], [], [], []
+    ships, roads, baldk, cathedral, bridges, caves, aitons = [], [], [], [], [], [], []
     for rid, d in scenes:
         w = struct.unpack_from('<4H', d, 0)
         mt, tt, ct = tag(w[0]), tag(w[2]), tag(w[3])
@@ -3943,6 +3945,9 @@ def main(argv):
             continue
         if tag(rid) in cave_scenes.SCENES:    # 지지키 동굴은 cave_scenes.py 가 따로 만든다
             caves.append((tag(rid), w))
+            continue
+        if tag(rid) in aiton_scenes.SCENES:    # 아이톤 동굴은 aiton_scenes.py 가 따로 만든다
+            aitons.append((tag(rid), w))
             continue
         if tag(rid) in bridge_scenes.SCENES:    # 보레아스다리·티아다리는 bridge_scenes.py 가 따로 만든다
             bridges.append((tag(rid), w))
@@ -4853,6 +4858,9 @@ def main(argv):
     cave_lines, cave_report = cave_scenes.build(sys.modules[__name__], O, N, out, caves)
     lines += cave_lines
     report += cave_report
+    aiton_lines, aiton_report = aiton_scenes.build(sys.modules[__name__], O, N, out, aitons)
+    lines += aiton_lines
+    report += aiton_report
     bridge_lines, bridge_report = bridge_scenes.build(sys.modules[__name__], O, N, out, bridges)
     lines += bridge_lines
     report += bridge_report

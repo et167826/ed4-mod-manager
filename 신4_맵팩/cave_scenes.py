@@ -67,20 +67,20 @@ SPIRE = block(0x1b4, 3, 4)
 SPIKE = block(0x1c2, 2, 3)
 BARREL = stack(barrel())
 BARRELS = stack(barrel(1, -1), barrel(0, 0), barrel(2, 0))      # 뒤에 하나, 앞에 둘
-BARREL_ROW = stack(barrel(0, -2), barrel(0, 0))                 # 앞뒤로 둘
 CRATE = stack(crate())
 CRATES = stack(crate(1, -1), crate(0, 0), crate(2, 0))
 CRATE_STEP = stack(crate(-1, -1), crate(0, 0))                  # 비스듬히 둘
 DEAD_TREE = {(x, y - 5): 16 * y + 0xc + x for y in range(6) for x in range(4) if (x, y) not in ((0, 0), (0, 3), (3, 5))}
 GREEN_TREE = {(x, y - 6): 0x201 + 16 * y + x for y in range(7) for x in range(6) if (x, y) not in ((0, 0), (1, 0), (4, 0), (5, 0), (5, 1))}
 SHUTTER = {(0, 0): 0xab, (1, 0): 0xac, (0, 1): 0xbb, (1, 1): 0xbc}  # 벽 앞면 둘째·셋째 줄의 나무 창살
-# 세로 다리(배치 405 의 (56..59, 38..43)): 첫 줄은 땅 위의 기둥 머리, 끝 줄은 기둥 밑
+# 세로 다리(배치 405 의 (56..59, 38..43)): (칸, 위). 널빤지는 합성 칸 대신 같은 낱장 타일로 깔아 인물이 그 위에 선다
 BRIDGE = (((1, 0xbe), (1, None), (1, None), (1, 0xbe)),
-          ((C | 0x139, 0xce), (C | 0x13a, None), (C | 0x13a, None), (C | 0x13b, 0xcf)),
-          ((C | 0x123, 0xde), (C | 0x124, None), (C | 0x124, None), (C | 0x125, 0xde)),
-          ((C | 0x123, 0xee), (C | 0x124, None), (C | 0x124, None), (C | 0x125, 0xee)),
-          ((C | 0x123, 0xfe), (C | 0x124, None), (C | 0x124, None), (C | 0x125, 0xff)),
-          ((C | 0x140, None), (C | 0x10f, None), (C | 0x10f, None), (C | 0x141, None)))
+          ((0x7d, 0xce), (0x7e, None), (0x7e, None), (0x7f, 0xcf)),
+          ((0x7d, 0xde), (0x7e, None), (0x7e, None), (0x7f, 0xde)),
+          ((0x7d, 0xee), (0x7e, None), (0x7e, None), (0x7f, 0xee)),
+          ((0x7d, 0xfe), (0x7e, None), (0x7e, None), (0x7f, 0xff)),
+          ((0x109, None), (0x108, None), (0x108, None), (0x5c, None)))
+POSTS = (2, 2, 2, 4, 4)                              # 다리 줄마다 그 기둥이 선 줄
 # 동굴 입구(배치 286 의 (113..117, 4..8)): 폭 두 칸, 양옆 한 칸씩의 앞면까지. 첫 줄 = 테두리 줄
 MOUTH = ((None, 0x2a4, 0x2a5, 0x2a6), (0x2b3, 0x2b4, 0x2b5, 0x2b6), (0x2c3, 0x114, 0x114, 0x2c6), (0x2d3, 0x124, 0x124, 0x2d6), (0x2e3, None, None, 0x2e6))
 
@@ -102,19 +102,19 @@ SCENES = {
     'J#59': (HILL, ((96, 0, 32, 32), ((111, 31), (111, 1))), {(96, 0): Plan(
         [(DEAD_TREE, 108, 16)], [(GREEN_TREE, 124, 10)], mouth=(111, 1), open=[(108, 15), (109, 15), (108, 16), (109, 16)])}, {}),
     'J#60': (CAVE, ((0, 32, 32, 48), ((15, 79), (15, 33))), {(0, 32): Plan(
-        filler=NATURE, bridge=(14, 61), glow={(15, 78): C | 0x87, (16, 78): C | 0x13c, (15, 79): C | 0x97, (16, 79): C | 0x14c})}, {}),
+        filler=NATURE, bridge=(16, 45), glow={(15, 78): C | 0x87, (16, 78): C | 0x13c, (15, 79): C | 0x97, (16, 79): C | 0x14c})}, {}),
     'J#53': (CAVE, None, {
-        (64, 0): Plan([(CRATE, 82, 6), (BARREL, 69, 7)]),
-        (64, 16): Plan([(BARREL_ROW, 80, 25), (CRATE_STEP, 88, 24)]),
+        (64, 0): Plan([(CRATE, 82, 6), (BARREL, 65, 4)]),
+        (64, 16): Plan([(BARREL, 80, 25), (CRATE_STEP, 88, 24)]),
         (96, 16): Plan(),
         (0, 32): Plan(shutter=True),
         (32, 32): Plan([(CRATE, 55, 39)]),
-        (64, 32): Plan([(BARREL, 81, 40)]),
+        (64, 32): Plan([(BARREL, 75, 35)]),
         (96, 48): Plan([(BARRELS, 103, 55), (CRATES, 107, 55)]),
         (64, 64): Plan([(BARREL, 84, 74)]),
     }, {        # 같은 화면을 쓰는 두 방 가운데 다르게 그릴 방
         (7, 14): ((64, 16), Plan(filler=NATURE)),
-        (7, 13): ((96, 16), Plan([(CRATE, 111, 22), (BARREL, 115, 27)])),
+        (7, 13): ((96, 16), Plan([(BARREL, 115, 27)])),
         (9, 11): ((64, 64), Plan([(CRATE, 84, 74)])),
     }),
 }
@@ -458,19 +458,29 @@ def paint(look, go, low, high, plan, x0, y0, rng, pool):
     shades = {look.rows: 0x58, look.rows - 1: 0x48, look.rows - 2: 0x38}
     for y, x in zip(*np.nonzero(~wall)):
         main[y, x] = shades.get(int(right[y, x]), 0x3f if (x, y) in crumbs else main[y, x])
+    deck = np.zeros((h, w), bool)           # 한 단 높은 바닥
     if look is CAVE:
-        for y, x, k in ledges(terrace(go, low, high, wall)):
+        deck = terrace(go, low, high, wall)
+        for y, x, k in ledges(deck):
             if wall[y, x]:
                 continue
             if main[y, x] == 1 or main[y, x] in (0x38, 0x48, 0x58, 0x3f) and k != 0x48:
                 main[y, x] = k
             elif k != 0x48 and top[y, x] == NONE:
                 top[y, x] = k
-    blocked = solid & ~wall
+    # 턱의 앞면이거나 높은 바닥 바로 옆·밑이라 막힌 칸은 턱이 막는다. 물건은 그 밖의 막힌 칸에만 놓는다
+    n, e, s, west = (shift(deck, *d) for d in ((0, -1), (1, 0), (0, 1), (-1, 0)))
+    blocked = solid & ~wall & ~(deck & ~s) & ~(~deck & (n | e | west))
     free = blocked.copy()
 
+    def level(cells, x, y):
+        """물건이 앉는 바닥이 앞뒤 줄까지 한 높이인가."""
+        at = deck[y - 1:y + 2, [x + dx for dx, dy in cells if dy == 0 and cells[dx, dy] not in (0x12d, (0x12d,))]]
+        return bool((at == at[1, 0]).all())
+
     def put(cells, x, y):
-        """물건을 놓는다. 땅에 닿는 줄은 막힌 칸이어야 한다(그늘 12d 는 빼고)."""
+        """물건을 놓는다. 땅에 닿는 줄은 막힌 칸이어야 한다(그늘 12d 는 빼고). 뒤에 선 인물만 가리게 깊이는 밑바닥에서 잰다."""
+        z = 7 + int(deck[y, x])             # 그 바닥에 선 인물의 높이
         for (dx, dy), ks in cells.items():
             i, j = x + dx, y + dy
             ks = ks if isinstance(ks, tuple) else (ks,)
@@ -481,13 +491,14 @@ def paint(look, go, low, high, plan, x0, y0, rng, pool):
                 main[j, i] = C | UNDER[ks[-2]]
             top[j, i] = ks[-1]
             if go[j, i]:
-                depth[j, i] = 0 if ks == (0x12d,) else high[j, i] + min(1 - dy, 5)
+                depth[j, i] = 0 if ks == (0x12d,) else z + min(-dy, 4)
             if ks != (0x12d,):
                 free[j, i] = False
 
     for cells, x, y in plan.things:
         feet = [(x + X + dx, y + Y) for (dx, dy), k in cells.items() if dy == 0 and k not in (0x12d, (0x12d,))]
-        assert all(blocked[j, i] for i, j in feet), ('막힌 칸이 아님', x, y)
+        assert all(free[j, i] for i, j in feet), ('막힌 칸이 아님', x, y)
+        assert look is HILL or level(cells, x + X, y + Y), ('바닥 높이가 고르지 않음', x, y)
         put(cells, x + X, y + Y)
     for cells, x, y in plan.trees:          # 절벽 위의 나무
         for (dx, dy), k in cells.items():
@@ -501,7 +512,7 @@ def paint(look, go, low, high, plan, x0, y0, rng, pool):
             for x in range(8, w - 8):
                 on = [(x + dx, y + dy, dy) for dx, dy in cells]
                 if all(8 <= i < w - 8 and 8 <= j < h - 8 and (free[j, i] or need and dy < 0 and go[j, i] and top[j, i] == NONE)
-                       for i, j, dy in on):
+                       for i, j, dy in on) and (len(cells) == 1 or level(cells, x, y)):
                     put(cells, x, y)
     if plan.shutter:
         put(SHUTTER, *best)
@@ -509,12 +520,12 @@ def paint(look, go, low, high, plan, x0, y0, rng, pool):
         for j, row in enumerate(BRIDGE):
             for i, (k, k2) in enumerate(row):
                 x, y = plan.bridge[0] + X + i, plan.bridge[1] + Y + j
-                assert go[y, x]
-                main[y, x] = k
+                assert not wall[y, x]
+                main[y, x], top[y, x], free[y, x] = k, NONE, False
                 if 0 < j < len(BRIDGE) - 1:
                     floor[y, x] = 0x33
-                if k2:
-                    top[y, x], depth[y, x] = k2, high[y, x] + 2
+                if k2:                      # 기둥 뒤로 지나는 인물만 가린다
+                    top[y, x], depth[y, x] = k2, 8 + POSTS[j] - j
     if plan.mouth:
         for j, row in enumerate(MOUTH):
             for i, k in enumerate(row):

@@ -589,6 +589,9 @@ def make(M, O, N, out, wd, seed=47):
         v = int(walk.v[y, x])
         if v >= 0x8000:
             lines += ['uncover\t%s\t%d\t%d\t%d' % (SCENE, x, y, k) for k in np.nonzero(layers[(v >> 6) & 511][:14])[0]]
+    # 물가에 밀려왔다 나가는 파도: 놓은 칸의 합성만
+    used = {int(v) & 0x7fff for c in cut.values() for v in np.unique(c[..., 1]) if v & 0x8000}
+    lines += ['anim\t%s\t%d\t%d\t%d\t%d\t%d' % ((SCENE,) + a) for a in M.layout_anims(N, SEA_LAYOUT) if a[0] in used]
     os.makedirs(os.path.join(out, 'water'), exist_ok=True)
     for k, e in M.water_effects(N, SEA_LAYOUT):
         wname = '%d_%d' % (SEA_LAYOUT, k)

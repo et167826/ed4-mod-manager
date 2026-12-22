@@ -47,6 +47,34 @@ def high_ground(no, least):
     return R.drop_small(t, least)
 
 
+def bites(no, rng):
+    """화면 가장자리와 이어진 막힌 땅의 곧은 변에서 절벽을 안으로 물릴 칸. 그 칸은 막힌 채라 바위·나무로 채운다."""
+    h, w = no.shape
+    lab, _ = nd.label(no)
+    edge = set(lab[8:h - 8, [8, w - 9]].ravel()) | set(lab[[8, h - 9], 8:w - 8].ravel())
+    big = no & np.isin(lab, list(edge - {0}))
+    out = np.zeros((h, w), bool)
+    for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):      # 열린 쪽
+        side = big & ~shift(no, dx, dy)
+        lines = range(8, h - 8) if dy else range(8, w - 8)
+        for n in lines:
+            row = side[n, 8:w - 8] if dy else side[8:h - 8, n]
+            runs, k = nd.label(row)
+            for i in range(1, k + 1):
+                at = np.nonzero(runs == i)[0]
+                p, end = at[0] + int(rng.integers(0, 2)), at[-1]
+                while p + 2 <= end:
+                    size = min(int(rng.integers(2, 6)), end - p + 1)
+                    for q in range(p, p + size):
+                        for deep in range(1 if q in (p, p + size - 1) else 2):
+                            x, y = (8 + q, n - dy * deep) if dy else (n - dx * deep, 8 + q)
+                            if big[y, x]:
+                                out[y, x] = True
+                    p += size + int(rng.integers(2, 5))
+    # 화면 끝에 닿은 자리는 바깥으로도 물린다
+    return pad(out[8:-8, 8:-8]) & no
+
+
 def faces(t):
     f = R.faces(t)
     return np.where(f == 0x66, 0x60, f)
@@ -102,7 +130,7 @@ def paint(go, body, ground, sides, rng, sign=None):
     yy, xx = np.mgrid[:h, :w]
     phase = xx % 4 + yy % 4 * 16
     no = ~go
-    t = high_ground(no, 4)
+    t = high_ground(no & ~bites(no, rng), 4)
     rim, face = R.rims(t), faces(t)
     wall = t | (face > 0)
     rest = no & ~wall & screen
@@ -132,6 +160,9 @@ def paint(go, body, ground, sides, rng, sign=None):
     # 높은 땅 위: 같은 절벽 한 층 더, 그 밑에 밝은 풀
     deep = np.logical_and.reduce([shift(t, dx, dy) for dx in range(-2, 3) for dy in range(-2, 2)])
     t2 = high_ground(deep & same_outside(R.noise(rng, h, w, 2.0) > -0.9), 6)
+    # 화면 밖에만 있는 위층은 그늘과 풀만 화면 끝에 비치므로 뺀다
+    lab, _ = nd.label(t2 | (faces(t2) > 0))
+    t2 &= np.isin(lab, np.unique(lab[screen & (lab > 0)]))
     r2, f2 = R.rims(t2), faces(t2)
     second = np.where(r2 > 0, r2, f2)
     flat = inner & (second == 0)
@@ -177,7 +208,7 @@ def paint(go, body, ground, sides, rng, sign=None):
     spots = [(x, y) for y in range(8, h - 8) for x in range(8, w - 8)]
     rng.shuffle(spots)
     for x, y in spots:
-        if len(trees) < 5 and all(rest[y + dy, x + dx] for dx, dy in TREE_FOOT):
+        if len(trees) < 6 and all(rest[y + dy, x + dx] for dx, dy in TREE_FOOT):
             tree(x, y)
     up = 0
     for x, y in spots:

@@ -924,6 +924,12 @@ COMP_AS = {
              # 장식 없는 기둥의 머리돌(합성 aa = 레이어 10 의 d8): 신4 배치가 기둥을 두지 않은 칸이 다른 자리 그림을 빌려 누런 블록이 된다
              0xaa: 0x80aa},
 }
+# 합성표의 타일을 다른 신4 타일로: 합성표 → {타일: 타일}. 그 표의 모든 합성에(깃발이 펄럭이는 합성 포함), 표를 쓸 때 적용.
+COMP_TILE_AS = {
+    # 바로아 등대(D#14)의 물병 모양 장식(구4 타일 d9 / e9): 신4 는 스물넷 가운데 열둘만 금색 장식 278 / 288 로, 나머지는 흰 원통
+    # d9 / e9 로 그린다. e9 는 투명한 자리가 없어 뒤 배경이 안 비친다. 구4 처럼 모두 같은 장식으로.
+    95: {0xd9: 0x278, 0xe9: 0x288},
+}
 # 손으로 그린 칸 그림: custom/<구4 맵>.png(칸당 16×16, 왼쪽 위가 origin 칸)와 custom/<구4 맵>.txt
 #   origin <x> <y>      그림 왼쪽 위 칸
 #   cell <x> <y>        이 칸은 그림의 그 자리 16×16 을 그대로 쓴다(나머지 칸은 그림이 있어도 안 씀)
@@ -3575,6 +3581,9 @@ def main(argv):
                         row[l_] = baked[key_]
                     more.append(row)
                 rows_ = np.concatenate([rows_, np.array(more, rows_.dtype)])
+        if cp in COMP_TILE_AS:
+            rows_ = np.array(rows_)
+            rows_[:, :14] = np.vectorize(lambda t: COMP_TILE_AS[cp].get(int(t), int(t)))(rows_[:, :14])
         with open(os.path.join(out, 'comp', 'c%03d.txt' % cp), 'w', encoding='ascii') as f:
             for row in rows_:
                 f.write(' '.join('%x' % v for v in row[:14]) + '\n')

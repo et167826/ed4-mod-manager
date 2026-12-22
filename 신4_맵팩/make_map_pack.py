@@ -647,7 +647,7 @@ _HAND_COPY = {
 for _m, _cells in _HAND_COPY.items():
     COPY_PICTURE.setdefault(_m, []).extend((s_, d_, 1, 1) for s_, d_ in _cells)
 # 그림 전체를 칸 높이에 두는 칸: 구4 맵 → [(x, y), ...]. 다른 곳에서 가져온 합성의 층 높이를 쓰지 않아, 인물은 이 칸의 구4 레이어만
-# 가린다. tile_edit.txt 의 top깊이가 fffe 인 칸을 _HAND_COPY 에 옮길 때 그 칸을 여기에도 적는다.
+# 가린다. 구4 그 칸에 없는 높이의 층을 쓰는 그림은 borrowed_high 가 알아서 고르므로 적지 않아도 된다. tile_edit.txt 의 top깊이가 fffe 인 칸을 _HAND_COPY 에 옮길 때 그 칸을 여기에도 적는다.
 CELL_HEIGHT = {
     'A#11': [(23, 10), (42, 43), (67, 49), (42, 59), (104, 61), (42, 63)],
     'A#17': [(50, 49), (51, 49), (52, 49)],
@@ -1750,6 +1750,21 @@ def old_mask(o, cp_old):
     c = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16).astype(np.int32)
     m = c[:, 14] | c[:, 15] << 8
     return np.where(o >= 0x8000, m[(o >> 6) & 0x1ff], 0)
+
+
+def borrowed_high(o, cp_old, lay, main, top, depth, comp, tiles):
+    """다른 자리에서 가져온 그림이 구4 그 칸에 없는 높이의 층을 쓰는 칸. 그대로 두면 앞에 선 인물을 가리므로 그림을 칸 높이에 두고
+    가림은 구4 레이어만 따르게 한다(위 레이어 깊이 fffe). 신4 배치가 그 자리에 둔 그림과, 위 레이어가 칸보다 높은 칸은 뺀다."""
+    has = (comp[:, 1:14] != 0) & (tiles[..., 3].max((1, 2)) > 0)[np.minimum(comp[:, 1:14], len(tiles) - 1)]
+    cp = np.frombuffer(cp_old[:512 * 16], np.uint8).reshape(512, 16)
+    old = (cp[:, 1:14] != 0)[(o >> 6) & 0x1ff] & (o >= 0x8000)[..., None]
+    k = main & 0x7fff
+    is_comp = (main >= 0x8000) & (main < 0xfffd) & (k < len(comp))
+    more = is_comp & (has[np.where(is_comp, k, 0)] & ~old).any(-1)
+    h, v, c = new_cells(lay)
+    own = (h == (o & 0x3f)) & (main == np.where(c, 0x8000 | v, v))
+    over = (top & 0xffff != 0xffff) & (depth != 0xffff) & (depth > (o & 0x3f))
+    return more & ~own & ~over
 
 
 def new_mask(nv, nc, comp):
@@ -3838,6 +3853,7 @@ def main(argv):
                             d_anims[k_] = (n_, 1, per, 1)    # scene_anims 의 표: 이 배치 장면의 anim 줄로 나간다
                         main[y, x] = 0x8000 | effect_rows[cp, row, per]
                 depth = np.where(top == 0xffff, 0xffff, top >> TOP_SHIFT)
+                depth[borrowed_high(o, cp_old, layouts[lay], main, top, depth, comps[cp], N.tiles(ts))] = 0xfffe
                 for x, y in CELL_HEIGHT.get(mt, ()):
                     depth[y, x] = 0xfffe
                 rec = np.stack([o, floor, main, top & 0xffff, depth], -1).astype('<u2')
@@ -3867,6 +3883,7 @@ def main(argv):
                     use[y, x], top[y, x], depth[y, x] = True, t_, z_
                 # 엔진은 장식 없는 칸에 같은 구4 값의 첫 장식 칸 그림을 빌려 주므로, 그런 값의 나머지 칸은 기본 바닥을 직접 적는다
                 same = ~use & ~oe & np.isin(o, np.unique(o[use]))
+                depth[borrowed_high(o, cp_old, lay_, np.where(use, key, 0xfffe), top, depth, comps[cp], N.tiles(ts))] = 0xfffe
                 for x, y in CELL_HEIGHT.get(mt, ()):
                     depth[y, x] = 0xfffe
                 rec = np.stack([o, lf, np.where(use | same, key, 0xfffe), top, depth], -1).astype('<u2')
@@ -3928,6 +3945,7 @@ def main(argv):
             same = ~use & ~oe & np.isin(o, np.unique(o[use]))
             none = np.full_like(o, 0xffff)
             depth = np.where(use, l_depth, none)
+            depth[borrowed_high(o, cp_old, lay_, np.where(use, l_main, 0xfffe), np.where(use, l_top, none), depth, comps[cp], N.tiles(ts))] = 0xfffe
             for x, y in CELL_HEIGHT.get(mt, ()):
                 if use[y, x]:
                     depth[y, x] = 0xfffe

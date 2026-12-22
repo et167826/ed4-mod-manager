@@ -36,8 +36,6 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   maps.tsv          oldanim <구4 장면> <x> <y> <레이어> <빼는 색 비트>: 신4 그림 위에 얹는 구4 합성 레이어(op 24 프레임을
                     따름, OLD_ANIM_OVER), 빼는 색은 구4 가 그린 바탕
   maps.tsv          uncover <구4 장면> <x> <y> <레이어>: 그 칸의 구4 합성 레이어가 인물을 가리지 않음(UNCOVER)
-  maps.tsv          covershape <구4 장면> <x> <y> <레이어> <비트>: 그 칸의 구4 합성 레이어가 비트(64자리 16진, 픽셀 0 이 첫
-                    자리 맨 위 비트)의 픽셀에서만 인물을 가림 — 신4 물건 모양(COVER_SHAPE)
   maps.tsv          motes <구4 장면> <칩 수> <주기> <무작위 몫> <높이> <거리> <흔들림> <흔들림 속도> <나타남> <사라짐> <그림> <x,y;…>:
                     그 칸들에서 떠오르는 빛 구슬(배치 효과표 종류 3, 엔진 map_pack.h), motes/그림.png = 칩 한 줄
   maps.tsv          spray <구4 장면> <프레임 수> <가로 칩> <세로 칩> <왼쪽> <위> <그림> <x,y;…>:
@@ -48,6 +46,8 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   tiles/tNNN.mask   줄마다 '타일 비트'(16진, 비트 256개 = 64자리, 픽셀 0 이 첫 자리 맨 위 비트): 플래그 0x20 타일의
                     색 비트 15 픽셀(합성 겹치기에서 밑 레이어를 지우는 자리)
   tiles/tNNN.flags  줄마다 '타일 플래그'(16진): 타일 첫 u16 낮은 바이트의 물 비트 0x66(없는 타일은 줄 없음)
+  tiles/tNNN.cover  인물을 가리는 모양(cover_table): 첫 줄 'outline 타일 …'(16진) = 신4 그림 모양만큼만 가리는 구4 타일,
+                    다음 줄마다 '타일 비트'(16진, 비트는 .mask 와 같은 차례) = 그 신4 타일이 가리는 픽셀
   comp/cNNN.txt     합성표 1024줄, 줄마다 레이어 14개(16진 u16). 배치 효과표 종류 4 의 물건을 얹은 합성은 그 뒤에 덧붙는다
   floor/tNNN_cNNN.txt  칸 값 → 기본 바닥 타일(신4 배치 통계): 줄마다 '키 바닥'(16진, 키 = 합성이면 0x8000|번호,
                     원본이면 번호), 바닥 fffd = 그 값은 구4 타일로 그림
@@ -1766,67 +1766,38 @@ OLD_GLOW = {
 }
 GLOW_DARK = 48
 
-# 구4 합성 레이어가 인물을 가리지 않는 칸: 구4 맵 → [(x, y, 레이어), ...](maps.tsv uncover 줄). 엔진은 구4 레이어 모양대로
-# 신4 그림을 인물 위에 다시 그려 가리는데, 신4 가 그 자리 물건을 작게 그렸으면 물건 없는 신4 그림(뒤 벽)이 인물을 그 모양으로 가린다.
+# 구4 합성 레이어가 인물을 가리지 않는 칸: 구4 맵 → [(x, y, 레이어), ...](maps.tsv uncover 줄). 구4 에 화분이 있는 칸에 화분 없는 신4 그림을
+# 놓은 곳은 그 칸에 화분 타일이 없어 cover_table 로 정해지지 않는다. 가리면 뒤 벽·바닥이 화분 모양으로 인물 위에 나온다.
 UNCOVER = {
-    # 브리작 알선소 탁자(F#5·F#6, 배치 204): 구4 의 키 큰 물병(81, 55 레이어 1 = 마개 1f, 81, 56 레이어 4 = 몸통 3f).
-    # 신4 는 작은 병이라 탁자 뒤에 선 인물(가웨인)이 물병 모양으로 벽·식탁보에 가려진다.
-    'F#7': [(81, 55, 1), (81, 56, 4)],
+    'D#6': [(16, 69, 4), (44, 37, 4), (44, 38, 3), (49, 37, 4), (49, 38, 3), (67, 35, 4), (68, 26, 4), (68, 31, 4)],
 }
-# UNCOVER 를 합성 번호로: 구4 맵 → {구4 합성 번호: 레이어}, 그 합성인 칸마다 uncover 줄.
-# 바로아(D#6 = D#0·D#1)·세타(D#7 = D#2, D#8 = D#4) 아치 창(합성 167·168 레이어 3, 177·178 레이어 2, 유리 깐 157·158 레이어 3):
-# 구4 창은 십자 창틀이 있고, 신4 는 창틀 없이 아치 전체가 뚫려 있다(같은 번호·레이어). 구4 창틀 모양으로 다시 그리면 창 뒤에 선
-# 인물이 창틀 없는 아치 안에서 십자 모양으로 잘린다. 신4 처럼 아치 안 인물이 다 보이게, 둘레 벽은 신4 레이어가 제 깊이에서 가린다.
-# 집 안 벽의 작은 창(합성 187·188·6a·6b 레이어 3 = 타일 44·45)도 같다: 구4 는 네 칸 창틀, 신4 는 아치 구멍 하나. 그 아랫칸
-# (197·198 의 타일 46·15)은 신4 가 불투명하게 칠해 신4 레이어가 가리므로 넣지 않는다.
-_ARCH_WINDOWS = {0x167: 3, 0x168: 3, 0x177: 2, 0x178: 2, 0x157: 3, 0x158: 3, 0x187: 3, 0x188: 3, 0x6a: 3, 0x6b: 3}
-# 브리작(F#7 = F#5·F#6·F#10): 위와 같은 창(바탕만 다른 합성 88·89·49·59, 집 안 작은 창의 아랫칸 7a·7b·197·198 포함)에 더해, 벽과 한 장으로
-# 그린 좁은 창(합성 169·16a 레이어 3 = 타일 95·84, 179·17a 레이어 2 = 타일 a5·94)도 구4 는 검게 막혀 있고 신4 는 뚫려 있다.
-_BRIZAK_WINDOWS = {**_ARCH_WINDOWS, 0x49: 3, 0x59: 2, 0x88: 2, 0x89: 2, 0x7a: 2, 0x7b: 2, 0x197: 2, 0x198: 2,
-                   0x169: 3, 0x16a: 3, 0x179: 2, 0x17a: 2}
-UNCOVER_COMP = {'D#6': _ARCH_WINDOWS, 'D#7': _ARCH_WINDOWS, 'D#8': _ARCH_WINDOWS, 'F#7': _BRIZAK_WINDOWS}
-# 구4 합성 레이어가 신4 물건 모양만큼만 인물을 가리는 칸(maps.tsv covershape 줄): 구4 맵 → {구4 타일: 신4 타일들}.
-# 그 구4 타일이 있는 합성 레이어는 그 칸 신4 그림에 있는 그 신4 타일들의 불투명 픽셀에서만 가린다(신4 그림에 없으면 가리지 않음).
-# 바로아(D#6 = D#0·D#1)·세타(D#7 = D#2, D#8 = D#4)·바로아 등대(D#15 = D#14)·브리작(F#7 = F#5·F#6·F#10) 화분(구4 타일 3f 위·4f 아래)과 기둥 위 화분
-# (53 위·63 아래): 구4 는 잎이 위 칸을 거의 채우고, 신4 는 위 칸 아래 반만 잎이라 화분 뒤·옆에 선 인물이 잎 없는 신4 뒷벽·바닥에
-# 구4 잎 모양으로 가려졌다.
-_POTS = {0x3f: (0x3f, 0x4f), 0x4f: (0x3f, 0x4f), 0x53: (0x53, 0x63), 0x63: (0x53, 0x63)}
-# 수도원(B#11 = B#9·B#10) 의자(구4 등받이 6c·앉는 판 7c): 구4 는 등받이가 위 칸 3/4 을, 신4 는 아래 반을 채운다. 신4 의자 아래 칸은
-# 7c 또는 바닥이 다른 10c.
-_CHAIRS = {0x6c: (0x6c, 0x7c, 0x10c), 0x7c: (0x6c, 0x7c, 0x10c)}
-# 진실의 섬 지하(D#26 = D#23·D#24) 기둥머리(구4 타일 9e·9f / ae·af / be·bf, 낮은 기둥은 셋째 줄이 de·df): 구4 는 네모난 돌 틀, 신4 는
-# 유리창이 난 둥근 구슬이라 구슬 바깥 모서리의 바닥이 인물을 네모나게 가렸다. 신4 는 은빛 구슬(130·131 / 140·141 / 150·151)도 쓴다.
-_ORBS = {t: (t, n) for t, n in ((0x9e, 0x130), (0x9f, 0x131), (0xae, 0x140), (0xaf, 0x141), (0xbe, 0x150), (0xbf, 0x151),
-                                (0xde, 0x150), (0xdf, 0x151))}
-# 브리작 방석 의자(구4 방석 f·다리 1f): 구4 방석은 칸을 다 채우고, 신4 는 위 1/4 이 비었다.
-_STOOLS = {0x0f: (0x0f, 0x1f), 0x1f: (0x0f, 0x1f)}
-# 브리작 돌난간 위의 둥근 돌(구4 타일 22)과 벽 앞 돌기둥(68): 신4 는 둥근 돌이 칸 위쪽을 비우고, 기둥은 가운데가 잘록하다. 신4 기둥은
-# 뒤 벽의 무늬·그늘에 따라 타일 68·178·179·312.
-_BRIZAK_POSTS = {0x22: (0x22,), 0x68: (0x68, 0x178, 0x179, 0x312)}
-COVER_SHAPE = {'D#6': _POTS, 'D#7': _POTS, 'D#8': _POTS, 'D#15': _POTS, 'F#7': {**_POTS, **_STOOLS, **_BRIZAK_POSTS}, 'B#11': _CHAIRS, 'D#26': _ORBS}
+# 신4 가 그린 모양만큼만 인물을 가리는 구4 타일. 엔진은 구4 합성 레이어의 깊이에서 신4 그림을 인물 위에 다시 그리는데, 신4 가 물건을 작게
+# 그렸으면(화분의 잎, 의자 등받이, 창틀 없는 아치) 구4 모양으로는 물건 둘레의 신4 벽·바닥까지 인물을 덮는다.
+# 구4 타일에 빈 자리가 있으면(불투명 픽셀이 OUTLINE_BELOW 미만) 윤곽이 있는 물건이라 신4 모양을 쓴다. 칸을 꽉 채운 구4 타일은 거의 다
+# 높은 바닥의 가장자리로, 신4 는 가장자리만 타일에 남기고 윗바닥을 바닥 레이어로 옮겼으므로 구4 모양 그대로 가린다.
+OUTLINE_BELOW = 236
+# 칸을 꽉 채웠지만 물건인 구4 타일: 신4 타일셋 → 타일들.
+# 마을(바로아·세타·브리작 쪽 타일셋들)의 벽과 한 장으로 그린 좁은 아치 창 84·94·95·a5(구4 는 검게 막혀 있고 신4 는 뚫려 있음)와 벽 앞 돌기둥 68
+# (신4 는 가운데가 잘록함), 진실의 섬 지하(358) 구슬 기둥머리 9e·9f(구4 는 네모난 돌 틀, 신4 는 둥근 구슬).
+_TOWN = (0x68, 0x84, 0x94, 0x95, 0xa5)
+OUTLINE_SOLID = {13: _TOWN, 14: _TOWN, 386: _TOWN, 466: _TOWN, 467: _TOWN, 469: _TOWN, 358: (0x9e, 0x9f)}
+# 빈 자리가 있지만 땅의 가장자리인 구4 타일: 신4 타일셋 → 타일들. 던전 발코니의 비스듬한 모서리 32·33, 동굴 벽 테두리 b3·b5.
+OUTLINE_GROUND = {12: (0xb3, 0xb5), 38: (0x32, 0x33), 40: (0x32, 0x33), 42: (0x32, 0x33), 44: (0x32, 0x33)}
 
 
-def cover_shape_bits(rec, key, comp, tiles, flags, x, y, want):
-    """칸 (x, y) 의 신4 그림(엔진 pack_cell 처럼: 장식 칸, fffe 면 같은 구4 값의 첫 장식 칸, 없으면 구4 번호 합성)에서
-    신4 타일 want 의 다 불투명한 픽셀(반투명 그림자는 빼고) → covershape 비트 문자열(64자리 16진, 픽셀 0 이 첫 자리 맨 위 비트).
-    엔진 물을 쓰는 타일(플래그 06)이 든 칸은 반투명 픽셀(유리)을 물과 함께 맨 밑에 그려 인물이 그 위로 나오므로 유리도 가린다."""
-    k = int(key[y, x])
-    main, floor_, top = k, 0xffff, 0xffff
-    if rec is not None:
-        c = rec[y, x]
-        if c[2] == 0xfffe:
-            same = np.nonzero((rec[..., 0] == c[0]).ravel() & (rec[..., 2] != 0xfffe).ravel())[0]
-            c = rec.reshape(-1, 5)[same[0]] if len(same) else None
-        if c is not None:
-            floor_, main, top = int(c[1]), int(c[2]), int(c[3])
-    used = [floor_, top & 0x3fff]
-    if main < 0xfffd:
-        used += [int(t) for t in comp[main & 0x7fff][:14]] if main & 0x8000 else [main]
-    m = np.zeros((16, 16), bool)
-    wet = any(flags[t] & 0x06 for t in used if t and t < len(flags))
-    for t in set(used) & set(want):
-        m |= (tiles[t][..., 3] > 0) & ~shadow_pixels(tiles[t]) if wet else tiles[t][..., 3] == 255
-    return ''.join('%x' % int(''.join('1' if b else '0' for b in q), 2) for q in m.ravel().reshape(64, 4))
+def cover_table(ts, old_opaque, tiles, flags):
+    """tiles/tNNN.cover 의 (신4 모양을 쓰는 구4 타일들, {신4 타일: 가리는 픽셀 16×16}). old_opaque = 이 타일셋과 짝인 구4 타일셋마다
+    (256, 16, 16) 불투명 픽셀. 신4 타일은 다 불투명한 픽셀에서 가리고(반투명 그림자는 빼고), 엔진 물을 쓰는 타일(플래그 06)은 반투명
+    픽셀(유리)을 물과 함께 맨 밑에 그려 인물이 그 위로 나오므로 유리에서도 가린다. 가리는 픽셀이 없는 타일(신4 가
+    그림을 바닥으로 옮긴 자리)은 뺀다."""
+    n = np.max([o.sum((1, 2)) for o in old_opaque], axis=0)
+    outline = [t for t in range(256) if (0 < n[t] < OUTLINE_BELOW and t not in OUTLINE_GROUND.get(ts, ())) or t in OUTLINE_SOLID.get(ts, ())]
+    shapes = {}
+    for t in range(1, len(tiles)):
+        m = (tiles[t][..., 3] > 0) & ~shadow_pixels(tiles[t]) if t < len(flags) and flags[t] & 0x06 else tiles[t][..., 3] == 255
+        if m.any():
+            shapes[t] = m
+    return outline, shapes
 
 
 def sea_effect(N, lay):
@@ -2552,6 +2523,7 @@ def main(argv):
         return t
 
     tiles_done, comp_done, water_done, flags_done = set(), {}, set(), set()
+    old_of = defaultdict(dict)                       # 신4 타일셋 → {짝인 구4 타일셋 번호: 불투명 픽셀}
 
     def tile_png(ts):
         if ts in tiles_done:
@@ -3385,6 +3357,7 @@ def main(argv):
             for x, y, n in spots(cells):
                 change_report.append((tag(rid), kind, x, y, n))
         lines.append('scene\t%s\t%d\t%d\t%s\t%s' % (tag(rid), ts, cp, swap_deco or deco, keep))
+        old_of[ts][w[2]] = old_tiles_rgba(ts_old)[..., 3] > 0
         # 장식 없는 장면도 칸 번호의 신4 합성으로 그리므로, 신4 가 그 합성을 돌리면(457290 은 그 합성인 칸을 모두 돌림)
         # 같은 애니메이션을 넣는다(바로아 성 앞 D#14 배수구 물줄기 1ce·1de·1ee: 시나리오 TN34000 의 op 0c).
         # 장식 없는 장면의 짝(ts, cp)을 그 배치가 쓰지 않으면(세타 D#2: 배치 388 은 이벤트 TS00005 만 쓰고, 짝 466·93 은
@@ -3428,22 +3401,6 @@ def main(argv):
             old_glow[cp] = [(c0 + i, oi_[f_[0]] != oi_[fr_[0][0]], ot_[f_[0]]) for i, f_ in enumerate(fr_)]
         for x, y, l in UNCOVER.get(mt, ()):
             lines.append('uncover\t%s\t%d\t%d\t%d' % (tag(rid), x, y, l))
-        if UNCOVER_COMP.get(mt):
-            for y, x in zip(*np.nonzero(o >= 0x8000)):
-                l = UNCOVER_COMP[mt].get(int(o[y, x]) >> 6 & 0x1ff)
-                if l is not None:
-                    lines.append('uncover\t%s\t%d\t%d\t%d' % (tag(rid), x, y, l))
-        if COVER_SHAPE.get(mt):
-            d_ = swap_deco or (deco if deco != '-' else None)
-            p_ = d_ and os.path.join(out, 'deco', d_ + '.bin')
-            rec_ = np.fromfile(p_, '<u2').reshape(H, W, 5).astype(np.int64) if p_ and os.path.exists(p_) else None
-            key_ = np.where(o >= 0x8000, 0x8000 | ((o >> 6) & 0x1ff), (o >> 6) & 0xff)
-            for y, x in zip(*np.nonzero((o >= 0x8000) | (o < 0x4000))):    # 합성 칸의 레이어, 원본 타일 칸은 레이어 0
-                v_ = int(o[y, x])
-                for l, t_ in enumerate(cp_arr[v_ >> 6 & 0x1ff][:14].tolist() if v_ >= 0x8000 else [v_ >> 6 & 0xff]):
-                    if t_ in COVER_SHAPE[mt]:
-                        lines.append('covershape\t%s\t%d\t%d\t%d\t%s' % (tag(rid), x, y, l, cover_shape_bits(
-                            rec_, key_, comps[cp], N.tiles(ts), tile_flags(N, ts), x, y, COVER_SHAPE[mt][t_])))
         for l2, k, e in scene_water(ts, cp, bl[1] if bl else None):
             water_line(tag(rid), ts, cp, l2, k, e)
         if scene_sea(ts, cp, bl[1] if bl else None) is not None:
@@ -3529,7 +3486,6 @@ def main(argv):
         f.write('#   anim <구4 장면> <합성> <프레임 수> <걸음> <주기> <멈춤>  (신4 타일 애니메이션)\n')
         f.write('#   oldanim <구4 장면> <x> <y> <레이어> <빼는 색 비트>  (신4 그림 위 구4 op 24 레이어)\n')
         f.write('#   uncover <구4 장면> <x> <y> <레이어>  (그 구4 레이어는 인물을 가리지 않음)\n')
-        f.write('#   covershape <구4 장면> <x> <y> <레이어> <비트>  (그 구4 레이어는 비트 픽셀에서만 인물을 가림: 신4 물건 모양, 원본 타일 칸은 레이어 0)\n')
         f.write('#   water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <water/ 의 원본>  (엔진이 그리는 신4 물)\n')
         f.write('#   motes <구4 장면> <값 9개> <motes/ 의 그림> <x,y;…>  (떠오르는 빛 구슬, 효과 종류 3)\n')
         f.write('#   spray <구4 장면> <프레임 수> <가로> <세로> <왼쪽> <위> <spray/ 의 그림> <x,y;…>  (분수 물, 효과 종류 17)\n')
@@ -3593,6 +3549,14 @@ def main(argv):
         for k, c in enumerate(chips):
             add[(k // 16) * 16:(k // 16) * 16 + 16, (k % 16) * 16:(k % 16) * 16 + 16] = c
         Image.fromarray(np.concatenate([img, add]), 'RGBA').save(pth)
+    for ts, olds in old_of.items():
+        img = np.array(Image.open(os.path.join(out, 'tiles', 't%03d.png' % ts)).convert('RGBA'))
+        chips = img.reshape(len(img) // 16, 16, 16, 16, 4).swapaxes(1, 2).reshape(-1, 16, 16, 4)
+        outline, shapes = cover_table(ts, list(olds.values()), chips, tile_flags(N, ts))
+        with open(os.path.join(out, 'tiles', 't%03d.cover' % ts), 'w', encoding='ascii') as f:
+            f.write('outline %s\n' % ' '.join('%x' % t for t in outline))
+            for t, m in shapes.items():
+                f.write('%x %s\n' % (t, np.packbits(m.ravel()).tobytes().hex()))
     with open(os.path.join(out, 'keep.tsv'), 'w', encoding='utf-8-sig') as f:
         f.write('장면\t맵\t구4 타일셋\t신4 타일셋\t구4 간판 칸\t자리표시라 구4 로 그리는 칸\t그중 신4 가 아무것도 그리지 않는 칸(맵 바깥)'
                 '\t신4 문장을 옆 벽으로 덮은 칸\t신4 가 비운 구4 물건 칸(구4 번호로 그림)\t구4 배치에 맞춘 신4 바닥 무늬 칸\n')

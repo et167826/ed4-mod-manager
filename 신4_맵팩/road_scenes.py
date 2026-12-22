@@ -6,7 +6,7 @@
   - 갈 수 있는 칸: 풀밭·흙길
   - 갈 수 없는 칸: 신4 처럼 절벽으로 둘러싸인 높은 땅(넓은 곳은 그 위에 갈색 절벽 한 층 더), 절벽이 안 들어가는 좁은 곳은 나무·바위
     (덤불은 구4 에서 지나다니는 풀이라 막는 자리에 쓰지 않는다)
-  - 화면 6 의 왼쪽: 배치 313 왼쪽처럼 바다
+  - 화면 6 의 왼쪽: 배치 313 왼쪽처럼 바다(이 화면을 쓰는 두 방 가운데 위쪽 방만)
 로 신4 타일을 깐다. 타일 고르는 규칙은 신4 배치 312·313 이 이웃 칸에 따라 쓰는 번호 그대로다.
 걷는 판정·높이는 구4 그대로이고, 인물이 지나는 칸의 구4 가림(나뭇잎·바위 뒤)은 uncover 줄로 뺀다: 가리는 것은
 새로 놓은 나무·바위의 위 타일 깊이로 정한다.
@@ -254,6 +254,7 @@ FLOWERS = (0x113, 0x114, 0x123, 0x124)
 # 화면 6 왼쪽의 바다(화면 안 칸): 위는 절벽이 물에 잠기고, 물가 땅이 아래로 갈수록 두 번 물러나며 그 밑에 절벽 앞면이 드러난다.
 # 배치 313 의 (0..6, 12..31) 과 같은 타일. 물결 = 물 4×4 무늬, 11 = 그 위에 아래 물가 테두리
 SEA_SCREEN, SEA_LAYOUT = 6, 313
+NO_SEA_ROOM = (9, 9)        # 같은 화면을 쓰는 두 방 (5, 5)·(9, 9) 가운데 바다가 없는 방(maps.tsv room 줄)
 SEA_TILE = ((0x1aa, 0x1ab, 0x18e, 0x18f), (0x1ba, 0x1bb, 0x19e, 0x19f), (0x1ac, 0x1ad, 0x1ae, 0x1af), (0x1bc, 0x1bd, 0x1be, 0x1bf))
 SEA_LAND = (0x13, 0x23, 0x110, 0x120, 0x121)  # 물가 땅의 테두리. 나머지는 물과 절벽 앞면
 SEA_ROWS = {
@@ -406,6 +407,12 @@ def build(M, O, N, out, scene_recs):
                         body[max(0, y - y0 - 3):y - y0 + 1, x + c - x0] = True
             z0 = np.bincount([p[2] for p in places]).argmax()
             rng = np.random.default_rng([ord(c) for c in name] + [x0, y0])
+            if sea:
+                dry = [a.copy() for a in cells]
+                state = rng.bit_generator.state
+                for a, b in zip(dry[1:], paint(go, body, int(z0) - 1, rng, {})):
+                    a[y0:y0 + h, x0:x0 + w] = b
+                rng.bit_generator.state = state
             for a, b in zip(cells[1:], paint(go, body, int(z0) - 1, rng, sea)):
                 a[y0:y0 + h, x0:x0 + w] = b
             for y, x in zip(*np.nonzero(body)):
@@ -416,6 +423,8 @@ def build(M, O, N, out, scene_recs):
         deco = 'road_' + name.replace('#', '_')
         np.stack(cells, -1).astype('<u2').tofile(os.path.join(out, 'deco', deco + '.bin'))
         lines.append('scene\t%s\t%d\t%d\t%s\t-' % (name, TILES, COMP, deco))
+        np.stack(dry, -1).astype('<u2').tofile(os.path.join(out, 'deco', deco + '_dry.bin'))
+        lines.append('room\t%s\t%d\t%d\t%s_dry' % (name, *NO_SEA_ROOM, deco))
         lines.append('made\t' + name)        # 배치가 구4 에도 신4 에도 없는 맵: 엔진의 `새로 만든 맵` 으로 끌 수 있다
         lines += lines_un
         os.makedirs(os.path.join(out, 'water'), exist_ok=True)

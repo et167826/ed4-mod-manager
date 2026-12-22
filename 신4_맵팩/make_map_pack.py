@@ -357,6 +357,9 @@ _SAGE_ROWS = [
 ]
 _SAGE_SPOTS = _SAGE_TREE + [(x, y) for rows in _SAGE_ROWS for y, xs in rows.items() for x in xs]
 NEW_SPOT = {
+    # 세타 항만: 부두 모서리의 돌 테두리, 부두 수문의 쇠창살과 그 위 네모난 기둥 몸통, 술집 기둥의 뒤가 비치는 아랫부분
+    'D#7': [(115, 28), *[(x, 34) for x in (98, 99, 100, 105, 106, 107)], *[(x, 31) for x in (97, 101, 104, 108)],
+            *[(x, y) for x in (91, 95) for y in (18, 19, 20)]],
     # 보른: 큰 바위 왼쪽 그림자(50, 58, 구4 의 붉은 그늘 타일), 나무 깔판의 구4 상자 조각(40, 65, 신4 는 깔판 왼쪽 끝),
     # 높이 없는 작은 돌멩이(82, 73). 신4 는 모두 맨바닥·깔판
     'B#4': [(50, 58), (40, 65), (82, 73)],
@@ -837,6 +840,20 @@ _FACTORY_TOPS = [((18, 63), 0x160, 0), ((19, 63), 0x160, 0),
                  ((116, 40), 0x143, 0), ((116, 41), 0x153, 0), ((116, 42), 0x163, 0), ((116, 43), 0x173, 0)]
 # 타일 두 장(바닥, 칸)으로 직접 그리는 칸: 구4 맵 → [((x, y), 바닥 타일, 칸 타일), ...]. OLD_PICTURE 뒤에 적용.
 TWO_TILES = {
+    'D#7': [
+        # 세타 항만의 네모난 돌기둥 몸통: 구4 번호 32 는 신4 에서 둥근 기둥의 줄무늬 받침이다. 신4 가 네모난 기둥에 쓰는 벽돌(15b,
+        # 밑이 벽돌 38 이면 60)로. 칸은 구4 합성과 층이 같은 합성
+        *[((x, y), 0x104 + y % 4 * 16 + x % 4, c) for c, cells in (
+            (0x82f8, ((125, 4), (90, 58))),
+            (0x82f7, ((102, 9), (106, 9), (111, 9), (116, 9), (121, 9), (125, 9))),
+            (0x82f6, ((115, 13), (119, 13), (125, 13), (125, 19), (125, 25), (116, 27), (120, 27), (85, 56))),
+            (0x82f5, ((72, 26), (83, 29), (72, 30), (75, 30), (78, 30), (79, 31), (83, 31)))) for x, y in cells],
+        ((87, 7), 0x257, 0x15b), ((69, 15), 0x255, 0x82f2),
+        # 성 지붕의 격자: 신4 배치는 새까맣게 비웠다. 같은 구4 격자(3c, 오른쪽 끝 3d)를 부두 수문 위(97~108, 28~29)에 그린 신4 그림으로
+        *[((x, y), 0x271 if x in (69, 71, 77, 83) else 0x270, (0x8184 if x == 77 else 0x8183) if y in (3, 4, 5)
+           else 0x3d if x in (71, 77, 83) else 0x3c)
+          for xs, ys in ((range(68, 72), range(3)), (range(75, 78), (0, 3, 4, 5)), (range(81, 84), range(3))) for x in xs for y in ys],
+    ],
     'C#33': _FACTORY_CELLS,
     'G#93': _FACTORY_CELLS,
     # 기아 마을(C#20)
@@ -1229,10 +1246,34 @@ LAYOUT_PICTURE = {
     # 신4 타일셋 466 의 50 은 불투명한 갈색 흙, 23 은 오른쪽에 그늘 진 회색 블록이라 길에 흙 띠와 블록 줄이 생긴다. 신4 는
     # 4×4 무늬 돌바닥 위에 빈 타일 3 과 오른쪽 그림자 2 를 두었다. 등잔 받침 칸(구4 합성)은 구4 번호 그대로.
     # 그 남쪽 끝 (30~31, 55~57)도 같은 흙 50·그늘 23.
-    'D#2': [((32, 35, 35, 56), {0x50, 0x23, 0x03, 0x02}), ((30, 55, 33, 58), {0x50, 0x23})],
+    # 실내 기둥의 잘록한 아랫부분(57·58·68): 구4 번호의 그림은 옆이 검게 막혀 있고, 신4 배치는 뒤의 벽과 바닥이 비치는 그림을 쓴다.
+    # 여관 양탄자 아래쪽 테두리: 신4 는 구4 보다 한 줄 아래(58 줄)에 두었다.
+    'D#2': [((0, 0, 64, 80), {0x57, 0x58, 0x68}),
+            ((32, 35, 35, 56), {0x50, 0x23, 0x03, 0x02}), ((30, 55, 33, 58), {0x50, 0x23}), ((12, 58, 22, 59), {0x05, 0x16, 0x06})],
     'C#21': _GIA_INN,
     'C#22': _GIA_INN,
 }
+# 4×4 칸이 한 벌인 바닥(돌바닥 104~137, 흙길 100~133, 실내 140~173)을 칸마다 제자리의 조각으로: 구4 장면(장식을 안 쓰는 장면) 또는
+# 구4 맵 → (x0, y0, x1, y1). 바닥을 칸 번호로 정하면 한 조각만 되풀이되고, 물건을 다른 칸 그림으로 그리면 둘레와 무늬가 끊기거나
+# 다른 방의 바닥이 비친다. 신4 배치에 바닥이 있는 칸은 그 바닥, 없는 칸은 x·y 를 4 로 나눈 나머지 자리의 조각. 물건·벽은 그대로.
+# 장식을 안 쓰는 장면에서 신4 배치와 칸 번호가 같은 칸은 위 레이어(PATTERN_TOPS: 양탄자 테두리·계단 디딤판·그늘·벽돌 밑동)까지 신4 배치대로.
+# 물과 배수구는 뺀다.
+FLOOR_PATTERN = {
+    'D#2': (0, 0, 64, 80),       # 세타 마을(맵의 서쪽)
+    'D#7': (64, 0, 128, 80),     # 세타 항만(D#3, 맵의 동쪽)
+}
+PATTERN_TOPS = {0x2, 0x38, 0x10b, 0x11d, 0x12b, 0x12c, 0x15a}
+
+
+def pattern_floor(t, lay, x, y):
+    """바닥 타일 t 를 (x, y) 자리의 조각으로. 무늬 바닥이 아니면 None. lay 는 신4 배치의 바닥."""
+    def first(v):
+        return next((b for b in (0x100, 0x104, 0x140) if 0 <= (v >> 4) - (b >> 4) < 4 and 0 <= (v & 15) - (b & 15) < 4), None)
+    if first(t) is None:
+        return None
+    return lay if first(lay) is not None else first(t) + y % 4 * 16 + x % 4
+
+
 # 기아 술집·하숙: 번호로 그리면 둘레와 다른 바닥·조각이 나오는 칸.
 #   벽 그림자(13, 합성 54)가 신4 판자 바닥 위에 얹혀 밝은 띠가 되는 칸: 옆 흙바닥 칸의 바닥 위에 (59, 15~17)·(26, 50~51, 56~59)
 #   탁자 윗줄 (70~71, 18): 신4 합성 59·c4(탁자 판 왼쪽·가운데)의 틈으로 밝은 판자 바닥이 비친다 → 흙바닥 138 위에
@@ -1325,7 +1366,11 @@ LAYOUT_PICTURE_CELLS = {
     # 왼쪽에 까는 그림자 타일 16 으로.
     'D#2': [((34, 48), 0x80da), ((34, 54), 0x80da), ((33, 49), 0x16), ((33, 50), 0x16), ((33, 55), 0x16),
             # 손 수정(tile_edit.txt): (15~16, 39)는 (102, 9)·(125, 5), (51, 39)는 (56, 39) 그림
-            ((15, 39), 0x8012, 0xffff), ((16, 39), 0x8011, 0xffff), ((51, 39), 0x804c, 0x161)],
+            ((15, 39), 0x8012, 0xffff), ((16, 39), 0x8011, 0xffff), ((51, 39), 0x804c, 0x161),
+            # 무기점 갑옷 둘(57, 8·14)의 뒤: 오른쪽 벽의 그늘이 이어지는 자리라 그늘 위에 갑옷이 있는 합성으로
+            ((57, 8), 0x8202, 0x141), ((57, 14), 0x8202, 0x161),
+            # 서쪽 길의 끊긴 그늘, 여관 아치 밑의 그늘
+            ((34, 42), 0x2, 0x116), ((20, 60), 0x8203, 0x140), ((21, 60), 0x8204, 0x141)],
     # C#21 (115, 64~65): 손 수정(tile_edit.txt), (122, 67) 그림
     'C#21': _GIA_INN_CELLS + _GIA_INN_FIX + [((115, 64), 0x2, 0x116), ((115, 65), 0x2, 0x116),
                               # 탁자 왼쪽 위 (48, 57): 탁자 너머 배경이 밝은 바닥 1ab 라 둘레 흙바닥과 다르다. (49, 56)의 흙바닥 138 위에
@@ -3609,7 +3654,7 @@ def main(argv):
                     under[y, x] = (L_, edge)
                     lost[y, x] = 'under'
                 deco_lost[deco] = lost
-                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or TWO_TILES.get(mt) or COMP_AS.get(mt) or PUT_TILE.get(mt) or PUT_TOP.get(mt) or OLD_LAYOUT.get(mt) or custom:
+                if lost or spot_new or spot_copy or OLD_NUMBER.get(mt) or OLD_PICTURE.get(mt) or OLD_LAND.get(mt) or TWO_TILES.get(mt) or COMP_AS.get(mt) or PUT_TILE.get(mt) or PUT_TOP.get(mt) or OLD_LAYOUT.get(mt) or mt in FLOOR_PATTERN or custom:
                     pics = {}
                     for (y, x), why in lost.items():
                         f_, m_, t_ = drawn(y, x, before)
@@ -3649,6 +3694,16 @@ def main(argv):
                                     pics[y, x] = (lay_floor[y, x], k_, lay_top[y, x])
                                 else:
                                     pics[y, x] = (land_by.get(k_, land) + y % 4 * 16 + x % 4, swap.get(k_, k_), 0xffff)
+                    if mt in FLOOR_PATTERN:
+                        x0, y0, x1, y1 = FLOOR_PATTERN[mt]
+                        for (y, x) in np.ndindex(y1 - y0, x1 - x0):
+                            y, x = y + y0, x + x0
+                            if oe[y, x]:
+                                continue
+                            was = pics.get((y, x)) or drawn(y, x, before)
+                            f_ = pattern_floor(int(was[0]), int(lay_floor[y, x]), x, y)
+                            if f_ is not None and f_ != was[0] and was[1] < 0xfffd:
+                                pics[y, x] = (f_, *was[1:])
                     for (x, y), f_, m_ in TWO_TILES.get(mt, ()):
                         pics[y, x] = (f_, m_, 0xffff)
                     if COMP_AS.get(mt):
@@ -3756,7 +3811,7 @@ def main(argv):
             key = np.where(o >= 0x8000, 0x8000 | ((o >> 6) & 0x1ff), (o >> 6) & 0xff)
             ft = floor_table(ts, cp)
             base = np.vectorize(lambda k: ft.get(int(k), 0xffff))(key)
-            lay_ = layouts[bl[1]]
+            lay_ = layouts[WATER_LAYOUT.get(bl[1], bl[1]) if tag(rid) in FLOOR_PATTERN else bl[1]]    # 세타 본 맵
             _, l_val, l_comp = new_cells(lay_)
             l_main = np.where(l_comp, 0x8000 | l_val, l_val)
             l_floor = lay_[..., 8] | lay_[..., 9] << 8
@@ -3766,7 +3821,26 @@ def main(argv):
                 for (y, x) in np.ndindex(y1 - y0, x1 - x0):
                     y, x = y + y0, x + x0
                     use[y, x] = not oe[y, x] and o[y, x] < 0x4000 and int(key[y, x]) in nums
+            l_depth = np.full(o.shape, 0xffff)
+            if tag(rid) in FLOOR_PATTERN:
+                x0, y0, x1, y1 = FLOOR_PATTERN[tag(rid)]
+                l_floor = np.where(l_floor == 0, 0xffff, l_floor)
+                l_depth = np.where(l_top == 0xffff, 0xffff, lay_[..., 1])
+                for (y, x) in np.ndindex(y1 - y0, x1 - x0):
+                    y, x = y + y0, x + x0
+                    if oe[y, x] or use[y, x] or {int(key[y, x]), int(l_main[y, x])} & (_BARROA_WATER | {0x81ce, 0x81de, 0x81e5}):
+                        continue
+                    lf_ = int(l_floor[y, x])
+                    if key[y, x] == l_main[y, x]:
+                        use[y, x] = l_top[y, x] == 0xffff or int(l_top[y, x]) in PATTERN_TOPS
+                        continue
+                    f_ = pattern_floor(lf_ if base[y, x] == 0xffff and key[y, x] & 0x8000 else int(base[y, x]), lf_, x, y)
+                    if f_ is not None:
+                        use[y, x] = True
+                        l_floor[y, x], l_main[y, x], l_top[y, x], l_depth[y, x] = f_, key[y, x], 0xffff, 0xffff
             cells_ = LAYOUT_PICTURE_CELLS.get(tag(rid), ())
+            for (x, y), *_ in cells_:
+                l_depth[y, x] = 0xffff
             for (x, y), m_, *_ in cells_:
                 if not _:
                     use[y, x] = True
@@ -3784,7 +3858,7 @@ def main(argv):
                     l_main[y, x], l_top[y, x] = (pic[1][sy, sx], pic[2][sy, sx]) if m_ is None else (m_, 0xffff)
             same = ~use & ~oe & np.isin(o, np.unique(o[use]))
             none = np.full_like(o, 0xffff)
-            depth = none.copy()
+            depth = np.where(use, l_depth, none)
             for x, y in CELL_HEIGHT.get(mt, ()):
                 if use[y, x]:
                     depth[y, x] = 0xfffe

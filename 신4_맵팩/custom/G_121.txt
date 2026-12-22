@@ -24,3 +24,28 @@ cell 68 1
 cell 69 1
 cell 68 2
 cell 69 2
+# 북동쪽 나무 울타리 밑(46~47·53~54, 8 · 43~49, 14 · 54, 15 · 47~48, 17 · 54, 18 · 44, 19): 신4 울타리는 판자가 땅까지 내려와 구4 말뚝 끝
+# (타일 57)만 따로 뜬다. 신4 풀밭에 구4 처럼 울타리 그늘을 드리운 그림으로. 앞 울타리 윗단이 걸치는 칸은 풀밭만 그려 그 합성 밑에 깐다.
+image A_1_c.png 46 8
+cell 46 8
+cell 47 8
+image A_1_c.png 51 8
+cell 53 8
+cell 54 8
+image A_1_c.png 39 14
+cell 43 14
+cell 44 14
+cell 45 14
+cell 46 14 8353
+cell 47 14 8354
+cell 48 14 8354
+cell 49 14 8355
+image A_1_c.png 43 15
+cell 54 15 8352
+image A_1_c.png 35 17
+cell 47 17
+cell 48 17
+image A_1_c.png 40 18
+cell 54 18
+image A_1_c.png 29 19
+cell 44 19

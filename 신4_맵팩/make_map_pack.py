@@ -732,8 +732,28 @@ def _shrine_lamps(flame):
                          ((x, y + 3), 0x87, 0x8025), ((x, y + 4), 0x97, 0x97))]
 
 
+# 울트 마을(A#1, 엔딩 G#121 도 같은 맵)
+_ULT_CELLS = [
+    # 북쪽 양배추밭: 신4 는 양배추를 다른 칸에 심어, 구4 자리의 양배추 넷과 절벽에 반쯤 가린 (4, 19)가 빠지고 (4, 17)에 신4 의 반쪽이 남는다
+    ((4, 17), 0x110, 0x94), ((4, 19), 0x130, 0x8091), ((18, 28), 0x102, 0x8090), ((19, 28), 0x103, 0x8091),
+    ((17, 30), 0x121, 0x8090), ((18, 30), 0x122, 0x8091), ((15, 31), 0x133, 0x8090), ((16, 31), 0x130, 0x8091),
+    ((17, 31), 0x131, 0x8090), ((18, 31), 0x132, 0x8091),
+    # 북동쪽 덤불(58~59, 4~5, 신4 에는 없음) 둘레: 절벽 그늘을 신4 배치처럼 비스듬히, 풀밭 바닥도 신4 배치의 무늬로
+    ((58, 3), 0x172, 0x803f), ((58, 4), 0x142, 0x8008), ((59, 4), 0x143, 0x804f),
+    ((57, 5), 0x151, 0x800f), ((58, 5), 0x152, 0x8018), ((59, 5), 0x153, 0x830a),
+    # 남쪽 선착장 양옆 절벽: 왼쪽 밑단 밑은 선착장 판자, 오른쪽은 아래 칸(37, 72)이 밑단이라 벽면
+    ((33, 71), 0xf3, 0x52), ((37, 71), 0x131, 0x40),
+    # 큰 집 마루 밑 신4 기둥(19, 62~63)의 물에 잠긴 밑부분
+    ((19, 64), 0x103, 0x80ac),
+    # 우물 북동쪽 디딤돌(절벽 그늘은 PUT_TOP), 남쪽 집의 둘째 양동이
+    ((58, 47), 0x172, 0xc0), ((46, 61), 0x196, 0x8080),
+    # 남동쪽 물의 말뚝 칸: 둘레와 같은 신4 물
+    ((62, 78), 0x122, 0x222),
+]
 # 타일 두 장(바닥, 칸)으로 직접 그리는 칸: 구4 맵 → [((x, y), 바닥 타일, 칸 타일), ...]. OLD_PICTURE 뒤에 적용.
 TWO_TILES = {
+    'A#1': _ULT_CELLS,
+    'G#121': _ULT_CELLS,
     # 얼음 동굴 남쪽 벽 가운데(위 COPY_PICTURE)와 북서·북동쪽 방 벽(_HAND_COPY): 밑단(위 레이어 7e·7f)을 뺀 벽
     'C#15': [((95, 36), 0x270, 0x8270), ((96, 36), 0x270, 0x8270), ((97, 36), 0x270, 0x8270), ((98, 36), 0x1a1, 0x81a1),
              ((75, 29), 0x1a1, 0x81a1), ((121, 29), 0x1a1, 0x81a1)],
@@ -893,8 +913,9 @@ PUT_TOP = {
                                                         (106, 28, 15), (108, 28, 15)) for i, t in enumerate((0x11b, 0x12b))]
             + [((105, 23), 0x38, 12), ((107, 23), 0x38, 12), ((105, 29), 0x38, 15), ((107, 29), 0x38, 12)],
     # 울트 마을 (38, 31) 마루 끝(위 COPY_PICTURE) 위의 둔덕 모서리: 신4 합성 334·144 의 레이어 3 타일 12. 구4 합성 144 도 레이어 3.
-    'A#1': [((38, 31), 0x12, 20)],
-    'G#121': [((38, 31), 0x12, 20)],
+    # (58, 47) 디딤돌(TWO_TILES) 위의 절벽 그늘. (56, 52) 우물 옆 양동이: 신4 우물 그림에는 없어 집 안 양동이로, 구4 양동이 레이어 높이.
+    'A#1': [((38, 31), 0x12, 20), ((58, 47), 0x10d, 20), ((56, 52), 0x74, 20)],
+    'G#121': [((38, 31), 0x12, 20), ((58, 47), 0x10d, 20), ((56, 52), 0x74, 20)],
 }
 # 장식을 안 쓰는(신4 배치의 높이가 많이 다른) 맵 중, 칸 그림은 구4 번호로 그리되 바닥은 신4 배치가 그 자리에 깐 것으로 까는 맵.
 # 번호마다 하나뿐인 기본 바닥(floor_table)은 투명한 데가 있는 칸에서 다른 방의 바닥으로 비친다.
@@ -1048,6 +1069,7 @@ COMP_TILE_AS = {
 # 손으로 그린 칸 그림: custom/<구4 맵>.png(칸당 16×16, 왼쪽 위가 origin 칸)와 custom/<구4 맵>.txt
 #   origin <x> <y>      그림 왼쪽 위 칸
 #   cell <x> <y>        이 칸은 그림의 그 자리 16×16 을 그대로 쓴다(나머지 칸은 그림이 있어도 안 씀)
+#   cell <x> <y> <칸>   그림은 바닥으로 깔고 그 위에 신4 칸(16진)을 그린다. 인물을 가리는 물건이 걸치는 칸에
 #   image <파일> <x> <y> 이 줄 뒤의 cell 은 custom/<파일>(왼쪽 위 칸 x, y)에서 가져온다(멀리 떨어진 칸을 그림 하나로 덮지 않게)
 # 쓰는 칸 그림은 장면 타일셋 PNG 끝에 붙인 새 타일이 되고, 장식 칸은 그 원본 타일 하나(바닥 없음)로 그린다.
 # 신4 타일에 없는 그림(구4 의 높은 턱처럼 신4 가 다른 높이로 다시 지은 곳)을 넣는 자리. custom_template.py 가 밑그림을 만든다.
@@ -1068,10 +1090,10 @@ def load_custom(mt):
             cur[1:] = int(q[1]), int(q[2])
         elif len(q) == 4 and q[0] == 'image':
             cur = [os.path.join(CUSTOM_DIR, q[1]), int(q[2]), int(q[3])]
-        elif len(q) == 3 and q[0] == 'cell':
-            cells.append((int(q[1]), int(q[2]), tuple(cur)))
+        elif len(q) in (3, 4) and q[0] == 'cell':
+            cells.append((int(q[1]), int(q[2]), tuple(cur), int(q[3], 16) if len(q) == 4 else None))
     chips = {}
-    for x, y, (pth, ox, oy) in cells:
+    for x, y, (pth, ox, oy), over in cells:
         if pth not in imgs:
             imgs[pth] = np.array(Image.open(pth).convert('RGBA'))
         img = imgs[pth]
@@ -1079,7 +1101,7 @@ def load_custom(mt):
         if 0 <= px and 0 <= py and px + 16 <= img.shape[1] and py + 16 <= img.shape[0]:
             c = img[py:py + 16, px:px + 16].copy()
             c[..., 3] = 255
-            chips[x, y] = c
+            chips[x, y] = c, over
     return chips
 # 장식 칸의 위 레이어 값에 붙여 두는 위 레이어 깊이(신4 칸 바이트 [1])의 자리
 TOP_SHIFT = 16
@@ -3334,9 +3356,10 @@ def main(argv):
                                     pics[y, x] = (pics.get((y, x)) or drawn(y, x, before))[:2] + (0xffff,)
                     if custom:
                         first_extra = (len(N.tiles(ts)) + 15) // 16 * 16
-                        for (x, y), chip in custom.items():
+                        for (x, y), (chip, over) in custom.items():
                             extra_tiles[ts].append(chip)
-                            pics[y, x] = (0xffff, first_extra + len(extra_tiles[ts]) - 1, 0xffff)
+                            t_ = first_extra + len(extra_tiles[ts]) - 1
+                            pics[y, x] = (0xffff, t_, 0xffff) if over is None else (t_, over, 0xffff)
                     was_ = floor.copy(), main.copy(), top.copy()
                     for (y, x), (f_, m_, t_) in pics.items():
                         floor[y, x], main[y, x], top[y, x] = f_, m_, t_

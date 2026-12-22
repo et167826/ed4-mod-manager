@@ -40,6 +40,14 @@ SPIRE_FLAT = {k: v for k, v in SPIRE.items() if k[1] < 4}
 CRAG = block([[0x3a, 0x3b], [0x4a, 0x4b], [0x5a, 0x5b]])
 OBJECTS = {'tree': (TREE, [(2, 5), (3, 5), (2, 6), (3, 6)], 6), 'spire': (SPIRE, [(0, 3), (1, 3), (2, 3), (1, 4)], 4),
            'spire_flat': (SPIRE_FLAT, [(0, 3), (1, 3), (2, 3)], 3), 'crag': (CRAG, [(0, 2), (1, 2)], 2)}
+def stand(name, dx, dy):
+    """칸 (dx, dy)의 그림이 가리는 인물: 발이 이 줄이거나 이보다 뒤에 있는 인물.
+    밑동이 있는 열은 그 열의 맨 아래 밑동, 잎처럼 밑동 없는 열은 물건의 밑동 줄. 땅에 깔린 뿌리는 아무도 가리지 않는다."""
+    _, foot, base = OBJECTS[name]
+    column = [y for x, y in foot if x == dx]
+    return max(column) if column else base if dy < min(y for _, y in foot) else dy - 1
+
+
 # 물건 그림이 가리는 막힌 칸(밑동 말고도 그림에 꽉 차 보이는 자리)
 HIDES = {'tree': [(x, y) for y in (4, 5, 6) for x in (1, 2, 3, 4)], 'spire': [(x, y) for y in (2, 3) for x in (0, 1, 2)] + [(1, 4), (1, 1)],
          'spire_flat': [(x, y) for y in (2, 3) for x in (0, 1, 2)] + [(1, 1)], 'crag': [(x, y) for y in (1, 2) for x in (0, 1)]}
@@ -457,7 +465,7 @@ class Painter:
                     continue
                 top[j, i] = k
                 if not wall[j, i]:
-                    self.depth[j, i] = self.ground + min(1 + base - dy, 5)
+                    self.depth[j, i] = self.ground + max(0, min(1 + stand(name, dx, dy) - dy, 5))
                 free[j, i] = False
             for dx, dy in HIDES[name]:
                 covered[y + dy, x + dx] = True

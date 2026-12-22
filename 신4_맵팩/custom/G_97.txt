@@ -1,0 +1,12 @@
+# 엔딩 G#96: B#9 와 같은 맵이라 그림도 같은 것을 쓴다(custom/B_11.txt)
+image B_11.png 8 13
+cell 8 13
+cell 9 13
+cell 10 13
+cell 11 13
+cell 12 13
+cell 13 13
+image B_11_b.png 76 71
+cell 76 71
+cell 80 71
+cell 84 71

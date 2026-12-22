@@ -22,15 +22,28 @@ C = 0x8000
 
 
 class Look:
-    """타일셋 하나의 규칙."""
-    def __init__(s, tiles, comp, layouts, rows, base, top, patch, stone, rock, pebbles):
-        s.tiles, s.comp, s.layouts, s.rows = tiles, comp, layouts, rows
+    """타일셋 하나의 규칙. cave = 동굴 안(어둠과 네 줄 벽, 턱), 아니면 산길(높은 땅과 세 줄 절벽)."""
+    def __init__(s, cave, tiles, comp, layouts, rows, base, top, patch, stone, rock, pebbles):
+        s.cave, s.tiles, s.comp, s.layouts, s.rows = cave, tiles, comp, layouts, rows
         s.base, s.top, s.patch = base, top, patch       # 바닥·높은 땅·바닥 무늬의 4×4 무늬 첫 타일
         s.stone, s.rock, s.pebbles = stone, rock, pebbles
 
 
-CAVE = Look(61, 158, (287, 404, 405), 4, 0xc4, 0xc4, 0xc0, 0x1c0, 0x1a0, (0x105, 0x106, 0x107))
-HILL = Look(488, 156, (407, 286), 3, 0xc0, 0x100, 0x84, 0x197, 0x177, (0x3, 0x4))
+CAVE_ROWS, HILL_ROWS = 4, 3              # 앞면의 줄 수
+
+
+def cave_look(tiles, layouts):
+    """동굴 안. 신4 동굴 다섯 곳(61·474·475·484·485)은 타일 번호와 합성표가 같고 색이 다르다."""
+    return Look(True, tiles, 158, layouts, CAVE_ROWS, 0xc4, 0xc4, 0xc0, 0x1c0, 0x1a0, (0x105, 0x106, 0x107))
+
+
+def hill_look(tiles, layouts):
+    """동굴 앞 산길. 산길 다섯 곳(488·487·473·486·465)은 절벽·바닥의 타일 번호와 합성표가 같다."""
+    return Look(False, tiles, 156, layouts, HILL_ROWS, 0xc0, 0x100, 0x84, 0x197, 0x177, (0x3, 0x4))
+
+
+CAVE = cave_look(61, (287, 404, 405))
+HILL = hill_look(488, (407, 286))
 # 동굴: 테두리 타일 → 합성 칸
 RIM = {0x10: C, 0x11: C | 1, 0x12: C | 2, 0x13: C | 3, 0x14: C | 4, 0x16: C | 5, 0x20: C | 0x10, 0x21: C | 0x11, 0x22: C | 0x12,
        0x23: C | 0x13, 0x24: C | 0x14, 0x30: C | 0x20, 0x31: C | 0x21, 0x32: C | 0x22, 0x34: C | 0x24, 0xa3: C | 0x27, 0xa4: C | 0x28}
@@ -73,16 +86,26 @@ CRATE_STEP = stack(crate(-1, -1), crate(0, 0))                  # 비스듬히 �
 DEAD_TREE = {(x, y - 5): 16 * y + 0xc + x for y in range(6) for x in range(4) if (x, y) not in ((0, 0), (0, 3), (3, 5))}
 GREEN_TREE = {(x, y - 6): 0x201 + 16 * y + x for y in range(7) for x in range(6) if (x, y) not in ((0, 0), (1, 0), (4, 0), (5, 0), (5, 1))}
 SHUTTER = {(0, 0): 0xab, (1, 0): 0xac, (0, 1): 0xbb, (1, 1): 0xbc}  # 벽 앞면 둘째·셋째 줄의 나무 창살
-# 동굴 입구(배치 286 의 (113..117, 4..8)): 폭 두 칸, 양옆 한 칸씩의 앞면까지. 첫 줄 = 테두리 줄
-MOUTH = ((None, 0x2a4, 0x2a5, 0x2a6), (0x2b3, 0x2b4, 0x2b5, 0x2b6), (0x2c3, 0x114, 0x114, 0x2c6), (0x2d3, 0x124, 0x124, 0x2d6), (0x2e3, None, None, 0x2e6))
+# 산길마다의 동굴 입구(폭 두 칸, 양옆 한 칸씩의 앞면까지). 첫 줄 = 테두리 줄, 마지막 줄 = 문턱 밑의 그늘
+GATES = {
+    # 지지키산길(배치 286 의 113..116, 4..8), 프레곤산길(배치 311 의 112..115, 1..5)
+    488: ((None, 0x2a4, 0x2a5, 0x2a6), (0x2b3, 0x2b4, 0x2b5, 0x2b6), (0x2c3, 0x114, 0x114, 0x2c6), (0x2d3, 0x124, 0x124, 0x2d6), (0x2e3, None, None, 0x2e6)),
+    473: ((None, 0x2a4, 0x2a5, 0x2a6), (0x2b3, 0x2b4, 0x2b5, 0x2b6), (0x2c3, 0x114, 0x114, 0x2c6), (0x2d3, 0x124, 0x124, 0x2d6), (0x2e3, None, None, 0x2e6)),
+    # 골다산길(배치 293 의 110..113, 5..10)
+    487: ((0x2a4, 0x2a5, 0x2a6, 0x2a7), (0x2b4, 0x2b5, 0x2b6, 0x2b7), (0x2c4, 0x2c5, 0x2c6, 0x2c7), (0x2d4, 0x114, 0x114, 0x2d7), (0x2e4, 0x124, 0x124, 0x2e7), (0x2f4, None, None, 0x2f7)),
+    # 톨카스 폐도(배치 292 의 110..113, 3..8): 나무 문틀
+    486: ((None, 0x131, 0x132, None), (0x2a2, 0x2a3, 0x2a4, 0x2a5), (0x2b2, 0x2b3, 0x2b4, 0x2b5), (0x2c2, 0x114, 0x114, 0x2c5), (0x2d2, 0x124, 0x124, 0x2d5), (0x2e2, None, None, 0x2e5)),
+    # 아이톤산길(배치 314 의 109..112, 6..11)
+    465: ((None, 0x132, 0x133, None), (0x283, 0x284, 0x285, 0x286), (0x293, 0x294, 0x295, 0x296), (0x2a3, 0x114, 0x114, 0x2a6), (0x2b3, 0x124, 0x124, 0x2b6), (0x2c3, None, None, 0x2c6)),
+}
 
 
 # 윗변 테두리의 합성 칸 → 타일
-LIP = {61: {C: 0x10, C | 1: 0x11, C | 2: 0x12}, 488: {C | 4: 0x10, C | 5: 0x11, C | 6: 0x12}}
+LIP = {True: {C: 0x10, C | 1: 0x11, C | 2: 0x12}, False: {C | 4: 0x10, C | 5: 0x11, C | 6: 0x12}}
 
 
 class Plan:
-    """화면 하나에 손으로 정한 것. 자리는 맵 칸."""
+    """화면 하나에 손으로 정한 것. 자리는 맵 칸. mouth = 굴 입구(위쪽 줄의 왼쪽 칸)."""
     def __init__(s, things=(), trees=(), filler=(), glow=(), mouth=None, shutter=None, open=()):
         s.things, s.trees, s.filler, s.glow, s.mouth, s.shutter, s.open = things, trees, filler, dict(glow), mouth, shutter, open
 
@@ -215,7 +238,7 @@ def ragged(t, solid, look, rng, fixed):
 
     def cost(t):
         up = drop(t, rows)
-        four, five = straight(capped(t, up, rows)[0] if look is CAVE else t)
+        four, five = straight(capped(t, up, rows)[0] if look.cave else t)
         bare = solid & ~t & ~((up >= 1) & (up <= rows))
         line = bare[8:-8, 8:-8]             # 드러난 칸이 셋 넘게 줄지으면 돌이 일자로 선다
         lines = (line[2:] & line[1:-1] & line[:-2]).sum() + (line[:, 2:] & line[:, 1:-1] & line[:, :-2]).sum()
@@ -298,13 +321,13 @@ def rims(t, fold):
 
 def cave_walls(t, up, main, rng):
     """어둠의 테두리와 벽 앞면을 main 에. 부서진 줄이 있는 열을 돌려준다."""
-    face = (up >= 1) & (up <= CAVE.rows)
+    face = (up >= 1) & (up <= CAVE_ROWS)
     fold = folds(t, up, rng)
     # 화면 위로 벗어나는 벽은 테두리를 첫 줄로 내리고 앞면을 그만큼 줄인다(가운데 줄부터 뺀다)
-    top, cut = capped(t, up, CAVE.rows)
+    top, cut = capped(t, up, CAVE_ROWS)
     row = up.copy()
     for x in np.nonzero(cut)[0]:
-        if up[8, x] < CAVE.rows - 1:        # 테두리 바로 밑은 앞면 첫 줄
+        if up[8, x] < CAVE_ROWS - 1:        # 테두리 바로 밑은 앞면 첫 줄
             row[9, x] = 1
     t = top
     rim = rims(t, {(x, 9 if cut[x] and y == 9 - up[8, x] else y): v for (x, y), v in fold.items()})
@@ -318,14 +341,14 @@ def cave_walls(t, up, main, rng):
         first = (x, y - r + 1)
         i = 2 if b > r else 0 if a > r else 3 if b < r else fold.get(first, 1)
         main[y, x] = C | (0x20 + 16 * row[y, x] + i)
-        if r == CAVE.rows and i in SPILL and rng.random() < 0.35:
+        if r == CAVE_ROWS and i in SPILL and rng.random() < 0.35:
             main[y, x] = SPILL[i]
         if i == 1 and a == b == r:
             if r == 3 and first not in crack:
                 crack[first] = rng.random() < 0.2 and not crack.get((x - 1, first[1]))
             if r >= 3 and crack.get(first):
                 main[y, x] = CRACK[r]
-    return {(x, y + CAVE.rows) for (x, y), k in crack.items() if k}
+    return {(x, y + CAVE_ROWS) for (x, y), k in crack.items() if k}
 
 
 def hill_walls(t, up, main, rng):
@@ -336,7 +359,7 @@ def hill_walls(t, up, main, rng):
     main[on] = C | (face[on] - 0x0c)
     main[on & (face == 0x66)] = C | (0x60 - 0x0c)
     left, right = shift(up, -1, 0), shift(up, 1, 0)
-    for y, x in zip(*np.nonzero(up == HILL.rows + 1)):
+    for y, x in zip(*np.nonzero(up == HILL_ROWS + 1)):
         if rng.random() < 0.7:
             main[y, x] = TUFT[0 if left[y, x] > up[y, x] else 2 if right[y, x] > up[y, x] else 1]
     return set()
@@ -432,18 +455,18 @@ def paint(look, go, low, high, plan, x0, y0, rng, pool):
     face = (up >= 1) & (up <= look.rows)
     wall = t | face
     main, top, depth = np.full((h, w), 1), np.full((h, w), NONE), np.full((h, w), FLAT)
-    crumbs = (cave_walls if look is CAVE else hill_walls)(t, up, main, rng)
+    crumbs = (cave_walls if look.cave else hill_walls)(t, up, main, rng)
     # 높은 땅의 위·옆 테두리는 바깥 땅 위에 얹힌 그림
     inner = t & shift(t, 0, -1) & (shift(t, -1, 0) & shift(t, 1, 0) | ~shift(t, 0, 1))
     # 앞면이 끝나기 전에 다시 나온 높은 땅: 테두리 뒤로 앞면이 이어진다
     above = shift(up, 0, -1)
-    shown = capped(t, up, look.rows)[0] if look is CAVE else t
+    shown = capped(t, up, look.rows)[0] if look.cave else t
     for y, x in zip(*np.nonzero(t & ~shift(shown, 0, -1) & (above >= 1) & (above < look.rows))):
-        lip = LIP[look.tiles][main[y, x]]
+        lip = LIP[look.cave][main[y, x]]
         r = above[y, x] + 1
-        first = (0x20 if look is CAVE else 0x24) + 16 * r
+        first = (0x20 if look.cave else 0x24) + 16 * r
         side = (int(main[y - 1, x]) & 0x7fff) - first + 16       # 바로 위 앞면의 왼끝·가운데·오른끝을 잇는다
-        main[y, x] = C | (first + (side if 0 <= side <= (4 if look is CAVE else 2) else 1))
+        main[y, x] = C | (first + (side if 0 <= side <= (4 if look.cave else 2) else 1))
         top[y, x] = lip
     floor = np.where(inner, look.top, look.base) + phase
     right = shift(up, 1, 0)
@@ -451,7 +474,7 @@ def paint(look, go, low, high, plan, x0, y0, rng, pool):
     for y, x in zip(*np.nonzero(~wall)):
         main[y, x] = shades.get(int(right[y, x]), 0x3f if (x, y) in crumbs else main[y, x])
     deck = np.zeros((h, w), bool)           # 한 단 높은 바닥
-    if look is CAVE:
+    if look.cave:
         deck = terrace(go, low, high, wall)
         for y, x, k in ledges(deck):
             if wall[y, x]:
@@ -490,7 +513,7 @@ def paint(look, go, low, high, plan, x0, y0, rng, pool):
     for cells, x, y in plan.things:
         feet = [(x + X + dx, y + Y) for (dx, dy), k in cells.items() if dy == 0 and k not in (0x12d, (0x12d,))]
         assert all(free[j, i] for i, j in feet), ('막힌 칸이 아님', x, y)
-        assert look is HILL or level(cells, x + X, y + Y), ('바닥 높이가 고르지 않음', x, y)
+        assert not look.cave or level(cells, x + X, y + Y), ('바닥 높이가 고르지 않음', x, y)
         put(cells, x + X, y + Y)
     for cells, x, y in plan.trees:          # 절벽 위의 나무
         for (dx, dy), k in cells.items():
@@ -509,17 +532,19 @@ def paint(look, go, low, high, plan, x0, y0, rng, pool):
     if plan.shutter:
         put(SHUTTER, *best)
     if plan.mouth:
-        for j, row in enumerate(MOUTH):
+        gate = GATES[look.tiles]
+        above = 5 - len(gate)               # 여섯 줄짜리 입구는 한 줄 위에서 시작한다
+        for j, row in enumerate(gate, above):
             for i, k in enumerate(row):
                 y, x = my + j, mx - 1 + i
                 if k is None:
                     continue
                 top[y, x] = k
                 if i in (1, 2):
-                    depth[y, x] = high[my + 3, mx] + (5, 5, 3, 2)[j]
-                    if j:
+                    depth[y, x] = high[my + 3, mx] + {2: 3, 3: 2}.get(j, 5)
+                    if j != above:
                         main[y, x], floor[y, x] = 1, look.base + phase[y, x]
-        for y in range(8, my):              # 입구 안으로 들어간 인물은 절벽에 가린다
+        for y in range(8, my + above):      # 입구 안으로 들어간 인물은 절벽에 가린다
             for x in (mx, mx + 1):
                 top[y, x], depth[y, x] = look.top + phase[y, x], 0x4d
     for (x, y), k in plan.glow.items():
@@ -556,12 +581,12 @@ def paint(look, go, low, high, plan, x0, y0, rng, pool):
 UNDER = {0x10e: 0x134, 0x10f: 0x135, 0x11e: 0x144, 0x11f: 0x145, 0x12e: 0x154, 0x12f: 0x155, 0x13e: 0x106, 0x13f: 0x107, 0x14e: 0x116, 0x14f: 0x117}
 
 
-def build(M, O, N, out, scene_recs):
-    """(maps.tsv 줄, report 줄). scene_recs = [(장면, 머리말 4개)]."""
+def build(M, O, N, out, scene_recs, scenes=SCENES, note='지지키 동굴(cave_scenes.py)'):
+    """(maps.tsv 줄, report 줄). scene_recs = [(장면, 머리말 4개)], scenes = SCENES 꼴의 표(다른 동굴의 파일이 자기 표를 넘긴다)."""
     lines, report = [], []
-    pools = {id(look): patches(M, N, look) for look in (CAVE, HILL)}
-    for name, wd in sorted(scene_recs, key=lambda r: list(SCENES).index(r[0])):     # 무늬를 나눠 쓰는 차례
-        look, area, plans, rooms = SCENES[name]
+    pools = {id(look): patches(M, N, look) for look in {id(e[0]): e[0] for e in scenes.values()}.values()}
+    for name, wd in sorted(scene_recs, key=lambda r: list(scenes).index(r[0])):     # 무늬를 나눠 쓰는 차례
+        look, area, plans, rooms = scenes[name]
         rec, cp = O.rec(wd[0]), O.rec(wd[3])
         walk = road_scenes.Walk(rec, cp)
         o = walk.v
@@ -602,6 +627,6 @@ def build(M, O, N, out, scene_recs):
             lines.append('room\t%s\t%d\t%d\t%s_%d_%d' % (name, rx, ry, deco, rx, ry))
         lines += ['made\t' + name] + un
         report.append((name, M.tag(wd[0]), '·'.join(map(str, look.layouts)), '-', '-', '-',
-                       '지지키 동굴(cave_scenes.py): t%d c%d %s' % (look.tiles, look.comp, deco)))
+                       '%s: t%d c%d %s' % (note, look.tiles, look.comp, deco)))
         ship_scenes.write_new4_set(M, N, out, look.tiles, look.comp)
     return lines, report

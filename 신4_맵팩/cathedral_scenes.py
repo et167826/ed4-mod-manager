@@ -1,0 +1,528 @@
+"""카테드랄 앞길(성자의 길, J#175)을 신4 디오스 참배길(RD29105, 배치 392) 그림으로 만든다.
+
+걷는 칸을 뽑는 법과 절벽 규칙은 road_scenes.py(석별의 길)·baldk_west.py(발크드 서쪽 길)와 같고, 바닥·길·물건은 이곳 신4 그림을 따른다.
+  - 갈 수 있는 칸: 갈색 흙. 절벽 밑 군데군데 누런 풀, 가운데로 끊어졌다 이어지는 모랫길. 높이가 바뀌는 자리는 구4 의 단 수대로 턱을 그린다
+  - 막힌 칸: 모래색 바위 고원과 갈색 절벽, 넓은 곳은 한 층 더. 구4 의 낭떠러지 자리도 고원으로 막는다
+  - 고원이 안 들어가는 좁은 막힌 칸: 마른 나무와 갈색 바위
+길이 끊긴 곳은 다리가 부서진 J#188 뿐이라, 배치 424·425 의 갈라진 땅과 골짜기는 쓰지 않는다.
+한 화면을 여러 방이 쓰면 방마다 따로 깐다(maps.tsv 의 room 줄). 걷는 판정·높이는 구4 그대로다.
+"""
+import heapq
+import os
+from collections import defaultdict
+
+import numpy as np
+from scipy import ndimage as nd
+
+import baldk_west as B
+import road_scenes as R
+import ship_scenes
+from road_scenes import FLAT, H, KEEP_OLD, NONE, W, pad, ring, same_outside, shift
+
+SCENE, TILES, COMP = 'J#175', 505, 156
+# 바닥 4×4 무늬의 첫 타일: 흙, 누런 풀, 모랫길, 고원
+DIRT, TURF, TRACK, SAND = 0xc0, 0xc4, 0x84, 0x100
+TURF_RING, TRACK_RING = 0xd8, 0x08
+CRAG = {(0, 0): 0xdb, (1, 0): 0xdc, (0, 1): 0xeb, (1, 1): 0xec}      # 고원 위의 바위와 돌
+GRAVEL = {(0, 0): 0xfb, (1, 0): 0xfc}
+TOP, FACE = 0, 1                         # 땅의 칸: 윗면, 턱의 앞면
+EARTH, EARTH_RING = 0x189, 0x19d         # 고원 위의 흙(무늬가 한 칸 밀려 있다)과 그 테두리
+EXIT = dict(L=(0, 9), U=(16, 0), R=(31, 9), D=(16, 15))     # 모랫길이 변과 만나는 칸
+
+
+def route(ok, ends, gate, rng):
+    """나드는 곳들을 잇는 모랫길: ok 안에서 굽이치며 끊어졌다 이어진다. gate = 끊지 않는 자리."""
+    h, w = ok.shape
+    out = np.zeros((h, w), bool)
+    room = nd.distance_transform_cdt(ok, 'chessboard')
+    price = np.where(room > 0, 1 + 6.0 / np.maximum(room, 1) ** 2 + np.maximum(R.noise(rng, h, w, 1.5), 0) * 2.5, 60)
+    cells = list(zip(*np.nonzero(ok)))
+    ends = [min(cells, key=lambda p: abs(p[0] - y) + abs(p[1] - x)) for y, x in ends]
+    if len(ends) == 1:
+        ends.append(max(cells, key=lambda p: np.hypot(p[0] - ends[0][0], p[1] - ends[0][1]) if 9 < p[0] < h - 9 and 9 < p[1] < w - 9 else 0))
+    ys, xs = np.nonzero(room >= max(room.max() - 1, 1))
+    k = rng.integers(len(ys))
+    hub = ends[1] if len(ends) == 2 else (ys[k], xs[k])
+    for a in ends:
+        far, back, heap = {a: 0.0}, {}, [(0.0, a)]
+        while heap:
+            f, p = heapq.heappop(heap)
+            if p == hub:
+                break
+            if f > far[p]:
+                continue
+            for dy, dx in ((0, 1), (1, 0), (0, -1), (-1, 0)):
+                r = p[0] + dy, p[1] + dx
+                if 0 <= r[0] < h and 0 <= r[1] < w and f + price[r] < far.get(r, 1e9):
+                    far[r], back[r] = f + price[r], p
+                    heapq.heappush(heap, (far[r], r))
+        p = hub
+        while p in back:
+            out[p] = True
+            p = back[p]
+    wide = nd.binary_dilation(out, np.ones((2, 2), bool)) | nd.binary_dilation(out, np.ones((3, 3), bool)) & (R.noise(rng, h, w, 1.2) > 0.4)
+    return wide & (gate | (R.noise(rng, h, w, 2.0) < 1.2)) & ok
+
+
+def upright(t):
+    """높은 땅 t 의 곧은 세로 테두리: [(x, 위, 아래, 낮은 쪽 dx)]."""
+    out = []
+    for dx in (-1, 1):
+        side = t & ~shift(t, dx, 0)
+        for x in range(8, t.shape[1] - 8):
+            lab, k = nd.label(side[:, x])
+            for i in range(1, k + 1):
+                ys = np.nonzero(lab == i)[0]
+                out.append((x, ys[0], ys[-1], dx))
+    return out
+
+
+def edges(t):
+    """화면 안 높은 땅 t 의 곧은 변: [(길이, 낮은 쪽 dx, dy, 줄, 시작)]. 화면 끝에 가려진 변은 없는 것으로 본다."""
+    out, a = [], t[8:-8, 8:-8]
+    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        side = a & ~t[8 + dy:t.shape[0] - 8 + dy, 8 + dx:t.shape[1] - 8 + dx]
+        for n, line in enumerate(side if dy else side.T):
+            at = np.flatnonzero(np.diff(np.concatenate(([0], line.view(np.int8), [0]))))
+            out += [(b - c, dx, dy, n, c) for c, b in zip(at[::2], at[1::2])]
+    return out
+
+
+def levels(go, v):
+    """길의 (종류, 높이, 앞면 위에서 몇째 줄, 앞면 줄 수). 갈 수 있는 칸과 그 사이에 낀 턱의 앞면만 본다."""
+    h, w = go.shape
+    v = v.copy()
+    for y, x in zip(*np.nonzero(go & (v < 4))):     # 반 칸만 걸쳐 서는 자리: 옆 땅의 높이
+        near = [v[y + k, x] for k in (1, -1, 2, -2) if 0 <= y + k < h and go[y + k, x] and v[y + k, x] >= 4]
+        near += [v[y, x + k] for k in (1, -1, 2, -2) if go[y, x + k] and v[y, x + k] >= 4]
+        v[y, x] = near[0] if near else 6
+    kind, lvl = np.full((h, w), -1), np.zeros((h, w), int)
+    d, n = np.zeros((h, w), int), np.zeros((h, w), int)
+    for x in range(w):
+        ys = np.nonzero(go[:, x])[0]
+        inside = go[:, x].copy()
+        for a, b in zip(ys, ys[1:]):
+            if 1 < b - a <= 5 and v[a, x] >= v[a + 1, x] and all(v[y, x] > v[y + 1, x] for y in range(a + 1, b)):
+                inside[a:b] = True
+        y = 0
+        while y < h:
+            if not inside[y]:
+                y += 1
+                continue
+            e = y
+            while e + 1 < h and inside[e + 1] and v[e, x] > v[e + 1, x]:
+                e += 1
+            if e > y:                       # y..e-1 이 앞면, 꼭대기 높이 = v[y]
+                kind[y:e, x], lvl[y:e, x], d[y:e, x], n[y:e, x] = FACE, v[y, x], np.arange(1, e - y + 1), e - y
+                y = e
+            kind[y, x], lvl[y, x] = TOP, v[y, x]
+            y += 1
+    return kind, lvl, d, n
+
+
+def fill_levels(kind, lvl, d, n):
+    """막힌 칸에 같은 줄(세 칸 안)의 높이와 앞면을 이어 주고, 없으면 가까운 땅의 높이를 준다."""
+    h, w = kind.shape
+    base = kind.copy()
+    near = nd.distance_transform_edt(base != TOP, return_indices=True)[1]
+    for y, x in zip(*np.nonzero(base < 0)):
+        for k in (1, -1, 2, -2, 3, -3):
+            if 0 <= x + k < w and base[y, x + k] >= 0:
+                a = y, x + k
+                break
+        else:
+            a = near[0][y, x], near[1][y, x]
+        kind[y, x], lvl[y, x], d[y, x], n[y, x] = base[a], lvl[a], d[a], n[a]
+    # 바로 위에 같은 땅이 없는 앞면은 아래 땅으로 돌린다
+    for x in range(w):
+        for y in range(1, h - 1):
+            if kind[y, x] == FACE and not (lvl[y - 1, x] == lvl[y, x] and (kind[y - 1, x] == TOP or d[y - 1, x] == d[y, x] - 1)):
+                e = y
+                while e < h - 1 and kind[e, x] == FACE and lvl[e, x] == lvl[y, x]:
+                    e += 1
+                low = lvl[e, x] if kind[e, x] == TOP else lvl[y, x] - n[y, x]
+                kind[y:e, x], lvl[y:e, x], d[y:e, x], n[y:e, x] = TOP, low, 0, 0
+
+
+def ledges(kind, lvl, d, n, wall):
+    """길 위 턱의 (칸, 그늘) 타일, 0 = 턱이 아님. 신4 배치 225 의 흙 턱과 같은 번호이고 앞면은 구4 의 단 수만큼.
+
+    신4 에는 북쪽을 보는 턱이 없으므로, 북쪽이 낮은 자리는 낮은 쪽 칸에 턱선(5b)을 둔다."""
+    h, w = kind.shape
+    K, L, D, X = (np.pad(a, 1, mode='edge') for a in (kind, lvl, d, wall))
+    main, dark = np.zeros((h, w), int), np.zeros((h, w), int)
+
+    def side(y, x, l):
+        """높이 l 인 땅에서 본 옆 칸: -1 낮음, 0 이어짐(절벽에 닿은 쪽 포함), 1 높음."""
+        if X[y, x]:
+            return 0
+        if K[y, x] == FACE:
+            return -1 if L[y, x] <= l else 1
+        return int(np.sign(L[y, x] - l))
+
+    def back(y, x, l, k):
+        """앞면 k 줄에서 본 옆 칸이 같은 벽의 몇째 줄인가(0 = 앞으로 나온 땅, 9 = 벽이 아님)."""
+        if X[y, x] or L[y, x] > l:
+            return k
+        return (D[y, x] if K[y, x] == FACE else 0) if L[y, x] == l else 9
+    for y in range(1, h + 1):
+        for x in range(1, w + 1):
+            if X[y, x]:
+                continue
+            l, at = L[y, x], (y - 1, x - 1)
+            if K[y, x] == FACE:
+                k, rows = D[y, x], n[at]
+                left, right = back(y, x - 1, l, k), back(y, x + 1, l, k)
+                main[at] = (0x82 + 16 * min(k - 1, 2) + (x & 1) if k < rows else 0x4a if right > k else 0x6a if left > k else 0x2b if right < k else 0x6b)
+                continue
+            up, down, west, east = side(y - 1, x, l), side(y + 1, x, l), side(y, x - 1, l), side(y, x + 1, l)
+            if down < 0:
+                main[at] = 0x5b if west < 0 and east < 0 else 0x5a if west < 0 else 0x3a if east < 0 else 0x5b
+            elif west < 0:
+                main[at] = 0x77
+            elif east < 0:
+                main[at] = 0x67
+            elif down > 0 and K[y + 1, x] == TOP:
+                main[at] = 0x5b
+            else:
+                for (dx, dy), t in (((-1, 1), 0x6e), ((1, 1), 0x6f), ((-1, -1), 0x6c), ((1, -1), 0x6d)):
+                    if side(y + dy, x + dx, l) < 0 and not (dy < 0 and K[y - 1, x + dx] == FACE):
+                        main[at] = t
+                        break
+            if east > 0:            # 동쪽 턱이 드리우는 그늘
+                foot = K[y, x + 1] == FACE and D[y, x + 1] == n[y - 1, min(x, w - 1)]
+                dark[at] = 0x58 if foot else 0x38 if side(y - 1, x + 1, L[y, x + 1]) < 0 else 0x48
+    return main, dark
+
+
+def moved(a, dy):
+    """a 를 dy 줄 옆에서 본 값. 끝에서 도는 줄은 화면 밖 여덟 줄 안이라 보이지 않는다."""
+    return np.roll(a, -dy, 0)
+
+
+def settle(t, whole):
+    """깎은 높은 땅을 타일로 그릴 수 있는 모양으로: 두 칸보다 좁은 데는 없애고, 위아래 사이가 앞면보다 좁으면 메운다."""
+    def wide(a):
+        a = a & np.roll(a, -1, 0)
+        a &= np.roll(a, -1, 1)
+        a |= np.roll(a, 1, 0)
+        return a | np.roll(a, 1, 1)
+    for _ in range(3):
+        t = wide(t)
+        fill = np.zeros_like(t)
+        above = {k: moved(t, -k) for k in range(1, 4)}
+        below = {m: moved(t, m) for m in range(1, 4)}
+        for k in above:
+            for m in range(1, 5 - k):
+                fill |= above[k] & below[m]
+        fill &= ~t & whole
+        if not fill.any():
+            break
+        t = t | fill
+    return R.drop_small(wide(t), 4)
+
+
+def seen(t, screen, least):
+    """화면 안에서 least 칸보다 좁게 걸친 높은 땅은 뺀다(화면 끝의 곧은 줄로만 보인다). 다섯 칸 넘게 곧은 것도."""
+    lab, k = nd.label(t)
+    for i in range(1, k + 1):
+        ys, xs = np.nonzero((lab == i) & screen)
+        if not len(ys) or np.ptp(xs) + 1 < least or max((e[0] for e in edges(lab == i)), default=0) > 5:
+            t = t & (lab != i)
+    return t
+
+
+def ragged(whole, no, fixed, rng, tries=2500, near=0.3):
+    """높은 땅 whole 을 곧은 벽이 없도록 조금씩 깎은 모양. fixed = 옆방과 맞닿아 바꾸지 않는 칸.
+
+    곧은 변이 길수록, 못 가는데 벽이 아닌 칸이 많을수록(특히 길에서 먼 칸) 나쁘게 매기고 나아지는 모양만 받는다."""
+    far = nd.distance_transform_cdt(no, 'chessboard')
+    cost = np.where(far > 2, 1.5, near)
+    rim = np.zeros(no.shape, bool)
+    rim[8:-8, 8:-8] = True
+    rim[9:-9, 9:-9] = False
+
+    def walls(t):
+        return t | moved(t, -1) | moved(t, -2) | moved(t, -3)
+
+    def rate(t):
+        lines = edges(t)
+        bad = sum(4.0 * (k - 3) ** 2 if dx and k > 3 else 3.0 * (k - 4) ** 2 if dy and k > 4 else 0 for k, dx, dy, _, _ in lines)
+        return bad + (cost * (no & ~walls(t)))[8:-8, 8:-8].sum(), lines
+    t = first = whole
+    edge = walls(first) & rim       # 화면 끝의 벽은 틔우지 않는다
+    best, lines = rate(t)
+    top = t, best
+    for turn in range(tries):
+        now = t.copy()
+        long = [e for e in lines if e[0] > (3 if e[1] else 4)]
+        if long and rng.random() < 0.8:
+            k, dx, dy, n, c = long[rng.integers(len(long))]
+            size, deep = int(rng.integers(1, min(k, 6))), int(rng.integers(1, 4))
+            a = 8 + c + int(rng.integers(0, k - size + 1))
+            for d in range(deep):
+                if dx:
+                    now[a:a + size, 8 + n - dx * d] = False
+                else:
+                    now[8 + n - dy * d, a:a + size] = False
+        else:                   # 깎은 자리를 되돌려 본다
+            ys, xs = np.nonzero(first & ~t)
+            if not len(ys):
+                continue
+            p = rng.integers(len(ys))
+            box = slice(ys[p] - 1, ys[p] + 2), slice(xs[p] - 1, xs[p] + 2)
+            now[box] = first[box]
+        now = same_outside(now)
+        now[:8] = first[:8]         # 화면 위로 이어지는 높은 땅은 남아 앞면이 화면 끝까지 올라갈 수 있다
+        new = settle(now, first)
+        if (new != first)[fixed].any() or (edge & ~walls(new)).any():
+            continue
+        score, got = rate(new)
+        # 처음에는 조금 나빠지는 모양도 받아 막다른 데서 빠져나온다
+        if score <= best or rng.random() < np.exp((best - score) / (4.0 * (1 - turn / tries) + 0.01)):
+            t, best, lines = new, score, got
+            if best < top[1]:
+                top = t, best
+    return top[0]
+
+
+def joint(no, go, joins):
+    """옆방과 맞닿은 자리의 벽을 물린다. joins = {변: 물리는 칸 수}, 두 방이 같은 줄을 물리므로 이음매가 맞는다."""
+    h, w = no.shape
+    out = np.zeros((h, w), bool)
+    for s, n in joins.items():
+        for x in range(8, 8 + n) if s == 'L' else range(w - 8 - n, w - 8):
+            for y in range(9, h - 9):
+                if no[y, x] and go[y + 1, x] and no[y - 5:y, x].all() or no[y, x] and go[y - 1, x] and no[y + 1:y + 3, x].all():
+                    out[y, x] = True
+    return same_outside(out)
+
+
+def paint(go, body, high, sides, rng, joins={}):
+    """한 화면의 (바닥, 칸, 위, 위 깊이)."""
+    screen = np.pad(np.ones(go.shape, bool), 8)
+    go, body = pad(go), pad(body)
+    h, w = go.shape
+    kind, lvl, d, n = levels(go, pad(high))
+    fill_levels(kind, lvl, d, n)
+    yy, xx = np.mgrid[:h, :w]
+    phase = xx % 4 + yy % 4 * 16
+    no = ~go
+    # 나무가 설 자리: 길가의 막힌 칸을 조금 파낸다
+    nook, near_go = np.zeros((h, w), bool), nd.binary_dilation(go, np.ones((3, 3), bool))
+    picks = [(x, y) for y in range(13, h - 9) for x in range(10, w - 11)]
+    rng.shuffle(picks)
+    got = []
+    for x, y in picks:
+        foot = (slice(y - 1, y + 1), slice(x, x + 2))
+        if len(got) < 3 and no[foot].all() and near_go[foot].sum() >= 2 and go[y - 4:y - 1, x - 1:x + 3].sum() >= 9 and all(abs(x - a) + abs(y - b) > 8 for a, b in got):
+            nook[foot] = True
+            got.append((x, y))
+    room = no & ~nook & ~joint(no, go, joins)
+    fixed = np.zeros((h, w), bool)
+    for side in sides:
+        fixed[{'L': (slice(None), slice(8, 9)), 'R': (slice(None), slice(w - 9, w - 8)), 'U': (slice(8, 9),), 'D': (slice(h - 9, h - 8),)}[side]] = True
+    t = ragged(B.high_ground(room, 4), no, fixed, rng)
+    rim, face = R.rims(t), B.faces(t)
+    wall = t | (face > 0)
+    rest = no & ~wall & screen
+    step, dark = ledges(kind, lvl, d, n, wall)
+    crest = nd.binary_dilation(step > 0, np.ones((3, 3), bool))
+    # 바닥: 흙, 절벽 밑 군데군데 풀, 가운데로 모랫길
+    far = nd.distance_transform_cdt(~wall, 'chessboard')
+    # 옆방으로 이어지는 변 가까이는 늘 흙과 모랫길이고 위층 절벽을 두지 않는다: 방이 바뀌어도 그림이 이어진다
+    ends = [(8 + EXIT[s][1], 8 + EXIT[s][0]) for s in sides if go[8 + EXIT[s][1], 8 + EXIT[s][0]]]
+    seam, gate = np.zeros((h, w), bool), np.zeros((h, w), bool)
+    for y, x in ends:
+        seam |= abs(yy - y) < 3 if y in (8, h - 9) else abs(xx - x) < 4
+        gate |= abs(yy - y) + abs(xx - x) < 5
+    dirt = same_outside(R.opened(wall | seam | crest | (far + R.noise(rng, h, w, 1.6) * 1.3 >= 0.9), 2, 2))
+    plain = nd.binary_erosion(dirt & ~wall & go & (step == 0), np.ones((3, 3), bool), border_value=1)
+    track = same_outside(R.drop_small(R.opened(route(plain, ends, gate, rng), 2, 2), 6)) & plain
+    floor = np.where(track, TRACK, np.where(dirt, DIRT, TURF)) + phase
+    main = np.where(track, ring(track, TRACK_RING, 1), np.where(dirt, ring(dirt, TURF_RING, 1), 1))
+    main = np.where((step > 0) & ~wall, step, main)
+    top, depth = np.full((h, w), NONE), np.full((h, w), FLAT)
+
+    def shade(shadow, where):
+        """절벽 왼쪽 옆의 그늘: 칸이 비었으면 칸에, 아니면 위에."""
+        on = (shadow > 0) & where
+        main[on & (main == 1)] = shadow[on & (main == 1)]
+        over = on & (main != shadow) & (top == NONE)
+        top[over] = shadow[over]
+    shade(R.shadows(t)[0], ~wall)
+    shade(np.where(top == NONE, dark, 0), ~wall & (main < 0x38))
+    # 턱 밑에는 풀이 한 줄 붙는다
+    foot = (kind == TOP) & (shift(kind, 0, -1) == FACE) & ~shift(wall, 0, -1) & ~wall & dirt & (main == 1)
+    main[foot & (R.noise(rng, h, w, 1.0) > -0.6)] = 0xd9
+    main = np.where(rim > 0, 0x8000 | (rim - 0x0c), main)
+    main = np.where(face > 0, 0x8000 | (face - 0x0c), main)
+    inner = rim == 0x21
+    floor = np.where((rim >= 0x13) & ~np.isin(rim, (0x10, 0x11, 0x12)), SAND + phase, floor)
+    # 고원 위: 같은 절벽 한 층 더. 옆방과 맞닿는 변에는 두지 않는다
+    deep = np.logical_and.reduce([shift(t, dx, dy) for dx in range(-1, 2) for dy in range(-1, 2)]) & ~seam
+    t2 = B.high_ground(deep & same_outside(R.noise(rng, h, w, 1.8) > -0.8), 6)
+    if t2.any():
+        t2 = ragged(t2, t2, np.zeros((h, w), bool), rng, 500, 0.8)
+    t2 = seen(t2, screen, 3)
+    r2, f2 = R.rims(t2), B.faces(t2)
+    wall2 = (r2 > 0) | (f2 > 0)
+    # 위층이 안 들어가는 데는 배치 225 의 낮은 턱: 돌 테두리 밑에 앞면 한 줄
+    flat = inner & ~nd.binary_dilation(wall2, np.ones((3, 3), bool)) & ~seam
+    t3 = flat & moved(flat, 1) & same_outside(R.noise(rng, h, w, 1.4) > -0.5)
+    t3 = seen(R.drop_small(R.opened(t3, 2, 3), 7), screen, 2)
+    t3 &= ~(moved(t3, -2) & ~moved(t3, -1))          # 앞면 바로 밑에 다른 테두리가 붙지 않게
+    t3 = R.drop_small(R.opened(t3, 2, 3), 7)
+    r3 = R.rims(t3)
+    f3 = np.where(moved(t3, -1) & ~t3, np.where(~shift(t3, -1, -1), 0x9b, np.where(~shift(t3, 1, -1), 0x9d, 0x9c)), 0)
+    second = np.select([r2 > 0, f2 > 0, r3 > 0, f3 > 0], [r2, f2, r3, f3], 0)
+    flat = inner & (second == 0)
+    # 위층 절벽 밑에는 흙, 낮은 턱 밑에는 풀
+    under2, under3 = f2 >= 0x60, f3 > 0
+    near2 = nd.binary_dilation(f2 > 0, np.ones((3, 3), bool)) | moved(f2 > 0, -2)
+    near3 = nd.binary_dilation(under3, np.ones((3, 3), bool)) | moved(under3, -2)
+    soil = R.opened(inner & (near2 & (R.noise(rng, h, w, 1.2) > -0.4) & ~seam | (f2 > 0)), 2, 2)
+    grass = R.opened(inner & ~soil & ~seam & (near3 & (R.noise(rng, h, w, 1.2) > -0.6) | under3 | (R.noise(rng, h, w, 1.6) > 1.5)), 2, 2)
+    earth = EARTH + (xx - 1) % 4 + yy % 4 * 16
+    floor = np.where(soil & flat | under2, earth, np.where(grass & (flat | under3), TURF + phase, floor))
+    bare = flat & ~soil & ~grass
+    main = np.where(bare, ring(~soil, EARTH_RING, 0x8015), main)
+    main = np.where(bare & (main == 0x8015), ring(~grass, TURF_RING, 0x8015), main)
+    has2 = (second > 0) & (second != 0x21)
+    shade(R.shadows(t2)[0], flat)
+    top = np.where(has2, second, top)
+    free = ~has2 & ((top == NONE) | ~wall)
+
+    def put(cells, x, y, foot=None):
+        """foot = 땅에 닿는 줄(그 위는 인물이 뒤로 지나감), None = 깔린 것."""
+        base = min(y + (foot or 0), h - 1), min(max(x, 0), w - 1)
+        for (dx, dy), k in cells.items():
+            i, j = x + dx, y + dy
+            if 0 <= i < w and 0 <= j < h:
+                top[j, i] = k
+                depth[j, i] = FLAT
+                if foot is not None and not main[j, i] & 0x8000:
+                    depth[j, i] = lvl[base] + min(1 + foot - dy, 5)
+                free[j, i] = False
+    trees = []
+    steps = (step > 0) & ~wall
+    rest &= ~steps
+    free &= ~steps | (kind == TOP) & go
+
+    def tree(x, y):
+        """밑동 왼쪽 칸이 (x, y) 인 나무를 둘 수 있으면 둔다."""
+        if any(abs(x - a) < 4 and abs(y - b) < 4 for a, b in trees):
+            return False
+        on = [(x + dx, y + dy) for dx, dy in B.TREE]
+        if not all(8 <= i < w - 8 and 8 <= j < h - 8 and free[j, i] and not (body[j, i] and wall[j, i]) for i, j in on):
+            return False
+        for i, j in on:             # 가지 사이로 비치는 막힌 칸에는 돌을 깐다
+            if rest[j, i] and (i - x, j - y) not in B.TRUNK:
+                main[j, i] = B.STONES[(i + j) % 3]
+        put(B.TREE, x, y, 0)
+        trees.append((x, y))
+        return True
+    spots = [(x, y) for y in range(8, h - 8) for x in range(8, w - 8)]
+    rng.shuffle(spots)
+    for x, y in got + spots:
+        if len(trees) < 5 and all(rest[y + dy, x + dx] for dx, dy in B.TREE_FOOT):
+            tree(x, y)
+    up = 0
+    for x, y in spots:
+        if up < 2 and all(flat[y + dy, x + dx] for dx, dy in B.TREE_FOOT):
+            up += tree(x, y)
+    # 고원 위의 바위
+    for cells, most in ((CRAG, 1), (GRAVEL, 2)):
+        put_on = 0
+        for x, y in spots:
+            if put_on < most and all(9 <= x + dx < w - 9 and 9 <= y + dy < h - 9 and flat[y + dy, x + dx] and free[y + dy, x + dx] for dx, dy in cells):
+                put(cells, x, y)
+                put_on += 1
+    for need in (4, 3, 2):
+        for y in range(8, h - 8):
+            for x in range(8, w - 9):
+                rock = B.ROCKS[0]
+                on = [(x + dx, y + dy) for dx, dy in rock]
+                if (all(free[j, i] and not wall[j, i] for i, j in on) and rest[y + 1, x] and rest[y + 1, x + 1]
+                        and sum(rest[j, i] for i, j in on) >= need):
+                    put(rock, x, y, 1)
+    # 물릴 두께가 없는 곧은 아래쪽 테두리에는 바위를 걸쳐 끊는다
+    for y in range(9, h - 8):
+        lab, k = nd.label((rim[y] == 0x11) & go[y - 1] & screen[y])
+        for i in range(1, k + 1):
+            at = np.nonzero(lab == i)[0]
+            x = at[0] + int(rng.integers(1, 4))
+            while len(at) > 4 and x + 1 <= at[-1]:
+                if all(free[y - d, x + e] and not track[y - d, x + e] for d in (0, 1) for e in (0, 1)):
+                    put(B.ROCKS[0], x, y - 1, 1)
+                x += int(rng.integers(4, 8))
+    # 물릴 두께가 없는 곧은 옆 테두리도 마찬가지
+    for x, a, b, dx in upright(t):
+        a, b = max(a, 9), min(b, h - 10)
+        for y in range(a + 1, b, 4) if b - a >= 3 else ():
+            i = min(x, x - dx)
+            if all(free[y + d, i + e] and no[y + d, i + e] for d in (0, 1) for e in (0, 1)):
+                put(B.ROCKS[0], i, y, 1)
+    for y, x in zip(*np.nonzero(rest & free)):
+        put({(0, 0): B.STONES[rng.integers(3)]}, x, y)
+    # 지나다니는 칸의 덤불과 잔돌
+    bushes = []
+    for x, y in spots:
+        on = [(x + dx, y + dy) for dx, dy in B.BUSH]
+        if len(bushes) < 2 and all(8 <= i < w - 8 and 8 <= j < h - 8 and go[j, i] and free[j, i] and not track[j, i] and not wall[j, i] and not steps[j, i]
+                                   and top[j, i] == NONE for i, j in on) and all(abs(x - a) + abs(y - b) > 9 for a, b in bushes):
+            put(B.BUSH, x, y)
+            depth[y + 1, x:x + 3] = lvl[y + 1, x] + 1      # 안에 선 인물은 발만 묻힌다
+            bushes.append((x, y))
+    for x, y in spots:
+        if free[y, x] and go[y, x] and main[y, x] == 1 and rng.random() < 0.02:
+            main[y, x] = B.PEBBLES[rng.integers(3)]
+    s = slice(8, -8)
+    return [a[s, s] for a in (floor, main, top, depth)]
+
+
+def build(M, O, N, out, wd):
+    """(maps.tsv 줄, report 줄). wd = 장면 머리말 4개."""
+    rec, table, cp = O.rec(wd[0]), O.rec(wd[1]), O.rec(wd[3])
+    walk = R.Walk(rec, cp)
+    # 합성 칸은 바닥이 칸 높이보다 위에 있을 수 있다(한 단 위, 골짜기 위에 떠 있는 땅은 여섯 단 위)
+    mask = np.where(walk.v >= 0x8000, walk.mask[(walk.v >> 6) & 511], 0)
+    tops = (walk.v & 63) + np.where(mask >> 6 & 1, 6, mask >> 1 & 1)
+    users = defaultdict(list)
+    for i in range(256):
+        if not table[i * 10] & 0x80:
+            users[table[i * 10] & 31].append((i % 16, i // 16))
+    places_of = {p for ps in users.values() for p in ps}
+    layers = np.frombuffer(cp[:8192], np.uint8).reshape(512, 16)
+
+    def blank():
+        return [walk.v.copy(), np.full((H, W), NONE), np.full((H, W), KEEP_OLD), np.full((H, W), NONE), np.full((H, W), NONE)]
+    deco = 'road_' + SCENE.replace('#', '_')
+    base, lines, uncover = blank(), ['scene\t%s\t%d\t%d\t%s\t-' % (SCENE, TILES, COMP, deco)], []
+
+    def save(name, cells):
+        np.stack(cells, -1).astype('<u2').tofile(os.path.join(out, 'deco', name + '.bin'))
+    for q, places in sorted(R.room_reach(walk, rec, table).items()):
+        x0, y0 = (q & 3) * 32, (q >> 2) * 16
+        go, body = np.zeros((16, 32), bool), np.zeros((16, 32), bool)
+        for x, y, z in places:
+            go[y - y0, x - x0:x - x0 + 2] = True
+            body[max(0, y - y0 - 3):y - y0 + 1, x - x0:x - x0 + 2] = True
+        for n, (rx, ry) in enumerate(users[q]):
+            cells = blank() if n else base
+            joins = {s: 1 + int(np.random.default_rng([x, ry, k]).integers(0, 3)) for s, x, k in (('L', rx - 1, 0), ('R', rx, 1))
+                     if s in R.SIDES[q] and (x + (s == 'R'), ry) in places_of}
+            got = paint(go, body, tops[y0:y0 + 16, x0:x0 + 32], R.SIDES[q], np.random.default_rng([175, rx, ry]), joins)
+            for a, b in zip(cells[1:], got):
+                a[y0:y0 + 16, x0:x0 + 32] = b
+            if n:
+                name = '%s_%d_%d' % (deco, rx, ry)
+                save(name, cells)
+                lines.append('room\t%s\t%d\t%d\t%s' % (SCENE, rx, ry, name))
+        for y, x in zip(*np.nonzero(body)):
+            v = int(walk.v[y0 + y, x0 + x])
+            if v >= 0x8000:
+                uncover += ['uncover\t%s\t%d\t%d\t%d' % (SCENE, x0 + x, y0 + y, k) for k in np.nonzero(layers[(v >> 6) & 511][:14])[0]]
+    save(deco, base)
+    ship_scenes.write_new4_set(M, N, out, TILES, COMP)
+    return lines + ['made\t' + SCENE] + uncover, [(SCENE, M.tag(wd[0]), '392', '-', '-', '-', '카테드랄 앞길(cathedral_scenes.py): t%d c%d %s' % (TILES, COMP, deco))]

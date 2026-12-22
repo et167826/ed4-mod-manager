@@ -1,0 +1,227 @@
+"""톨카스 동굴(J#77·J#103)과 그 입구(J#88)를 신4 톨카스 동굴(CV16000·CV16100·CV16200)과 톨카스 폐도(RD32000·RD32100) 타일로 만든다.
+
+벽·턱·바닥은 cave_scenes 의 규칙 그대로이고, 여기서는 신4 톨카스 배치에 있는 것만 더한다.
+  - 막힌 칸을 메우는 것: 벽에서 흘러내린 회색 돌무더기(신4 톨카스 배치에는 cave_scenes 의 갈색 바위·종유석이 없다)
+  - 구덩이: 막힌 칸에만. 뒤쪽은 안벽(5·6·7), 옆과 앞은 바깥 칸에 얹는 테두리 줄
+  - 말뚝에 밧줄을 맨 울타리, 통, 상자
+  - 입구 산길: 마른 나무와 절벽 색의 작은 돌
+"""
+import os
+
+import numpy as np
+
+import cave_scenes as CS
+from road_scenes import FLAT, H, NONE, W, shift
+
+C = 0x8000
+CAVE, HILL = CS.cave_look(484, (289, 290, 403) * 3), CS.hill_look(486, (292, 410))     # 방이 많아 바닥 무늬는 세 번까지 쓴다
+HILL.pebbles = (1,)                     # 폐도 바닥에는 잔돌이 없다
+CAVE.pebbles = (0x105,)                 # 갈 수 있는 바닥에는 작은 돌가루만. 돌무더기는 막힌 칸의 표시다
+
+# ---- 물건 ----
+HOLE = 0x33
+POST, POST2 = {0: 0x5c, -1: 0x3c, -2: 0x2c}, {0: 0x5c, -1: 0x140, -2: 0x130}
+
+
+def fence(w):
+    """폭 w 칸의 울타리: 양 끝 말뚝과 그 사이 밧줄(신4 배치 289 의 38..42, 52..54)."""
+    out = {(0, dy): k for dy, k in POST.items()}
+    out.update({(w - 1, dy): k for dy, k in POST2.items()})
+    rope = [0xd] + [0xe] * (w - 4) + [0xf] if w > 3 else [0xe]
+    out.update({(1 + i, -1): k for i, k in enumerate(rope)})
+    return out
+
+
+HEAP = {(0, -1): 0x4a, (1, -1): 0x4f, (0, 0): 0x6b, (1, 0): 0x6e}
+HEAP3 = {(0, -1): 0x4a, (1, -1): 0x4b, (2, -1): 0x4f, (0, 0): 0x6b, (1, 0): 0x6c, (2, 0): 0x6e}
+TALL = {(0, -2): 0x4a, (1, -2): 0x4f, (0, -1): 0x5a, (1, -1): 0x5f, (0, 0): 0x6b, (1, 0): 0x6e}
+DEAD = {at: k for at, k in CS.DEAD_TREE.items() if at != (0, 0)}
+RUBBLE = (TALL, HEAP3, HEAP)
+# cave_scenes 가 두 칸·한 칸짜리 바위로 메운 자리의 타일 → 이곳의 타일
+CAVE_ROCK = {0x1a0: 0x4a, 0x1a1: 0x4f, 0x1b0: 0x6b, 0x1b1: 0x6e}
+STONE = 0x1c0
+
+
+class Plan(CS.Plan):
+    """pits = [{y: (x0, x1)}] 구덩이의 칸, fences = [(왼쪽 말뚝 x, y, 폭)]."""
+    def __init__(s, things=(), pits=(), fences=(), open=(), **k):
+        s.pits, s.fences = [{(x, y) for y, (a, b) in p.items() for x in range(a, b + 1)} for p in pits], fences
+        for x, y, w in fences:              # 구덩이는 말뚝 사이까지 이어진다
+            next(p for p in s.pits if (x + 1, y - 1) in p).update((x + i, y) for i in range(1, w - 1))
+        holes = set().union(*s.pits)
+        rows = [({(0, 0): HOLE}, x, y) for x, y in sorted(holes)]
+        posts = [(fence(w), x, y) for x, y, w in fences]
+        feet = {(x + i, y) for x, y, w in fences for i in range(w)}
+        super().__init__(rows + posts + list(things), open=sorted(holes | feet | set(open)), **{'filler': RUBBLE, **k})
+
+
+def box(x0, y0, x1, y1):
+    return [(x, y) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
+
+
+BARREL, BARRELS, CRATE, CRATES, STEP = CS.BARREL, CS.BARRELS, CS.CRATE, CS.CRATES, CS.CRATE_STEP
+
+# 방이 화면을 나눠 쓰는 곳은 방마다 물건·구덩이·벽 굴곡을 다르게 한다
+PIT_NE = {23: (87, 88), 24: (87, 89), 25: (87, 89), 26: (88, 90)}
+SCENES = {
+    'J#88': (HILL, ((96, 0, 32, 32), ((111, 31), (111, 1))), {(96, 0): CS.Plan(
+        [(DEAD, 98, 12), (DEAD, 102, 17), (DEAD, 121, 12)], mouth=(111, 1))}, {}),
+    'J#103': (CAVE, ((0, 32, 32, 48), ((15, 79), (15, 33))), {(0, 32): Plan(
+        [(CRATES, 4, 47), (BARREL, 7, 45), (BARREL, 11, 47)],
+        pits=[{42: (26, 27), 43: (26, 27), 44: (26, 27), 45: (25, 27), 46: (23, 27), 47: (23, 27), 48: (23, 27)}], fences=[(24, 49, 4)],
+        open=box(25, 40, 27, 41), glow={(15, 78): C | 0x87, (16, 78): C | 0x13c, (15, 79): C | 0x97, (16, 79): C | 0x14c})}, {}),
+    'J#77': (CAVE, None, {
+        (0, 0): Plan([(BARREL, 30, 5)]),
+        (0, 32): Plan([(CRATE, 6, 36)]),
+        (0, 64): Plan(),
+        (32, 0): Plan(pits=[{7: (40, 41), 8: (39, 41), 9: (39, 41), 10: (39, 42)}], fences=[(38, 11, 5)]),
+        (32, 32): Plan([(CRATE, 55, 39)]),
+        (32, 48): Plan([(STEP, 58, 52)]),
+        (64, 0): Plan([(BARREL, 82, 6)]),
+        (64, 16): Plan([(CRATE, 80, 25)], pits=[PIT_NE], fences=[(87, 27, 3)], open=box(87, 28, 88, 28)),
+        (64, 32): Plan(),
+        (64, 48): Plan(),
+        (64, 64): Plan(pits=[{73: (84, 85), 74: (83, 85), 75: (84, 88), 76: (84, 88), 77: (85, 87)}], open=box(84, 77, 88, 77)),
+        (96, 0): Plan([(BARREL, 115, 4), (CRATE, 124, 4)]),
+        (96, 16): Plan([(BARREL, 115, 28)]),
+        (96, 32): Plan([(BARREL, 120, 36)], pits=[{39: (102, 103), 40: (100, 103), 41: (100, 103)},
+                                                  {40: (118, 119), 41: (118, 121), 42: (118, 120), 43: (118, 120)}], fences=[(118, 44, 3)]),
+    }, {
+        (6, 9): ((0, 32), Plan([(BARREL, 6, 36)])),
+        (4, 9): ((32, 0), Plan()),
+        (6, 5): ((32, 32), Plan([(BARREL, 55, 39)])),
+        (8, 5): ((32, 32), Plan(open=box(37, 45, 38, 45))),
+        (3, 9): ((32, 32), Plan([(CRATE, 55, 39)], open=box(61, 44, 62, 45))),
+        (8, 4): ((64, 16), Plan([(BARREL, 80, 25)])),
+        (7, 7): ((64, 16), Plan([(BARREL, 80, 25)], pits=[PIT_NE], open=box(87, 27, 89, 28))),
+        (7, 10): ((64, 16), Plan([(CRATE, 80, 25)], open=box(71, 29, 73, 29))),
+        (7, 5): ((64, 32), Plan(pits=[{41: (74, 75), 42: (71, 75), 43: (71, 75)}], open=box(74, 40, 75, 40))),
+        (3, 8): ((64, 64), Plan([(BARREL, 84, 74)])),
+        (7, 6): ((96, 16), Plan([(CRATE, 115, 27)])),
+        (7, 9): ((96, 16), Plan(open=box(102, 28, 103, 28))),
+        (6, 8): ((96, 32), Plan([(BARREL, 120, 36)], pits=[{39: (102, 103), 40: (100, 103), 41: (100, 103)}])),
+    }),
+}
+# 구덩이 바로 위 벽 앞면의 맨 아랫줄과 그 밑: 어둠으로 흐려진다(신4 배치 289·403)
+FADE = {0x60: (0x102, 0x18d), 0x61: (0x101, 0x18c), 0x62: (0x100, 0x18b), 0x63: (0x103, 0x18e), 0x64: (0x104, 0x18f),
+        0x5c: (0x102, 0x18d), 0x5d: (0x101, 0x18c), 0x5e: (0x100, 0x18b)}
+
+
+def holes(d, go, pit):
+    """구덩이 하나. d = 장식 칸, go = 갈 수 있는 칸인가, pit = {(x, y)}."""
+    floor, main, top, depth = (d[..., i] for i in (1, 2, 3, 4))
+    ledge = {0x36, 0xa5, 0xa6, 0xa7, 0xb5, 0xb7, 0x45, 0x47, 0x55, 0x57, 0x69, 0x83, 0x84, 0x93, 0x94}
+    hole = np.zeros((H, W), bool)
+    for x, y in pit:
+        assert not go[y, x], ('구덩이가 길에', x, y)
+        hole[y, x] = True
+    wall = main >= C
+    out = ~hole & ~wall                     # 테두리를 그릴 바깥 바닥
+
+    def line(y, x, k):
+        """바깥 바닥의 테두리 줄. 이미 줄이 있으면 겹친다."""
+        dot = {0x83, 0x84, 0x93, 0x94}
+        if main[y, x] in CAVE.pebbles or main[y, x] < 0x100 and floor[y, x] & ~0x33 != CAVE.patch and (
+                main[y, x] not in ledge or main[y, x] in dot and k not in dot):
+            main[y, x] = k
+        elif top[y, x] == NONE:
+            top[y, x], depth[y, x] = k, FLAT
+    for x, y in sorted(pit, key=lambda p: (p[1], p[0])):
+        n, s, w, e = ((x, y - 1), (x, y + 1), (x - 1, y), (x + 1, y))
+        on = [0 <= i < W and 0 <= j < H and bool(out[j, i]) for i, j in (n, s, w, e)]
+        up2 = (x, y - 1) in pit and not (x, y - 2) in pit
+        if top[y, x] == HOLE:
+            top[y, x] = NONE
+        floor[y, x], main[y, x] = HOLE, 1
+        if on[0]:                           # 안벽
+            k = 5 if on[2] else 7 if on[3] else 6
+            floor[y, x], main[y, x] = CAVE.base + x % 4 + y % 4 * 16 if k != 6 else HOLE, k
+            if k == 6:
+                line(y - 1, x, 0x36)
+            else:
+                line(y - 1, x, 0x84 if k == 7 else 0x83)
+        elif y and int(main[y - 1, x]) - C in FADE:
+            main[y - 1, x], main[y, x] = FADE[int(main[y - 1, x]) - C]
+        elif up2:
+            main[y, x] = 0x16
+        ground = CAVE.base + x % 4 + y % 4 * 16
+        if on[1] and not on[0] and on[3] and not on[2] and top[y, x] == NONE and top[y, x + 1] == NONE:
+            floor[y, x], main[y, x] = ground, 0x121                     # 앞쪽 오른 모서리는 비스듬히
+            continue
+        if on[1] and not on[0] and on[2] and not on[3] and top[y, x] == NONE and top[y, x - 1] == NONE:
+            floor[y, x], main[y, x], top[y, x], depth[y, x] = ground, 0xb7, 0x45, FLAT
+            continue
+        if not on[0]:
+            if on[2]:
+                line(y, x - 1, 0x55)
+            if on[3]:
+                line(y, x + 1, 0x57)
+        if on[1]:
+            line(y + 1, x, 0x69)
+            if on[2] and out[y + 1, x - 1]:
+                line(y + 1, x - 1, 0x93)
+            if on[3] and out[y + 1, x + 1]:
+                line(y + 1, x + 1, 0x94)
+    # 구덩이 앞을 막은 벽의 위쪽 테두리는 어둠 위에 얹는다
+    for y, x in zip(*np.nonzero((main >= C) & (main <= C + 2) & shift(hole, 0, 1))):
+        main[y, x] += 0xf0
+
+
+def dress(d, look, go, plan, x0, y0, w, h):
+    """cave_scenes 의 결과 한 화면을 다듬는다. go = 칸마다 설 수 있는 가장 낮은 높이(0 = 갈 수 없음)."""
+    main, top, depth = (d[..., i] for i in (2, 3, 4))
+    at = np.zeros((H, W), bool)
+    at[y0:y0 + h, x0:x0 + w] = True
+    if look is HILL:                        # 폐도에는 큰 바위가 없다: 절벽 색의 작은 돌로
+        r = look.rock
+        mx, my = plan.mouth
+        sill = main[my:my + 6, mx:mx + 2]   # 문턱에는 풀이 없다
+        sill[np.isin(sill, list(CS.TUFT.values()))] = 1
+        over = at & ((top == r) | (top == r + 1))
+        top[over & (go > 0)], depth[over] = NONE, FLAT
+        for y, x in zip(*np.nonzero(at & np.isin(top, (look.stone, r, r + 1, r + 16, r + 17)))):
+            top[y, x] = (2, 4, 3)[(x + y) % 3]
+        return
+    for a, b in CAVE_ROCK.items():
+        top[at & (top == a)] = b
+    pits = set().union(*getattr(plan, 'pits', ()))
+    for p in getattr(plan, 'pits', ()):
+        holes(d, (go > 0) & at, p)
+    wall = main >= C
+    for y, x in zip(*np.nonzero(at & (top == STONE))):
+        def side(dx, dy):
+            i, j = x + dx, y + dy
+            return x0 <= i < x0 + w and y0 <= j < y0 + h and bool(wall[j, i])
+        above = y > y0 and not wall[y - 1, x] and top[y - 1, x] == NONE and (x, y - 1) not in pits
+        if side(0, -1):
+            top[y, x] = 0x3f
+        elif (side(-1, 0) or side(1, 0)) and above:
+            a, b = (0x4f, 0x6e) if side(-1, 0) else (0x4a, 0x6b)
+            top[y, x], top[y - 1, x] = b, a
+            if go[y - 1, x]:                # 바로 뒤에 선 인물만 가린다
+                depth[y - 1, x] = go[y - 1, x] + 1
+        else:
+            main[y, x], top[y, x] = 0x107 if main[y, x] == 1 else main[y, x], 0x106
+
+
+def build(M, O, N, out, recs):
+    lines, report = CS.build(M, O, N, out, recs, SCENES, '톨카스동굴(tolkas_scenes.py)')
+    report = [tuple('·'.join(dict.fromkeys(v.split('·'))) if i == 2 else v for i, v in enumerate(r)) for r in report]
+    for name, wd in recs:
+        look, area, plans, rooms = SCENES[name]
+        rec = O.rec(wd[0])
+        walk = CS.road_scenes.Walk(rec, O.rec(wd[3]))
+        views = {}
+        for x0, y0, w, h, places in CS.screens(area, walk, rec, O.rec(wd[1])):
+            go = np.zeros((H, W), int)      # 설 수 있는 가장 낮은 높이, 0 = 갈 수 없음
+            for x, y, z in places:
+                for i in range(x, min(x + 2, W)):
+                    go[y, i] = min(go[y, i] or z, z)
+            views[x0, y0] = go, w, h
+        for tail, alt in [('', None)] + [('_%d_%d' % r, r) for r in rooms]:
+            path = os.path.join(out, 'deco', 'cave_%s%s.bin' % (name.replace('#', '_'), tail))
+            d = np.fromfile(path, '<u2').reshape(H, W, 5).astype(int)
+            for at, (go, w, h) in views.items():
+                dress(d, look, go, rooms[alt][1] if alt and rooms[alt][0] == at else plans[at], *at, w, h)
+            d.astype('<u2').tofile(path)
+    return lines, report

@@ -200,7 +200,7 @@ ui:종류	종류	種類	itembook.lua:588
 ui:값	값	価格	itembook.lua:588
 ui:얻는 곳	얻는 곳	入手場所	itembook.lua:588
 ui:손에 넣은 아이템 %d/%d	손에 넣은 아이템 %d/%d	入手アイテム %d/%d	itembook.lua:648
-ui:Enter 바꾸기   ←→ 키 1·키 2   Esc 돌아가기	Enter 바꾸기   ←→ 키 1·키 2   Esc 돌아가기	Enter 変更   ←→ キー1・キー2   Esc 戻る	keypage.lua
+ui:Enter 바꾸기   ←→ 칸 고르기   Esc 돌아가기	Enter 바꾸기   ←→ 칸 고르기   Esc 돌아가기	Enter 変更   ←→ 欄を選ぶ   Esc 戻る	keypage.lua
 ui:기본값으로 되돌리기	기본값으로 되돌리기	初期設定に戻す	keypage.lua:42
 ui:돌아간다.	돌아간다.	戻る	keypage.lua:43
 ui:새 키를 누르십시오.   Esc 취소	새 키를 누르십시오.   Esc 취소	新しいキーを入力   Esc 取消	keypage.lua:56
@@ -886,3 +886,7 @@ ui:켜면 미니맵이 게임 화면을 가리지 않도록 게임 옆에 따로
 ui:다시 싸운다	다시 싸운다	もう一度戦う	battle.lua
 ui:자동 저장에서 계속한다	자동 저장에서 계속한다	オートセーブから続ける	battle.lua
 ui:시작 메뉴로	시작 메뉴로	タイトルへ	battle.lua
+ui:패드	패드	パッド	keypage.lua
+ui:패드 단추를 누르십시오.   Esc 취소	패드 단추를 누르십시오.   Esc 취소	パッドのボタンを入力   Esc 取消	keypage.lua
+ui:패드 단추 입력   같은 단추 = 비움   Esc 취소	패드 단추 입력   같은 단추 = 비움   Esc 취소	ボタンを入力   同じボタン = 空にする   Esc 取消	keypage.lua
+ui:바꿈: %s = %s	바꿈: %s = %s	入れ替え: %s = %s	keypage.lua

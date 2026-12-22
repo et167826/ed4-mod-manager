@@ -606,6 +606,7 @@ CELL_HEIGHT = {
     'A#17': [(50, 49), (51, 49), (52, 49)],
     'C#15': [(x, y) for x in (72, 73, 74, 75, 118, 119, 120, 121) for y in (29, 30)],
     'D#6': [(34, 70), (35, 70), (16, 71), (5, 39), (12, 39)],
+    'E#4': [(36, 70)],
     'F#7': [
         (69, 24), (37, 30), (38, 30), (98, 37), (99, 37), (100, 37), (101, 37), (103, 37), (112, 37),
         (113, 37), (98, 38), (99, 38), (100, 38), (101, 38), (102, 38), (103, 38), (112, 38), (113, 38),
@@ -989,6 +990,8 @@ LAYOUT_PICTURE_CELLS = {
     # (111~113, 32~34)는 (113, 35) 그림
     'C#22': _GIA_INN_CELLS + [((84, 39), 0xfa, 0x138), ((85, 39), 0xfb, 0x119), ((85, 40), 0xfa, 0x138),
                               ((111, 32), 0x37, 0x18d), ((111, 33), 0x37, 0x18d), ((112, 33), 0x37, 0x18d), ((113, 34), 0x37, 0x18d)],
+    # 키트 부두 계선주 위 (36, 70): 구4 번호의 합성 d1 은 신4 에서 검은 귀퉁이가 남는다. 옆 계선주의 같은 자리 (43, 69) 그림으로
+    'E#0': [((36, 70), 0x80a1, 0x1d3)],
     # 바로아 등대 마을(D#14) 열두 칸: (25, 1) 그림(바닥 141 위 원본 타일 43)으로.
     'D#14': [((x, y), 0x43, 0x141) for x, y in ((53, 8), (92, 10), (92, 15), (52, 18), (92, 20), (56, 33), (87, 33),
                                                  (56, 34), (58, 38), (72, 38), (78, 38), (83, 38))]
@@ -3427,9 +3430,13 @@ def main(argv):
                     l_main[y, x], l_top[y, x] = (pic[1][sy, sx], pic[2][sy, sx]) if m_ is None else (m_, 0xffff)
             same = ~use & ~oe & np.isin(o, np.unique(o[use]))
             none = np.full_like(o, 0xffff)
+            depth = none.copy()
+            for x, y in CELL_HEIGHT.get(mt, ()):
+                if use[y, x]:
+                    depth[y, x] = 0xfffe
             rec = np.stack([o, np.where(use, l_floor, np.where(same, base, 0xffff)),
                             np.where(use, l_main, np.where(same, key, 0xfffe)),
-                            np.where(use, l_top, none), none], -1).astype('<u2')
+                            np.where(use, l_top, none), depth], -1).astype('<u2')
             rec.tofile(os.path.join(out, 'deco', swap_deco + '.bin'))
             deco_done[swap_deco] = int(use.sum())
         o = old_cells(O.rec(w[0]))[0]

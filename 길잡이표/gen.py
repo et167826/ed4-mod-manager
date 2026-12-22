@@ -3,7 +3,7 @@ import glob,collections,sys,os
 OUT=os.path.abspath(sys.argv[1]); os.chdir(os.path.dirname(os.path.abspath(__file__)))
 WD="../../../임시/lantern/길잡이표/wd/"
 HEAD_P="""-- Scenes in parts not joined on foot, for the guides (lua/jobguide.lua route): scene -> its
--- parts, { recs = the exit records reached in it, at = the cells it covers, as boxes
+-- parts, { recs = the exit records reached in it (named as in lua/exit_spots.lua), at = the cells it covers, as boxes
 -- { room = ry * 16 + rx (0 in a scrolling scene), x0, y0, x1, y1 } }, and by = entrance come in
 -- by -> the part's number. A scene not here is one part with all its exits; one with a single
 -- part has exits no one reaches on foot.
@@ -58,11 +58,17 @@ def boxes(cells,other):
             if n>=3 or not out: out.append((rm,x0*2,y0*2,x1*2+1,y1*2+1))
     return out
 import re
+# 표에서는 기록을 번호가 아니라 칸 이름(스크립트 주소를 뺀 바이트)으로 적음. 여기 안에서는 recs.tsv 의 번호로 셈
+KEY=collections.defaultdict(dict)
+for l in open("recs.tsv",encoding="utf-8"):
+    p=l.rstrip("\n").split("\t")
+    if p[0]=="REC": KEY[p[1]][int(p[2])]=",".join(p[3].split(",")[:-2])
 SP=collections.defaultdict(dict)       # 출구 화살표 자리
 for l in open("../../구4_엔진/lua/exit_spots.lua",encoding="utf-8"):
     m=re.match(r'  \["(.+?)"\] = \{(.*)',l)
     if m:
-        for a,b in re.findall(r"\[(\d+)\] = \{((?: \{ \d+, \d+(?:, (?:\"\w+\"|part = -?\d+))? \},?)+)",m[2].split("from =")[0]): SP[m[1]][int(a)]=[tuple(map(int,q)) for q in re.findall(r"\{ (\d+), (\d+)",b)]
+        for a,b in re.findall(r"\[\"([\d,]+)\"\] = \{((?: \{ \d+, \d+(?:, (?:\"\w+\"|part = -?\d+))? \},?)+)",m[2].split("from =")[0]): 
+            for n in [n for n,k in KEY[m[1]].items() if k==a]: SP[m[1]][n]=[tuple(map(int,q)) for q in re.findall(r"\{ (\d+), (\d+)",b)]
 def close(t,k,cells):
     s=SP[t].get(k)
     if not s: return True
@@ -164,11 +170,11 @@ o=["return {"]; nr=0
 for t,(ar,by,miss) in T.items():
     p=[]
     for rec,cells in ar:
-        q="{ "+", ".join(map(str,sorted(rec)))+" }"
+        q="{ "+", ".join(f'"{k}"' for k in dict.fromkeys(KEY[t][r] for r in sorted(rec)))+" }"
         if len(ar)>1:
             R=boxes(cells,set().union(*(c for _,c in ar))); nr+=len(R); q+=", at = { "+", ".join("{ %d, %d, %d, %d, %d }"%r for r in R)+" }"
         p.append("{ recs = "+q+" }")
-    o.append(f'  ["{t}"] = {{ '+", ".join(p)+", by = { "+", ".join(f"[{k}] = {i+1}" for k,i in sorted({**{m:-1 for m in miss},**by}.items()))+" }"+MORE.get(t,"")+" },")
+    o.append(f'  ["{t}"] = {{ '+", ".join(p)+", by = { "+", ".join(f"[{k}] = {i+1}" for k,i in sorted({**{m:-1 for m in miss},**by}.items()))+" }"+re.sub(r"\[(\d+)\]",lambda m:f'["{KEY[t][int(m[1])]}"]',MORE.get(t,""))+" },")
 o.append("}\n")
 s=HEAD_P+"\n".join(o); open(OUT,"w",encoding="utf-8",newline="\n").write(s)
 print("장면",len(T),"구역 나뉨",sum(len(a)>1 for a,_,_ in T.values()),"사각형",nr,"크기",len(s),"모르는 입구",[(t,m) for t,(a,b,m) in T.items() if m])

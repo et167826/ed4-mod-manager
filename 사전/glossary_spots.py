@@ -366,13 +366,23 @@ def lua_str(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
+def place(kind, n, d):
+    """사람은 번호, 조사 자리는 칸 이름(스크립트 주소를 뺀 바이트: 모드가 조사표에 더 넣어도 안 바뀜)"""
+    if kind != 'rec':
+        return 'n = %d' % int(n)
+    w = lambda k: struct.unpack_from('<H', d, 2 * k)[0]
+    z = 10 if w(1) else 8
+    p = w(14) + z * int(n)
+    return 'rec = "%s"' % ','.join(map(str, d[p:p + z - 2]))
+
+
 def main(data_lua, out):
     qs = read_quotes(data_lua)
     L = ['-- lang: dev-fields key scene who',
          '-- Places of the glossary\'s side lines (lua/glossguide.lua): made by',
          '-- 구4_도구\\사전\\glossary_spots.py from lua/glossary_data.lua and the scripts. A line',
-         '-- (its key, as glossary.lua names it) and the places that say it: kind obj n (talk / animation of object n) or rec n',
-         '-- (examine record n) of scene `scene` (a place\'s own scene: the way into the line\'s scene,',
+         '-- (its key, as glossary.lua names it) and the places that say it: kind obj n (talk / animation of object n) or rec',
+         '-- (examine record, named by its place as in lua/exit_spots.lua) of scene `scene` (a place\'s own scene: the way into the line\'s scene,',
          '-- when it plays by itself on entering), and the ways: lists of terms (mainguide_data\'s',
          '-- forms, and "job:j=s" job j in state s, "taken:j" job j taken, "party:c" c in the party),',
          '-- one of which must hold.',
@@ -404,12 +414,13 @@ def main(data_lua, out):
                     m = dict(m, n=g[0], ways=[[t.replace('{el_brief}', g[1]).replace('{eleanor}', str(g[2]))
                                                for t in w] for w in m['ways']])
                 w = ', '.join('{ ' + ', '.join(lua_str(t) for t in way) + ' }' for way in m['ways'])
-                spots.append('{ scene = %s, kind = "%s", n = %d, ways = { %s } }' % (lua_str(m['scene']), m['kind'], m['n'], w))
+                spots.append('{ scene = %s, kind = "%s", %s, ways = { %s } }' % (
+                    lua_str(m['scene']), m['kind'], place(m['kind'], m['n'], record(m['scene'], bool(MOD_DIR))), w))
         for nm, ways in sorted(found.items()):
             kind, n = re.match(r'(talk|anim|touch)(\d+)', nm).groups()
             kind = 'rec' if kind == 'touch' else 'obj'
             w = ', '.join('{ ' + ', '.join(lua_str(t) for t in way) + ' }' for way in ways)
-            spots.append('{ kind = "%s", n = %s, ways = { %s } }' % (kind, n, w))
+            spots.append('{ kind = "%s", %s, ways = { %s } }' % (kind, place(kind, n, d), w))
         for k in q['same']:
             tag, at = k.split('@')
             roots = [(a, nm) for a, nm in ed4vm.scene_roots(record(tag)).items()
@@ -417,8 +428,9 @@ def main(data_lua, out):
             for nm, ways in sorted(ways_to(tag, int(at, 16), tag, roots).items()):
                 kind, n = re.match(r'(talk|anim|touch)(\d+)', nm).groups()
                 w = ', '.join('{ ' + ', '.join(lua_str(t) for t in way) + ' }' for way in ways)
-                spots.append('{ scene = %s, kind = "%s", n = %s, ways = { %s } }' % (
-                    lua_str(tag), 'rec' if kind == 'touch' else 'obj', n, w))
+                kind = 'rec' if kind == 'touch' else 'obj'
+                spots.append('{ scene = %s, kind = "%s", %s, ways = { %s } }' % (
+                    lua_str(tag), kind, place(kind, n, record(tag)), w))
         if not spots:
             none.append(q); continue
         L.append('  { key = %s, scene = %s, who = %s, spots = {' % (

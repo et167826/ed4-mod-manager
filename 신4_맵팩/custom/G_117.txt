@@ -1,0 +1,51 @@
+# 맵 G#117(장면 G#116) 의 손으로 그린 칸 그림(E_10.png). make_map_pack.py 를 다시 돌리면 팩에 들어간다.
+# 스코티아호 갑판 모서리 밑의 사슬과 사다리 끝: 구4 에서는 물에 잠겨 어두운데 신4 타일은 밝은 나무라 튄다.
+# 바로 옆 물속 칸과 같은 그늘(타일 43)과 물빛(타일 74)을 얹은 그림. 사다리 끝(75·116, 47)은 7째 줄부터 물속.
+image E_10.png 22 12
+cell 22 12
+image E_10.png 0 14
+cell 1 14
+image E_10.png 28 16
+cell 30 16
+image E_10.png 1 18
+cell 4 18
+image E_10.png 1 22
+cell 5 22
+image E_10.png 53 22
+cell 58 22
+image E_10.png 48 28
+cell 54 28
+image E_10.png 2 29
+cell 9 29
+image E_10.png 13 29
+cell 21 29
+image E_10.png 33 29
+cell 42 29
+image E_10.png 55 45
+cell 65 45
+image E_10.png 115 45
+cell 126 45
+image E_10.png 62 47
+cell 74 47
+image E_10.png 62 47
+cell 75 47
+image E_10.png 102 47
+cell 116 47
+image E_10.png 102 47
+cell 117 47
+image E_10.png 71 50
+cell 87 50
+image E_10.png 87 50
+cell 104 50
+image E_10.png 49 53
+cell 67 53
+image E_10.png 55 53
+cell 74 53
+image E_10.png 97 53
+cell 117 53
+image E_10.png 103 53
+cell 124 53
+image E_10.png 69 54
+cell 91 54
+image E_10.png 77 54
+cell 100 54

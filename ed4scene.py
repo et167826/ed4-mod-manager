@@ -514,11 +514,26 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
     def add_touches(self, items):
         """items = [dict(x,y,z,flags,w,h,sub,cond[,chain])] — sub = 조사하면 보일 스크립트 바이트(끝 10 00 은 여기서 붙임), cond = 식(없으면 b'').
         스크립트 = [01 <cond> 60 <끝>] 0e <sub 자리> 28 00 <sub> 10 00  (원본 A#16 책장 0x2f3 → 0x1bc8 꼴. op 0e = 대화창 열고 그 자리로 점프).
-        chain = 원본 항목 스크립트 V: 표 맨 앞에 넣고 [01 <cond> 60 V] 0e <sub 자리> 02 V <sub> 10 00 (대사 뒤 원본 동작, 예: 문 열기).
+        chain = 원본 항목 스크립트 V: [01 <cond> 60 V] 0e <sub 자리> 02 V <sub> 10 00 (대사 뒤 원본 동작, 예: 문 열기).
+        칸·방향이 그 원본 항목과 같으면 그 항목의 스크립트만 바꿈(원본 항목 번호가 그대로), 다르면 표 맨 앞에 넣음.
         대사 페이지면 sub 자리 = 5f <페이지> 10 00. 표는 늘려서 빈 칸·끝으로 옮기고 w14·w15 고침. → [(번호, 스크립트 위치)]."""
         n, tsz = self.w(15), self.tsz
         old = bytes(self.d[self.w(14):self.w(14) + tsz * n]) if n else b''
-        front, out = b'', []
+        front, out = [], []         # out: ('앞'·'제자리'·'뒤', 그 안의 번호, 스크립트 위치)
+        def put(ent, chain, at):
+            nonlocal old
+            if chain is None:
+                old += ent
+                out.append(('뒤', len(old) // tsz - 1, at))
+                return
+            same = ent[:-2] + struct.pack('<H', chain)
+            k = next((k for k in range(n) if old[k * tsz:(k + 1) * tsz] == same), None)
+            if k is None:
+                front.append(ent)
+                out.append(('앞', len(front) - 1, at))
+            else:
+                old = old[:k * tsz] + ent + old[(k + 1) * tsz:]
+                out.append(('제자리', k, at))
         pre = lambda it: bytes(it.get('room') or (0x80, 0x80)) if tsz == 10 else b''     # 방 단위 장면: 방 x·방 y (80 = 아무 방)
         for it in items:
             fn = it['sub'] if callable(it['sub']) else None     # fn(sub 위치) -> 바이트: 절대 주소가 든 블록 (hook body), 페이지로 안 뺌
@@ -526,7 +541,7 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
                 fn = lambda a, raw=bytes(it['sub']): resolve_face(raw, a)     # face = "주인공" 자리표를 놓일 자리 기준으로 펼침
             sub = fn(0) if fn else (self.page_call(it['sub']) if self.pager and not it.get('nowin') else it['sub'])
             cond = it.get('cond') or b''
-            chain = it.get('chain')     # 원본 조사 항목 스크립트: 표 맨 앞에 넣고, 조건이 안 맞으면 그리로, 맞으면 대사 뒤 그리로 (원본 동작 유지)
+            chain = it.get('chain')     # 원본 조사 항목 스크립트: 그 항목 앞에서 잡고, 조건이 안 맞으면 그리로, 맞으면 대사 뒤 그리로 (원본 동작 유지)
             if it.get('nowin'):
                 # 대사 없이 code 만: 대화창(0e) 없이 바로 (원본 J#56 조사 스크립트 @0x1b6·0x1ce 꼴 = … 00)
                 #   [01 <cond> 60 E] <sub> E: 00   /  chain: [01 <cond> 60 V] <sub> 02 V  /  instead: [01 <cond> 60 V] <sub> 00
@@ -540,12 +555,7 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
                 b = head + sub + tail
                 assert len(b) == size and self.alloc(b) == at
                 ent = pre(it) + struct.pack('<6BH', it['x'], it['y'], it['z'], it['flags'], it['w'], it['h'], at)
-                if chain is not None:
-                    front += ent
-                    out.append((-1, at))
-                else:
-                    old += ent
-                    out.append((n + len(out), at))
+                put(ent, chain, at)
                 continue
             size = (len(cond) + 4 if cond else 0) + 5 + len(sub) + 2 + (1 if chain is not None and not it.get('instead') else 0)
             hole = next((h for h in sorted(self.holes, key=lambda h: h[1] - h[0]) if h[1] - h[0] >= size), None)
@@ -567,18 +577,13 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
                 b = head + bytes([0x0e]) + struct.pack('<H', subat) + b'\x28\x00' + sub + b'\x10\x00'
             assert len(b) == size and self.alloc(b) == at
             ent = pre(it) + struct.pack('<6BH', it['x'], it['y'], it['z'], it['flags'], it['w'], it['h'], at)
-            if chain is not None:
-                front += ent
-                out.append((-1, at))
-            else:
-                old += ent
-                out.append((n + len(out), at))
-        k, f = len(front) // tsz, iter(range(len(front) // tsz))
-        out = [(next(f), a) if i < 0 else (i + k, a) for i, a in out]   # 앞에 넣은 항목 = 0번부터, 나머지는 뒤로 밀림
+            put(ent, chain, at)
+        out = [(i if how == '앞' else i + len(front), a) for how, i, a in out]   # 앞에 넣은 항목 = 0번부터, 나머지는 뒤로 밀림
+        table = b''.join(front) + old
         if n:
             self.free(self.w(14), self.w(14) + tsz * n)
-        self.setw(14, self.alloc(front + old))
-        self.setw(15, n + len(items))
+        self.setw(14, self.alloc(table))
+        self.setw(15, len(table) // tsz)
         return out
 
     # ---- 기존 NPC 대사 덧붙이기 ----

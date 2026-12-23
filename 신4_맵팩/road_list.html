@@ -1,0 +1,36 @@
+<!doctype html><html lang=ko><meta charset=utf-8><title>신4 길 목록</title>
+<style>
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;background:#15171b;color:#e4e6ea;font:15px/1.5 "Malgun Gothic",sans-serif}
+#side{width:290px;flex:none;overflow:auto;border-right:1px solid #2c3036;padding:14px 10px}#side h1{font-size:18px;margin:0 6px 8px}
+#side select{width:100%;margin-bottom:8px;padding:6px;background:#22262c;color:inherit;border:1px solid #3a3f47;border-radius:6px;font:inherit}
+.r{display:flex;justify-content:space-between;gap:6px;width:100%;padding:7px 8px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.r:hover{background:#22262c}.r.on{background:#2d4468}.s{font-size:12px;border-radius:4px;padding:1px 6px;color:#111;align-self:center;white-space:nowrap}
+#main{flex:1;min-width:0;display:flex;flex-direction:column}#head{padding:12px 18px 8px}#head h2{margin:0;font-size:20px}#head h2 small{color:#9aa1ab;font-weight:400}#note{color:#b9bfc8}
+#tabs{display:flex;flex-wrap:wrap;gap:6px;padding:0 18px 10px}#tabs button,#zoom button{background:#22262c;color:inherit;border:1px solid #3a3f47;border-radius:6px;padding:5px 11px;font:inherit;cursor:pointer}
+#tabs button.old4{border-color:#a8834a}#tabs button.made{border-color:#4a9a7d}#tabs button.on{background:#2d4468}
+#stage{flex:1;position:relative;overflow:hidden;background:#000;cursor:grab;touch-action:none}#stage.drag{cursor:grabbing}#pic{position:absolute;left:0;top:0;transform-origin:0 0;image-rendering:pixelated;user-select:none;max-width:none}
+#zoom{position:absolute;right:12px;bottom:12px;display:flex;gap:6px;align-items:center}#zoom span{background:#22262ccc;padding:5px 10px;border-radius:6px}
+</style>
+<div id=side><h1>신4 길 목록</h1><select id=filter></select><div id=list></div></div>
+<div id=main><div id=head><h2 id=title></h2><div id=note></div></div><div id=tabs></div>
+<div id=stage><img id=pic draggable=false alt=""><div id=zoom><span id=pct></span><button data-z=fit>화면에 맞춤</button><button data-z=1>원래 크기</button><button data-z=2>두 배</button></div></div></div>
+<script>
+const D=/*DATA*/[],COL={'완료':'#58c09a','일부':'#e0ab4d','남음':'#8f9dff','짝 불확실':'#d77'},$=i=>document.getElementById(i),stage=$('stage'),pic=$('pic');
+let road=0,view=0,z=1,x=0,y=0,min=.05;
+$('filter').innerHTML='<option value="">전체 '+D.length+'곳</option>'+Object.keys(COL).map(s=>`<option value="${s}">${s} ${D.filter(d=>d.state==s).length}곳</option>`).join('');
+function list(){$('list').innerHTML=D.map((d,i)=>$('filter').value&&d.state!=$('filter').value?'':`<button class="r${i==road?' on':''}" data-i=${i}><span>${d.name}</span><span class=s style="background:${COL[d.state]}">${d.state}</span></button>`).join('')}
+function put(){pic.style.transform=`translate(${x}px,${y}px) scale(${z})`;$('pct').textContent=Math.round(z*100)+'%'}
+function size(k){const w=stage.clientWidth,h=stage.clientHeight,W=pic.naturalWidth,H=pic.naturalHeight;if(!W)return;min=Math.min(w/W,h/H,1)*.8;
+ if(k=='fit'){z=Math.min(w/W,h/H);x=(w-W*z)/2;y=(h-H*z)/2;put()}else at(w/2,h/2,+k)}
+function at(px,py,n){n=Math.max(min,Math.min(6,n));x=px-(px-x)*n/z;y=py-(py-y)*n/z;z=n;put()}
+function show(r,v){road=r;view=v;const d=D[r];location.replace('#'+(r+1)+'.'+(v+1));list();
+ $('title').innerHTML=d.name+` <small>${d.ja} · ${d.kind} · 타일셋 ${d.tiles.join(', ')}</small>`;$('note').textContent=['구4: '+(d.scenes.join(', ')||'짝 없음'),d.note].filter(Boolean).join(' — ');
+ $('tabs').innerHTML=d.views.map((t,i)=>`<button class="${t[2]}${i==v?' on':''}" data-v=${i}>${t[0]}</button>`).join('');pic.src='그림/'+d.views[v][1]+'.webp'}
+pic.onload=()=>size('fit');$('filter').onchange=list;
+$('list').onclick=e=>{const b=e.target.closest('.r');if(b)show(+b.dataset.i,0)};$('tabs').onclick=e=>{if(e.target.dataset.v)show(road,+e.target.dataset.v)};$('zoom').onclick=e=>{if(e.target.dataset.z)size(e.target.dataset.z)};
+stage.onwheel=e=>{e.preventDefault();const b=stage.getBoundingClientRect();at(e.clientX-b.left,e.clientY-b.top,z*(e.deltaY<0?1.25:.8))};
+let g=null;stage.onpointerdown=e=>{if(e.target.closest('#zoom'))return;g=[e.clientX-x,e.clientY-y];stage.setPointerCapture(e.pointerId);stage.classList.add('drag')};
+stage.onpointermove=e=>{if(g){x=e.clientX-g[0];y=e.clientY-g[1];put()}};stage.onpointerup=stage.onpointercancel=()=>{g=null;stage.classList.remove('drag')};
+onkeydown=e=>{if(e.target.tagName=='SELECT')return;const n=D[road].views.length;if(e.key=='ArrowRight')show(road,(view+1)%n);else if(e.key=='ArrowLeft')show(road,(view+n-1)%n);else if(e.key=='ArrowDown')show((road+1)%D.length,0);else if(e.key=='ArrowUp')show((road+D.length-1)%D.length,0);else return;e.preventDefault()};
+onresize=()=>size('fit');const m=location.hash.match(/^#(\d+)\.(\d+)$/);m&&D[m[1]-1]&&D[m[1]-1].views[m[2]-1]?show(m[1]-1,m[2]-1):show(0,0);
+</script></html>

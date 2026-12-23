@@ -66,7 +66,7 @@ SPARE = (0x33c, 0x33d, 0x33e, 0x33f, 0x34c, 0x34d, 0x34e, 0x34f, 0x35c, 0x35d, 0
 HALVES = {n: {(x, y): (TREES[n].get((x, y), 0), TREES[n].get((x + 1, y), 0)) for a, y in TREES[n] for x in (a - 1, a)} for n in ('small', 'dead')}
 SPARE += (0x10c, 0x13c, 0x150, 0x15f, 0x1e9, 0x1f9, 0x219, 0x27b, 0x27f, 0x283, 0x288, 0x28a, 0x28b, 0x28f, 0x290, 0x292, 0x298, 0x29a, 0x29b, 0x29f, 0x2a0, 0x2aa, 0x2ab)
 HALF = dict(zip(sorted({p for t in HALVES.values() for p in t.values()}), SPARE))
-STACK = SPARE[len(HALF):]       # 나무를 잎이나 다른 나무 위에 겹친 그림을 만드는 빈 번호
+STACK = SPARE[len(HALF):-2]       # 나무를 잎이나 다른 나무 위에 겹친 그림을 만드는 빈 번호
 TREES |= {n + '_h': {at: HALF[p] for at, p in t.items()} for n, t in HALVES.items()}
 # 한 칸 너비로 내민 수관(위로, 아래로, 왼쪽으로, 오른쪽으로): 모서리 두 장을 반씩 붙인다
 TIP = {(0, -1): 0x1cd, (0, 1): 0x1ce, (-1, 0): 0x1cf, (1, 0): 0x1d9}
@@ -82,9 +82,10 @@ THINGS = {
     (6, 9): ((26, 6, 'small_h'), (19, 7, 'dead_h'), (14, 11, 'small_h')), (6, 12): ((26, 6, 'dead_h'), (19, 7, 'small_h'), (14, 11, 'dead_h')),
     (9, 10): ((14, 11, 'dead'), (23, 11, 'small_h')), (7, 12): ((14, 11, 'small'), (23, 11, 'dead_h')),
     (8, 10): ((21, 9, 'small'), (18, 12, 'dead'))}
-# 구4 에서 밟고 올라서는 그루터기 자리의 낮은 바위: 화면 번호 → 막힌 두 칸의 왼쪽 칸. 윗면 두 줄과 앞면 한 줄
+# 구4 에서 밟고 올라서는 그루터기 자리의 낮은 바위: 화면 번호 → 막힌 두 칸의 왼쪽 칸. 윗면 한 줄과 앞면 한 줄이라 뒤에 서면 다리만 가린다
 ROCKS = {2: ((17, 7), (11, 10)), 4: ((16, 6), (17, 9)), 6: ((21, 4),), 13: ((15, 9),)}
-ROCK = {(0, -2): 0x10, (1, -2): 0x12, (0, -1): 0x30, (1, -1): 0x32, (0, 0): 0x60, (1, 0): 0x62}
+FLAT_TOP = {(0x10, 0x30): SPARE[-2], (0x12, 0x32): SPARE[-1]}        # 테두리의 위아래 두 장을 한 줄로 줄인 윗면
+ROCK = {(0, -1): FLAT_TOP[0x10, 0x30], (1, -1): FLAT_TOP[0x12, 0x32], (0, 0): 0x60, (1, 0): 0x62}
 
 
 # 곧게 이어지는 턱 테두리를 끊는 키 큰 풀: 방 → 왼쪽 위 칸들. 테두리 위에 얹는다
@@ -128,6 +129,8 @@ class Tiles:
         for d, (a, b) in {(0, -1): (tl, tr), (0, 1): (bl, br), (-1, 0): (tl, bl), (1, 0): (tr, br)}.items():
             t[TIP[d]] = np.concatenate([a[:, :8], b[:, 8:]], 1) if d[1] else np.concatenate([a[:8], b[8:]])
 
+        for (a, b), k in FLAT_TOP.items():
+            t[k] = np.concatenate([t[a][2:9], t[b][7:]])
         for (a, b), k in dict(stacks).items():
             t[k] = np.where(t[a][..., 3:] > 127, t[a], t[b])
 
@@ -281,7 +284,7 @@ class Forest:
                 for dx, dy in TREES[sort]:
                     tree[oy + y + dy, ox + x + dx] = True
             for x, y in ROCKS.get(self.rooms[r], ()):
-                tree[oy + y - 2:oy + y + 1, ox + x:ox + x + 2] = True
+                tree[oy + y - 1:oy + y + 1, ox + x:ox + x + 2] = True
                 clear[oy + max(y - 4, 0):oy + y + 3, ox + x - 2:ox + x + 4] = True
             if r in OPEN:
                 x0, y0, x1, y1 = OPEN[r]
@@ -298,7 +301,7 @@ class Forest:
                     if dy > -2:
                         out[oy + y + dy, ox + x + dx] = True
             for x, y in ROCKS.get(self.rooms[r], ()):
-                out[oy + y - 2:oy + y + 1, ox + x:ox + x + 2] = True
+                out[oy + y - 1:oy + y + 1, ox + x:ox + x + 2] = True
         return out
 
     def waves(self, big):
@@ -477,6 +480,15 @@ class Forest:
             lab, _ = nd.label(self.wall & ~self.hill & ~self.bank & ~leaf, BOX3)
             bit = (lab > 0) & (np.bincount(lab.ravel())[lab] < 14) & inside
             leaf |= R.opened(leaf | nd.binary_dilation(bit, BOX3) & room, 2, 2)
+        # 밟는 바위에 올라선 인물의 머리가 묻히지 않게 바위 뒤의 숲은 물러난다
+        nook = np.zeros(go.shape, bool)
+        for r, q in self.rooms.items():
+            ox, oy = self.at(r)
+            for x, y in ROCKS.get(q, ()):
+                nook[oy + y - 4:oy + y + 1, ox + x - 1:ox + x + 3] = True
+        leaf = R.opened(leaf & ~nook, 2, 2)
+        self.notch |= nook & rest
+        rest = rest & ~nook
         # 남은 막힌 칸은 두 칸 너비로 잇고, 그럴 자리가 없으면 반씩 붙인 한 장을 쓴다
         self.tips = {}
         for y, x in zip(*np.nonzero(rest & inside)):
@@ -600,11 +612,9 @@ class Forest:
         for p, k in self.tips.items():
             self.top[p] = k
         self.depth = np.full(go.shape, FLAT)
-        veil = self.cover.copy()        # 땅을 덮은 잎과, 거기서 위로 이어져 인물의 윗몸이 겹치는 잎
-        for _ in range(3):
-            veil |= self.leaf & shift(veil, 0, 1)
-        height = nd.maximum_filter(np.where(self.go, self.lvl, 0), 5)
-        self.depth[veil] = height[veil] + 5
+        # 잎은 모두 같은 깊이로 앞에 둔다. 칸마다 다르면 그 밑에 선 인물이 반만 잘려 보인다
+        height = nd.maximum_filter(np.where(self.go, self.lvl, 0), 9)
+        self.depth[self.leaf] = height[self.leaf] + 5
         for y, x in zip(*np.nonzero((self.foot > 0) | (self.base > 0) & go)):        # 바위 언덕 뒤로 지나는 인물은 윗면에 가린다
             if self.top[y, x] == NONE:
                 self.top[y, x] = self.rim[y, x] or self.face[y, x]
@@ -661,7 +671,7 @@ class Forest:
             if dy == 0 and self.main[j, i] < C and self.top[j, i] == NONE:        # 막힌 줄 앞의 뿌리 끝은 인물이 밟고 선다
                 self.main[j, i] = k
                 continue
-            old, deep = int(self.top[j, i]), base + min(1 - dy, 5)
+            old, deep = int(self.top[j, i]), base + min(-dy, 5)
             if old != NONE and self.main[j, i] == 1 and not self.leaf[j, i]:
                 self.main[j, i] = old       # 뒤 나무의 겹친 데는 칸 층으로 내린다
             elif old != NONE:       # 잎이나 물건이 있는 데는 그 위에 나무를 겹친 한 장으로 그린다

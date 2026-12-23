@@ -182,6 +182,10 @@ PALETTE_SKIP = {
 # 물에 잠긴 벽돌)은 신4 타일셋 5 에서도 같은 번호의 반투명 타일이고, 배치 181 이 슬롯 15 에 물을 채운다.
 # 값은 물을 그리는 구역 (x0, y0, x1, y1): 왼쪽 절반(실내)의 계단 구멍(9~12, 9~10)도 같은 벽돌 타일을 써서 바깥만.
 PAL_WATER = {'A#23': (64, 0, 127, 79)}
+# 색만 바꾸는 장면의 물 색을 물이 비치는 신4 그림에서 뽑는 구4 타일셋(palette_swap.water_colours): (볕 드는 물의 구4 타일, 그늘진
+# 물의 구4 타일, 물에 비치는 신4 타일, 그 위에 얹는 신4 그늘 타일). 이둔굴 B#19·B#20 과 G#108 의 물길: 기둥·다리 그늘이 진 물
+# (9e·8e·e8·4c)이 돌색 섞인 회갈색으로 나오던 곳.
+PAL_WATER_COLOUR = {t: ((0x9f, 0x8f), (0x9e, 0x8e, 0xe8, 0x4c), 0x9f, 0x184) for t in ('B#23', 'G#110')}
 # 신4 에 같은 그림이 없는 장면: C#8 은 C#1 마을의 눈 덮인 판인데 신4 배치(211)에는 여름 타일셋만 있다.
 # D#71(진실의 섬에서 보는 묘지 영상)은 F#18 묘지의 온통 푸른 판인데 신4 에는 제 색 타일셋(29)만 있다
 NO_NEW4_LOOK = {'C#8', 'D#71'}
@@ -5213,6 +5217,19 @@ def main(argv):
                 [(O.rec(w[0]), O.rec(w[3]), lay) for _, w, lay in use], O.rec(tsr), N, by_layout,
                 lambda c: min(c, key=lambda e: (colour_dist(old_t, N.tiles(e[0])), e)), numbered)
         if base is not None:
+            if tag(tsr) in PAL_WATER_COLOUR:
+                lit, dim, under, dark = PAL_WATER_COLOUR[tag(tsr)]
+                lay = next(l for _, _, l in use if l is not None)
+                ts, cp = min(by_layout[lay], key=lambda e: (colour_dist(old_t, N.tiles(e[0])), e))
+                T = N.tiles(ts).astype(np.float32)
+                slot = int(T[under][0, 0, 3]) * 32 // 255
+                e = next(e for _, e in water_effects(N, lay) if e[0] == slot)
+                tex = water_source(N, lay, N.tiles(ts), comps[cp], e[9]).astype(np.float32)
+                tex = tex.reshape(4, 16, 4, 16, 3).swapaxes(1, 2).reshape(16, 16, 16, 3)
+                # 엔진처럼 텍스처를 (32-슬롯)/32 로 어둡게 해 반투명 타일 밑에 깐다
+                pic = tex * (32 - slot) / 32 + T[under][..., :3] * slot / 32
+                al = T[dark][..., 3:].mean() / 255
+                palette_swap.water_colours(O.rec(tsr), base, per, lit, lit + dim, pic, pic.mean((0, 1, 2)) * (1 - al), dim)
             os.makedirs(os.path.join(out, 'palette'), exist_ok=True)
             palette_swap.write(os.path.join(out, 'palette', name + '.txt'), base, per)
             lines += ['palette\t%s\t%s' % (t, name) for t, _, _ in use]

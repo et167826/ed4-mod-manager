@@ -283,6 +283,24 @@ def shade_colours(ts, base, per):
                 per[t, i] = old if i == 0 and lum(np.asarray(old)) < lum(np.asarray(src[u, i])) else src[u, i]
 
 
+def water_colours(ts, base, per, lit, tiles, water, shade, dim):
+    """물 타일들(tiles)의 색을 물이 비치는 신4 그림에서 한 벌로 뽑아 per 에 넣는다. 신4 의 물 타일은 반투명이고 물은 엔진이 따로
+    그리므로 배치 맞추기로는 검정과 섞인 색이 되거나, 표본이 없어 돌·흙까지 평균 낸 기본 색이 된다.
+    lit = 볕 드는 물을 이루는 구4 타일(아래에서 위로), water = 같은 자리의 신4 그림 (n,16,16,3), shade = 신4 의 그늘진 물 색.
+    구4 는 물의 그늘을 검정과 어두운 두 색(11·12)으로 그리므로 검정은 shade 로, 그늘 타일(dim)의 두 색은 shade 와의 가운데로 둔다."""
+    T, pal = old_indices(ts), old_palette(ts)
+    s = T[lit[0]].copy()
+    for t in lit[1:]:
+        s = np.where(T[t] != 15, T[t], s)
+    got = {i: c for i, (c, _) in rank_colours(np.tile(s.ravel(), len(water)), water.reshape(-1, 3).astype(np.float32), pal).items()}
+    got[0] = np.asarray(shade, np.float32)
+    for t in tiles:
+        for i in np.unique(T[t]):
+            if i < 15:
+                c = got.get(int(i), per.get((int(t), int(i)), base.get(int(i), pal[i])))
+                per[(int(t), int(i))] = (c + got[0]) / 2 if t in dim and i in (11, 12) else c
+
+
 def layout_match(m, N, lay):
     """구4 맵과 신4 배치 lay 에서 높이·칸 값이 같은 칸의 비율. 빈 칸과 맵의 1/5 넘게 깔린 칸 값(맵 바깥을 채운 칸)은
     세지 않는다."""

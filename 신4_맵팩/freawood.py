@@ -76,14 +76,15 @@ EXIT = dict(L=(0, 7), R=(31, 7), U=(16, 0), D=(16, 15))         # 흙길이 변�
 KNOLL = {(10, 1): (15, 23, 19, 23), (9, 4): (15, 23, 0, 0), (10, 8): (15, 23, 15, 20), (5, 11): (15, 23, 17, 21), (5, 13): (15, 23, 21, 23)}
 # 길 가운데의 막힌 자리에 선 나무: 방 → (x, y, 종류). 줄기가 막힌 칸을 벗어나지 않게 막힌 줄의 한 줄 밑을 기준으로 놓는다. 뒤에 선 나무부터 적는다
 THINGS = {
-    (10, 0): ((16, 7, 'small'), (17, 10, 'dead'), (13, 11, 'dead_h')),
+    (10, 0): ((13, 11, 'dead_h'),),
     (9, 3): ((15, 10, 'small'), (4, 13, 'dead_h')), (8, 6): ((15, 10, 'dead'), (4, 13, 'small_h')), (7, 8): ((15, 10, 'small'), (4, 13, 'dead_h')), (5, 9): ((15, 10, 'dead'), (4, 13, 'small_h')),
-    (9, 4): ((21, 5, 'small'),), (5, 11): ((21, 5, 'dead'),),
-    (10, 1): ((21, 5, 'dead'),), (10, 8): ((21, 5, 'small'),), (5, 13): ((21, 5, 'small'),),
     (9, 6): ((16, 8, 'dead_h'), (19, 10, 'small_h')), (7, 9): ((15, 9, 'small_h'),),
     (6, 9): ((26, 6, 'small_h'), (19, 7, 'dead_h'), (14, 11, 'small_h')), (6, 12): ((26, 6, 'dead_h'), (19, 7, 'small_h'), (14, 11, 'dead_h')),
-    (9, 10): ((17, 8, 'dead'), (12, 11, 'big'), (23, 11, 'small_h')), (7, 12): ((17, 8, 'small'), (12, 11, 'big'), (23, 11, 'dead_h')),
-    (8, 10): ((21, 9, 'small'), (15, 10, 'small'), (18, 12, 'dead'))}
+    (9, 10): ((14, 11, 'dead'), (23, 11, 'small_h')), (7, 12): ((14, 11, 'small'), (23, 11, 'dead_h')),
+    (8, 10): ((21, 9, 'small'), (18, 12, 'dead'))}
+# 구4 에서 밟고 올라서는 그루터기 자리의 낮은 바위: 화면 번호 → 막힌 두 칸의 왼쪽 칸. 윗면 두 줄과 앞면 한 줄
+ROCKS = {2: ((17, 7), (11, 10)), 4: ((16, 6), (17, 9)), 6: ((21, 4),), 13: ((15, 9),)}
+ROCK = {(0, -2): 0x10, (1, -2): 0x12, (0, -1): 0x30, (1, -1): 0x32, (0, 0): 0x60, (1, 0): 0x62}
 
 
 # 곧게 이어지는 턱 테두리를 끊는 키 큰 풀: 방 → 왼쪽 위 칸들. 테두리 위에 얹는다
@@ -180,7 +181,8 @@ def runs(a):
 
 
 class Forest:
-    def __init__(self, go, body, low, rooms, seed, old_leaf):
+    def __init__(self, go, body, low, rooms, seed, old_leaf, perch):
+        self.perch = perch
         self.old_leaf = old_leaf
         self.go, self.body, self.rooms, self.rng = go, body, rooms, np.random.default_rng(seed)
         self.h, self.w = go.shape
@@ -253,6 +255,7 @@ class Forest:
                 self.foot[box] = oy + e
                 self.base[box[0].start:oy + e + 1, ox + x] = oy + e
                 self.middle[oy + 4:oy + e + 1, ox + x] = False
+        self.middle |= self.perch
         self.hill = self.foot > 0
         for k in range(1, 3):       # 언덕과 그 앞면
             self.hill |= shift(self.foot > 0, 0, -k)
@@ -277,13 +280,16 @@ class Forest:
             for x, y, sort in THINGS.get(r, ()):
                 for dx, dy in TREES[sort]:
                     tree[oy + y + dy, ox + x + dx] = True
+            for x, y in ROCKS.get(self.rooms[r], ()):
+                tree[oy + y - 2:oy + y + 1, ox + x:ox + x + 2] = True
+                clear[oy + max(y - 4, 0):oy + y + 3, ox + x - 2:ox + x + 4] = True
             if r in OPEN:
                 x0, y0, x1, y1 = OPEN[r]
                 clear[oy + y0:oy + y1 + 1, ox + x0:ox + x1 + 1] = True
         return tree, clear
 
     def roots(self):
-        """나무뿌리 두 줄이 놓이는 칸."""
+        """나무뿌리 두 줄과 밟는 바위가 놓이는 칸."""
         out = np.zeros(self.go.shape, bool)
         for r in self.rooms:
             ox, oy = self.at(r)
@@ -291,6 +297,8 @@ class Forest:
                 for dx, dy in TREES[sort]:
                     if dy > -2:
                         out[oy + y + dy, ox + x + dx] = True
+            for x, y in ROCKS.get(self.rooms[r], ()):
+                out[oy + y - 2:oy + y + 1, ox + x:ox + x + 2] = True
         return out
 
     def waves(self, big):
@@ -616,6 +624,13 @@ class Forest:
         self.trees, self.stacks = [], {}
         for r in sorted(self.rooms):
             ox, oy = self.at(r)
+            for x, y in ROCKS.get(self.rooms[r], ()):
+                for (dx, dy), k in ROCK.items():
+                    at = oy + y + dy, ox + x + dx
+                    if dy:      # 뒤에 선 인물은 가리고 위에 올라선 인물은 가리지 않는다
+                        self.top[at], self.depth[at] = k, self.lvl[oy + y + 1, ox + x] + 1
+                    else:
+                        self.main[at] = k
             for x, y, sort in THINGS.get(r, ()):
                 self.plant(ox + x, oy + y, sort)
         self.grow(spots)
@@ -631,6 +646,13 @@ class Forest:
                 assert self.screen[at] and k in (*parts.get(top, (top,)), int(self.main[at])), ('끊긴 나무', x, y, sort, dx, dy)
             stem = [x] if sort.endswith('_h') else [x, x + 1]
             assert not self.go[y - 1, stem].any(), ('줄기가 걷는 칸에 있다', x, y, sort)
+            assert not self.perch[y - 1, stem].any(), ('올라설 수 있는 자리에 나무가 있다', x, y, sort)
+        rock = np.zeros(self.go.shape, bool)
+        for r, q in self.rooms.items():
+            ox, oy = self.at(r)
+            for x, y in ROCKS.get(q, ()):
+                rock[oy + y, ox + x:ox + x + 2] = True
+        assert (rock == self.perch).all(), '올라설 수 있는 자리와 바위가 어긋난다'
 
     def plant(self, x, y, sort):
         base = self.lvl[y, x]
@@ -710,7 +732,7 @@ def layout(O, wd):
     table = O.rec(wd[1])
     rooms = {(i % 16, i // 16): table[i * 10] & 31 for i in range(256) if not table[i * 10] & 0x80}
     shape = 16 * SH + 2 * PAD, 16 * SW + 2 * PAD
-    go, body, low = np.zeros(shape, bool), np.zeros(shape, bool), np.full(shape, 99)
+    go, body, low, perch = np.zeros(shape, bool), np.zeros(shape, bool), np.full(shape, 99), np.zeros(shape, bool)
     places = R.room_reach(walk, O.rec(wd[0]), table)
     for r, q in rooms.items():
         x0, y0 = PAD + r[0] * SW, PAD + r[1] * SH
@@ -719,6 +741,11 @@ def layout(O, wd):
             s = np.s_[y0 + y, x0 + x:x0 + min(x + 2, SW)]
             go[s], low[s] = True, np.minimum(low[s], z)
             body[y0 + max(0, y - 3):y0 + y + 1, s[1]] = True
+        for x, y, z in places[q]:       # 땅에도 서고 그보다 높이도 서는 자리: 바로 앞에서 받치는 칸이 밟는 물건
+            if any((x, y, k) in places[q] for k in range(z)):
+                for i in (x, x + 1):
+                    if walk.solid(i, y + 1, z - 1):
+                        perch[y0 + y - (q >> 2) * SH + 1, x0 + i - (q & 3) * SW] = True
         for side, (dx, dy) in dict(L=(-1, 0), R=(1, 0), U=(0, -1), D=(0, 1)).items():      # 맵 밖으로 나가는 길은 화면 밖까지 잇는다
             if side in R.SIDES[q] and (r[0] + dx, r[1] + dy) not in rooms:
                 for a in (go, low):
@@ -726,13 +753,13 @@ def layout(O, wd):
                         a[y0:y0 + SH, x0 - PAD:x0] = a[y0:y0 + SH, x0:x0 + 1]
                     else:
                         a[y0 - PAD:y0, x0:x0 + SW] = a[y0:y0 + 1, x0:x0 + SW]
-    return walk, places, rooms, go, body, low
+    return walk, places, rooms, go, body, low, perch & ~go
 
 
 def build(M, O, N, out, wd, keep=None):
     """(maps.tsv 줄, report 줄). wd = 장면 머리말 4개."""
-    walk, places, rooms, go, body, low = layout(O, wd)
-    f = Forest(go, body, low, rooms, SEED, shade(O, wd, rooms)).paint()
+    walk, places, rooms, go, body, low, perch = layout(O, wd)
+    f = Forest(go, body, low, rooms, SEED, shade(O, wd, rooms), perch).paint()
     if keep is not None:
         keep.append(f)
     deco = 'road_' + SCENE.replace('#', '_')

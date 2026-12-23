@@ -104,6 +104,14 @@ def marks():
 
 HEAD = ["경우", "의뢰", "상태", "장면", "까닭", "목표", "다음 장면", "마커", "선 자리", "장면 수"]
 
+# 마커가 절대 가리키면 안 되는 곳: 돈 받고 귀띔만 하는 정보원(필딘 A#10, 기아 C#20). 안 거쳐도 의뢰가 끝남
+NEVER = re.compile(r"(A#10 talk6|C#20 talk11)\b")
+
+def never(rows):
+    bad = [r for r in rows if NEVER.search(r[5])]
+    for r in bad[:10]: print("금지된 목표", r[0], "의뢰", r[1], r[5])
+    return len(bad)
+
 def same_marks(a, b):
     """같은 출구 안에서 몇 칸 옮겨 찍힌 것은 같은 마커 (길잡이가 앞서 보여 준 자리를 기억해 생기는 차이)."""
     f = lambda s: [(int(x), int(y), r, e) for x, y, r, e in re.findall(r"(\d+),(\d+)(@\d+)?( 출구)?", s)]
@@ -142,7 +150,9 @@ if __name__ == "__main__":
         rows = marks()
         bad = [r for r in rows if r[4] == "ERROR"]
         for r in bad[:10]: print("오류", r[0], r[5])
+        wrong = never(rows)
         if "기준" in a:
+            if wrong: sys.exit("금지된 목표가 있어 기준을 바꾸지 않음")
             write(BASE, HEAD, rows); print("기준", len(rows), "가지, 오류", len(bad))
         else:
-            write(NOW, HEAD, rows); sys.exit(1 if compare(read(BASE), rows) else 0)
+            write(NOW, HEAD, rows); sys.exit(1 if compare(read(BASE), rows) or wrong else 0)

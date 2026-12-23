@@ -19,7 +19,7 @@ const D=/*DATA*/[],COL={'완료':'#58c09a','일부':'#e0ab4d','시안':'#d58be0'
 let road=0,view=0,z=1,x=0,y=0,min=.05;
 $('filter').innerHTML='<option value="">전체 '+D.length+'곳</option>'+Object.keys(COL).map(s=>`<option value="${s}">${s} ${D.filter(d=>d.state==s).length}곳</option>`).join('');
 function list(){$('list').innerHTML=D.map((d,i)=>$('filter').value&&d.state!=$('filter').value?'':`<button class="r${i==road?' on':''}" data-i=${i}><span>${d.name}</span><span class=s style="background:${COL[d.state]}">${d.state}</span></button>`).join('')}
-function put(){pic.style.transform=`translate(${x}px,${y}px) scale(${z})`;$('pct').textContent=Math.round(z*100)+'%'}
+function put(){pic.style.transform=`translate(${x}px,${y}px) scale(${z})`;pic.style.imageRendering=z*devicePixelRatio<1?'auto':'pixelated';$('pct').textContent=Math.round(z*100)+'%'}
 function size(k){const w=stage.clientWidth,h=stage.clientHeight,W=pic.naturalWidth,H=pic.naturalHeight;if(!W)return;min=Math.min(w/W,h/H,1)*.8;
  if(k=='fit'){z=Math.min(w/W,h/H);x=(w-W*z)/2;y=(h-H*z)/2;put()}else at(w/2,h/2,+k)}
 function at(px,py,n){n=Math.max(min,Math.min(6,n));x=px-(px-x)*n/z;y=py-(py-y)*n/z;z=n;put()}

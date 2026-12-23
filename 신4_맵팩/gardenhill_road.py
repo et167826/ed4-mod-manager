@@ -112,6 +112,20 @@ class Bare:
         return getattr(self.N, name)
 
 
+def sewn(a, b):
+    """위는 a, 아래는 b 인 타일. 두 그림이 가장 비슷한 데를 따라 잇는다."""
+    cost = np.abs(a[..., :3].astype(int) - b[..., :3]).sum(-1).astype(float)
+    cost[:3] = cost[-4:] = 1e6
+    path = cost.copy()
+    for x in range(1, 16):
+        path[:, x] += np.min([np.pad(path[:, x - 1], 2, constant_values=1e9)[2 + d:18 + d] for d in (-2, -1, 0, 1, 2)], 0)
+    cut = [int(path[:, 15].argmin())]
+    for x in range(14, -1, -1):
+        y = cut[-1]
+        cut.append(min(range(max(y - 2, 0), min(y + 3, 16)), key=lambda j: path[j, x]))
+    return np.where((np.arange(16)[:, None] < np.array(cut[::-1]))[..., None], a, b)
+
+
 class Ledges(G.Tiles):
     """Bare 에 골다산길과 같은 턱을 더하고, 절벽 밑동은 풀 없는 것도 둔다."""
     def __init__(self, N):
@@ -157,6 +171,14 @@ class Tiles(Ledges):
             assert not t[k][..., 3].any()
             neck = 8 + int((t[i][8:14, :, 3] > 0).sum(1).argmin())        # 돌과 돌 사이의 잘록한 줄
             t[k][neck:] = t[i][neck:]
+        for low, k in ((0x50, FACE_ROW), (0x60, FACE_FOOT)):
+            for i in range(4):
+                assert not t[k + i][..., 3].any()
+                t[k + i] = sewn(t[0x40 + i], t[low + i])
+        for k, (i, rows, x) in STUBS.items():
+            assert not t[k][..., 3].any()
+            t[k][rows, x:] = t[i][rows, x:]
+        t[HEAD][np.logical_and.accumulate(t[HEAD][..., :3].astype(int).sum(-1) < 330, 1)] = 0         # 돌 왼쪽의 벽 그늘
         assert not t[JOIN][..., 3].any()
         a = t[K.RIM[0x5a]][..., 3:].astype(float) / 255
         t[JOIN] = np.round(t[U.DIRT + 0x11] * (1 - a) + np.concatenate([t[K.RIM[0x5a]][..., :3], np.full((16, 16, 1), 255)], -1) * a)
@@ -242,6 +264,9 @@ RIM_OUT = tuple(C | (k - 0x0c) for k in (0x10, 0x11, 0x12, 0x20, 0x22))       # 
 FEET = tuple(C | (k - 0x0c) for k in range(0x60, 0x64))
 PLAIN = C | (0x21 - 0x0c)                            # 고원의 빈 칸
 DUSK = (0x38, 0x48, 0x58)                            # 절벽 왼쪽 옆의 그늘
+# 낮은 턱의 앞면: 절벽은 테두리(3x) 밑이 4x, 5x, 6x 줄인데 턱은 한두 줄이라, 4x 로 시작해 5x·6x 로 끝나는 타일로 줄인다.
+# 열은 신4 처럼 테두리에서 밑동까지 같은 것: 왼끝 0, 가운데 1, 오른끝 2, 오른쪽이 한 단 낮아지는 열 3
+FACE_ROW, FACE_FOOT = 0x200, 0x204
 CROWN = {J.RIM[0x20]: 0x195, J.RIM[0x22]: 0x196}      # 옆 테두리의 맨 위 돌을 벽 밑동 위로 마저 그린 것
 SMALL = tuple(v for k, v in J.RIM.items() if k in LEDGE_RIMS)
 
@@ -733,6 +758,51 @@ def standing(pics):
                     depth[y, x] = depth[y + 1, x] + 1
 
 
+# 테두리의 돌이 칸 끝에서 잘리는 자리에 얹는 나머지: 새 번호 → (타일, 줄, 왼쪽 칸)
+TAIL = {0x20: 0x208, 0x22: 0x209}           # 옆 테두리가 뒤쪽 테두리의 귀에 닿는 자리
+STEP, HEAD = 0x20a, 0x20b                   # 절벽 밑동에서 시작하는 내리막 테두리의 윗돌, 내리막 테두리가 오르막 테두리와 만나는 자리
+STUBS = {TAIL[0x20]: (J.RIM[0x20], np.s_[:4], 0), TAIL[0x22]: (J.RIM[0x22], np.s_[:4], 0), STEP: (J.RIM[0x23], np.s_[10:], 3), HEAD: (J.RIM[0x30], np.s_[:9], 0)}
+SIDES = {}
+for _i, _k in ((0x20, K.RIM[0x77]), (0x22, K.RIM[0x67])):
+    SIDES |= {J.RIM[_i]: _i, V.BRINK[_k]: _i, LEDGE[_k][0]: _i}
+
+
+def joined_stones(pics):
+    """칸 끝에서 반듯하게 잘리는 테두리 돌의 나머지를 옆 칸에 얹는다."""
+    main, top, depth = pics[1:]
+    for y, x in np.ndindex(main.shape[0] - 1, main.shape[1]):
+        up, at = int(main[y, x]), int(main[y + 1, x])
+        if up in SIDES and at in (C | 0x04, C | 0x06):
+            k, j = TAIL[SIDES[up]], y + 1
+        elif up == J.RIM[0x23] and at == J.RIM[0x24]:
+            k, j = HEAD, y + 1
+        elif at == J.RIM[0x30] and up in FEET:
+            k, j = STEP, y
+        else:
+            continue
+        if top[j, x] == R.NONE:
+            top[j, x], depth[j, x] = k, R.FLAT
+
+
+def ledge_faces(pics):
+    """턱 앞면의 줄과 열을 신4 차례로 맞춘다."""
+    main, top = pics[1:3]
+    h, w = main.shape
+    kinds = {J.RIM[0x30 + i]: i for i in range(3)}
+    rim = np.where(np.isin(top, list(kinds)), top, main)
+    for y, x in zip(*np.nonzero(np.isin(rim, list(kinds)))):
+        i = kinds[int(rim[y, x])]
+        if i == 1 and x + 1 < w and J.RIM[0x23] in (main[y, x + 1], top[y, x + 1]):
+            i = 3
+        n = y + 1
+        while n < h and (0x50 <= main[n, x] < 0x54 or 0x60 <= main[n, x] < 0x64 or main[n, x] == LONE_FOOT) and top[n, x] not in kinds:
+            foot = main[n, x] >= 0x60
+            main[n, x] = i + (FACE_FOOT if foot else FACE_ROW) if n == y + 1 else i + (0x60 if foot else 0x50)
+            n += 1
+            if foot:
+                break
+
+
 def braced(picture):
     def f(g, q, t2):
         pics, info = picture(g, q, t2)
@@ -741,6 +811,8 @@ def braced(picture):
             for (dx, dy), k in U.PILE.items():
                 pics[2][y + dy, x + dx], pics[3][y + dy, x + dx] = k, R.FLAT
         standing(pics)
+        ledge_faces(pics)
+        joined_stones(pics)
         return pics, info
     return f
 

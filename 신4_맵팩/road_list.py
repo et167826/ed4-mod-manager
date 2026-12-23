@@ -122,6 +122,17 @@ def old_map(O, wd):
     return im
 
 
+def flowing(pack, deco):
+    """장식 deco 를 쓰는 장면의 물 텍스처(64×64). 물이 흐르지 않는 장면은 None."""
+    with open(os.path.join(pack, 'maps.tsv'), encoding='utf-8') as f:
+        rows = [line.rstrip('\r\n').split('\t') for line in f]
+    names = {w[1] for w in rows if w[0] == 'scene' and w[4] == deco or w[0] == 'room' and w[4] == deco}
+    for w in rows:
+        if w[0] == 'water' and w[1] in names and w[2] == '0':
+            return np.asarray(Image.open(os.path.join(pack, 'water', w[11] + '.png')).convert('RGB')).astype(float)
+    return None
+
+
 def pack_map(pack, tiles, comp, deco, old):
     """맵팩 장식 파일로 그린 맵(구4 그림을 두는 칸은 old)."""
     p = np.asarray(Image.open(os.path.join(pack, 'tiles', 't%03d.png' % tiles)).convert('RGBA')).astype(float)
@@ -139,6 +150,11 @@ def pack_map(pack, tiles, comp, deco, old):
     water = None
     if tiles == sewer_scenes.SHEET:
         water = np.asarray(Image.open(os.path.join(pack, 'water', '%d_0.png' % sewer_scenes.LAYOUT)).convert('RGB')).astype(float)
+    # 흐르는 물: 엔진처럼 본 그림이 물 타일인 칸의 반투명한 픽셀 밑에 바닥 대신 물 텍스처를 둔다. 합성이 비워 둔 픽셀(물가선 밑)은 바닥
+    flow, wet = flowing(pack, deco) if water is None else None, set()
+    if flow is not None:
+        with open(os.path.join(pack, 'tiles', 't%03d.flags' % tiles), encoding='ascii') as f:
+            wet = {int(i, 16) for i, bits in (line.split() for line in f) if int(bits, 16) & 6}
     d = np.fromfile(os.path.join(pack, 'deco', deco + '.bin'), '<u2').reshape(H, W, 5).astype(int)
     im = canvas()
     for y, x, q in cells(im):
@@ -150,6 +166,13 @@ def pack_map(pack, tiles, comp, deco, old):
             q[:] = water[y % 4 * 16:y % 4 * 16 + 16, x % 4 * 16:x % 4 * 16 + 16]
             floor = 0xffff
         for k in (floor, main, top):
+            if k == main and k < 0xfffd and wet:
+                own = [i for i in cp[k & 0x7fff] if i] if k & 0x8000 and k & 0x7fff < len(cp) else [] if k & 0x8000 else [k]
+                if wet & set(own):
+                    seen = np.zeros((16, 16, 3))
+                    merge(seen, own, np.where(np.arange(4) == 3, ts, 255.), clear if k & 0x8000 else {})
+                    at = seen[..., 0] > 0
+                    q[at] = flow[y % 4 * 16:y % 4 * 16 + 16, x % 4 * 16:x % 4 * 16 + 16][at]
             if k < 0xfffd:
                 merge(q, cp[k & 0x7fff] if k & 0x8000 and k & 0x7fff < len(cp) else [] if k & 0x8000 else [k], ts, clear if k & 0x8000 else {})
     return im

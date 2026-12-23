@@ -23,6 +23,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 지지키산길도 같은 방법으로 신4 지지키산길 타일로 깐다(jijiki_road.py).
 치브리산길도 같은 방법으로 신4 치브리가도 타일로 깔되 방마다 그림이 다르다(chiburi_road.py).
 울트마을 밖도 같은 방법으로 신4 울트 마을 밖 타일로 깔되 방마다 그림이 다르다(ult_road.py).
+프레아우드도 같은 방법으로 신4 프레아우드 숲 타일로 깔되 방마다 그림이 다르고 수관이 길 가장자리를 덮는다(freawood.py).
 아이톤 동굴도 같은 방법으로 신4 아이톤산길·아이톤 동굴 타일로 깐다(aiton_scenes.py).
 톨카스 동굴도 같은 방법으로 신4 톨카스 폐도·톨카스 동굴 타일로 깐다(tolkas_scenes.py).
 프레곤 동굴도 같은 방법으로 신4 프레곤산길·프레곤 동굴 타일로 깐다(pregon_scenes.py).
@@ -112,6 +113,7 @@ import bridge_scenes  # noqa: E402
 import cathedral_scenes  # noqa: E402
 import cave_scenes  # noqa: E402
 import chiburi_road  # noqa: E402
+import freawood  # noqa: E402
 import golda_scenes  # noqa: E402
 import jijiki_road  # noqa: E402
 import king_road  # noqa: E402
@@ -4150,6 +4152,7 @@ def main(argv):
     kings = []
     chiburi = []
     ults = []
+    freawoods = []
     golda = []
     jijiki = []
     sewers = []
@@ -4176,6 +4179,9 @@ def main(argv):
             continue
         if tag(rid) == ult_road.SCENE:    # 울트마을 밖은 ult_road.py 가 따로 만든다
             ults.append(w)
+            continue
+        if tag(rid) == freawood.SCENE:    # 프레아우드는 freawood.py 가 따로 만든다
+            freawoods.append(w)
             continue
         if tag(rid) == baldk_west.SCENE:    # 발크드 서쪽 길은 baldk_west.py 가 따로 만든다
             baldk.append(w)
@@ -5134,6 +5140,10 @@ def main(argv):
         ult_lines, ult_report = ult_road.build(sys.modules[__name__], O, N, out, w)
         lines += ult_lines
         report += ult_report
+    for w in freawoods:
+        freawood_lines, freawood_report = freawood.build(sys.modules[__name__], O, N, out, w)
+        lines += freawood_lines
+        report += freawood_report
     cave_lines, cave_report = cave_scenes.build(sys.modules[__name__], O, N, out, caves)
     lines += cave_lines
     report += cave_report

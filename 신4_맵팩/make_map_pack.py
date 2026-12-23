@@ -3586,6 +3586,23 @@ def shade_lines(N, scene, lay):
     return out
 
 
+# 신4 가 마법을 거는 동안 지도 타일 대신 바다를 까는(효과표 종류 12) 장면 → (배의 첫·끝 오브젝트, 구4 마법 연출의 첫·끝 오브젝트, 미첼, 그 칸에서 발치까지 x·y,
+# 진행 바이트 0x435 의 마법 값, 잔잔한 바다 값). 신4 는 카나피아 앞바다의 작은 배(배치 253)에만 있고, 구4 에는 같은 배와 마법이 도쿠스 앞바다에 있다.
+SEAS = {'D#30': (1, 10, 11, 61, 1, 32, 32, 15, 50)}
+
+
+def sea_line(N, out, scene):
+    """maps.tsv spellsea 줄과 sea/ 그림: 바다 무늬(EFFECT.DAT 0d), 떠오르는 빛(0e 의 칩 0)."""
+    folder = os.path.join(out, 'sea')
+    os.makedirs(folder, exist_ok=True)
+    b = N.entry('EFFECT.DAT', 0xd)
+    w, h = struct.unpack_from('<2I', b)
+    c = np.frombuffer(b, '<u2', w * h, 8).reshape(h, w).astype(np.int32)
+    Image.fromarray(np.stack([(c >> s & 31) * 255 // 31 for s in (10, 5, 0)], -1).astype(np.uint8)).save(os.path.join(folder, 'sea.png'))
+    Image.fromarray(effect_chips(N, 0xe)[0]).save(os.path.join(folder, 'light.png'))
+    return 'spellsea\t%s\t%s' % (scene, '\t'.join(map(str, SEAS[scene])))
+
+
 def gate_line(N, out, scene):
     """maps.tsv gate 줄과 gate/ 그림: 빛나는 바닥 무늬 둘(배치 80~83줄, 종류 29 의 e[10] 째 4칸), 빛 왕관·기둥·기둥 밑동
     (EFFECT.DAT 47·45·46). 바닥 칸 = 칸 비트 0x20, 인물 그림자가 없는 칸 = 0x80."""
@@ -5178,6 +5195,7 @@ def main(argv):
     lines += [fog_line(N, out, scene) for scene in FOG]
     lines += [gate_line(N, out, scene) for scene in GATES]
     lines += [pool_line(N, scene) for scene in POOLS]
+    lines += [sea_line(N, out, scene) for scene in SEAS]
 
     # 신4 가 다시 만든 맵: 구4 타일셋마다 색 파일 하나(palette_swap.choose), 장면마다 palette 줄
     palette_report = []

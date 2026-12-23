@@ -613,7 +613,12 @@ class Forest:
                     if hill[y, x + dx] and self.lvl[y, x + dx] > self.lvl[y, x]:
                         k = K.RIM[i]
             row = 0x60 if self.d[y, x] == self.n[y, x] else 0x40 if self.d[y, x] == 1 and self.n[y, x] > 2 else 0x50
-            main[y, x] = row + (1 if beside[y, x] else J.SIDE[k]) if k in J.SIDE else K_RIM[k]
+            if k in J.SIDE:
+                # 낮은 턱에는 높은 절벽의 그늘진 모서리(안쪽 3, 옆으로 이어지는 0)를 쓰지 않는다: 한 칸만 검게 박혀 보인다
+                i = J.SIDE[k]
+                main[y, x] = row + (1 if beside[y, x] or not self.cliff[y, x] and (i == 3 or i == 0 and hill[y, x - 1]) else i)
+            else:
+                main[y, x] = K_RIM[k]
         for y, x in zip(*np.nonzero(self.cliff)):       # 밝은 앞면 밑은 끝까지 밝은 앞면
             if main[y, x] == 0x50 and main[y - 1, x] in (0x41, 0x51):
                 main[y, x] = 0x51

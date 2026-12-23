@@ -67,6 +67,21 @@ def over(d, t):
     d[:] = d * (1 - a) + t[..., :3] * a
 
 
+def merge(q, tiles, ts, clear):
+    """합성 칸: 밑 층부터 겹치되, clear 에 있는 타일은 제 표시 픽셀에서 밑 층(물가선 밑의 물 따위)을 지워 바닥이 보이게 한다."""
+    tiles = [i for i in tiles if 0 < i < len(ts)]
+    gone = np.zeros((16, 16), bool)
+    shown = []
+    for i in reversed(tiles):
+        if i in clear:
+            gone |= clear[i]
+        t = ts[i].copy()
+        t[..., 3][gone] = 0
+        shown.append(t)
+    for t in reversed(shown):
+        over(q, t)
+
+
 def canvas():
     return np.zeros((H * 16, W * 16, 3))
 
@@ -79,15 +94,15 @@ def cells(im):
 
 def new_layout(N, lay, tiles, comp):
     b, ts, cp = N.layout(lay), N.tiles(tiles), N.comp(comp)
+    cl = M.tile_clear(N, tiles)
+    clear = {k: cl[k] for k in np.nonzero(cl.any((1, 2)))[0].tolist()}
     _, v, c = M.new_cells(b)
     top, floor = b[..., 6] | b[..., 7] << 8, b[..., 8] | b[..., 9] << 8
 
     def draw(q, k, many):
         if k == 0xffff:
             return
-        for i in (cp[k, :14] if many and k < len(cp) else [] if many else [k]):
-            if 0 < i < len(ts):
-                over(q, ts[i])
+        merge(q, cp[k, :14] if many and k < len(cp) else [] if many else [k], ts, clear if many else {})
     im = canvas()
     for y, x, q in cells(im):
         draw(q, int(floor[y, x]), False)
@@ -113,6 +128,13 @@ def pack_map(pack, tiles, comp, deco, old):
     ts = p.reshape(p.shape[0] // 16, 16, p.shape[1] // 16, 16, 4).swapaxes(1, 2).reshape(-1, 16, 16, 4)
     with open(os.path.join(pack, 'comp', 'c%03d.txt' % comp), encoding='ascii') as f:
         cp = [[int(k, 16) for k in line.split()] for line in f]
+    clear = {}
+    mask = os.path.join(pack, 'tiles', 't%03d.mask' % tiles)
+    if os.path.exists(mask):
+        with open(mask, encoding='ascii') as f:
+            for line in f:
+                i, bits = line.split()
+                clear[int(i, 16)] = np.unpackbits(np.frombuffer(bytes.fromhex(bits), np.uint8)).reshape(16, 16) > 0
     # 지하수로의 물: 타일의 불투명도만큼 어둡게 한 물 텍스처
     water = None
     if tiles == sewer_scenes.SHEET:
@@ -129,9 +151,7 @@ def pack_map(pack, tiles, comp, deco, old):
             floor = 0xffff
         for k in (floor, main, top):
             if k < 0xfffd:
-                for i in (cp[k & 0x7fff] if k & 0x8000 and k & 0x7fff < len(cp) else [] if k & 0x8000 else [k]):
-                    if 0 < i < len(ts):
-                        over(q, ts[i])
+                merge(q, cp[k & 0x7fff] if k & 0x8000 and k & 0x7fff < len(cp) else [] if k & 0x8000 else [k], ts, clear if k & 0x8000 else {})
     return im
 
 

@@ -20,6 +20,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 카테드랄 앞길도 같은 방법으로 신4 디오스 참배길 타일로 깐다(cathedral_scenes.py).
 필딘–보른 왕도도로도 같은 방법으로 신4 왕도도로 타일로 깔되 방마다 그림이 다르다(king_road.py).
 지지키 동굴도 같은 방법으로 신4 지지키산길·지지키 동굴 타일로 깐다(cave_scenes.py).
+지지키산길도 같은 방법으로 신4 지지키산길 타일로 깐다(jijiki_road.py).
 아이톤 동굴도 같은 방법으로 신4 아이톤산길·아이톤 동굴 타일로 깐다(aiton_scenes.py).
 톨카스 동굴도 같은 방법으로 신4 톨카스 폐도·톨카스 동굴 타일로 깐다(tolkas_scenes.py).
 프레곤 동굴도 같은 방법으로 신4 프레곤산길·프레곤 동굴 타일로 깐다(pregon_scenes.py).
@@ -105,6 +106,7 @@ import bridge_scenes  # noqa: E402
 import cathedral_scenes  # noqa: E402
 import cave_scenes  # noqa: E402
 import golda_scenes  # noqa: E402
+import jijiki_road  # noqa: E402
 import king_road  # noqa: E402
 import palette_swap  # noqa: E402
 import pregon_scenes  # noqa: E402
@@ -4013,6 +4015,7 @@ def main(argv):
     keep_report, clash_report, change_report = [], [], []
     kings = []
     golda = []
+    jijiki = []
     ships, roads, baldk, cathedral, bridges, caves, aitons, tolkas, pregon = [], [], [], [], [], [], [], [], []
     for rid, d in scenes:
         w = struct.unpack_from('<4H', d, 0)
@@ -4038,6 +4041,9 @@ def main(argv):
             continue
         if tag(rid) in cave_scenes.SCENES:    # 지지키 동굴은 cave_scenes.py 가 따로 만든다
             caves.append((tag(rid), w))
+            continue
+        if tag(rid) in jijiki_road.SCENES:    # 지지키산길은 jijiki_road.py 가 따로 만든다
+            jijiki.append((tag(rid), w))
             continue
         if tag(rid) in aiton_scenes.SCENES:    # 아이톤 동굴은 aiton_scenes.py 가 따로 만든다
             aitons.append((tag(rid), w))
@@ -4965,6 +4971,10 @@ def main(argv):
     cave_lines, cave_report = cave_scenes.build(sys.modules[__name__], O, N, out, caves)
     lines += cave_lines
     report += cave_report
+    # 타일셋 488 에 턱 테두리를 더하므로 같은 타일셋을 쓰는 cave_scenes 뒤에 둔다
+    jijiki_lines, jijiki_report = jijiki_road.build(sys.modules[__name__], O, N, out, jijiki)
+    lines += jijiki_lines
+    report += jijiki_report
     aiton_lines, aiton_report = aiton_scenes.build(sys.modules[__name__], O, N, out, aitons)
     lines += aiton_lines
     report += aiton_report

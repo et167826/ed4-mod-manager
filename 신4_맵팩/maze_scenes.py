@@ -25,6 +25,8 @@ GRASS_AT, BRICK_AT = 0x106, 0x10a         # 4×4 칸 무늬의 왼쪽 위 타일
 VOID, BLACK = 0x3f, {0x07}                # 허공은 비워 두고 엔진이 신4 의 흐르는 허공(효과 종류 24)을 비춘다. 성 안의 어둠은 검정
 SUNK = {0x5e, 0x5f}
 DOORWAY = {0x45, 0x55}                    # 성문 안의 어두워지는 벽돌 바닥: 신4 는 그늘만 있어 벽돌 무늬 위에 얹는다
+SIDE_WALL = {0xc0: -1, 0xc2: 1}          # 밑 레이어 없이 놓인 옆벽 → 빈 픽셀이 있는 쪽. 그쪽이 땅이면 땅을 이어 깐다
+GATE_TOP = {0xd0, 0xd2, 0xe3, 0xe5}      # 성문 둘레의 윗돌: 돌 사이로 비치는 것은 성 안의 어둠
 LINTEL, WALL_TOP = 0xe4, 0xd1             # 성문 위 가운데 돌: 신4 에는 빈 자리 표시라 옆 벽 윗면으로 그린다
 PORTAL = {r << 4 | c for r in range(4) for c in (8, 9, 0xa, 0xb)}
 # 가운데 네 칸은 구슬 색마다 따로 있다: 구4 타일 → (신4 타일, 구슬 색)
@@ -38,13 +40,17 @@ class Painter:
     def __init__(self, old, new, comp):
         self.old, self.new, self.comp = old, new.astype(float), comp
         self.full = (old[..., 3] > 0).all((1, 2))
+        # 신4 그림에 빈 픽셀이 있는 타일(성벽 윗돌의 톱니 등)은 구4 에서 꽉 찬 타일이라도 밑 레이어가 비친다
+        self.cover = self.full & (new[:len(old), ..., 3] == 255).all((1, 2))
+        self.cover[[VOID, GRASS, BRICK, LINTEL, *BLACK, *DOORWAY]] = True
+        self.cover[[t for t in PORTAL | set(ORB) if self.full[t]]] = True
         self.orb = self.orb_pixels()
 
     def layers(self, v):
-        """구4 칸 값의 타일들(아래부터). 불투명한 타일 밑은 뺀다."""
+        """구4 칸 값의 타일들(아래부터). 신4 그림으로 다 덮이는 밑은 뺀다."""
         if v >= 0x8000:
             row = [int(t) for t in self.comp[(v >> 6) & 0x1ff][:14] if t]
-            at = max((l for l, t in enumerate(row) if self.full[t]), default=0)
+            at = max((l for l, t in enumerate(row) if self.cover[t]), default=0)
             return row[at:]
         return [] if v >= 0x4000 else [(v >> 6) & 0xff]
 
@@ -93,6 +99,8 @@ class Painter:
                 p[:4, :, 3] = 0
                 self.over(out, p)
             else:
+                if t in GATE_TOP:
+                    out[:] = 0, 0, 0, 255
                 self.over(out, self.new[t])
         return out.clip(0, 255)
 
@@ -137,7 +145,10 @@ def build(M, O, N, out, scene_recs):
     rec = np.stack([o] + [np.full((H, W), NONE)] * 3 + [np.full((H, W), AT_CELL)], -1)
     for y in range(H):
         for x in range(W):
-            t = tile(paint.paint(paint.layers(int(o[y, x])), x, y))
+            row = paint.layers(int(o[y, x]))
+            if len(row) == 1 and row[0] in SIDE_WALL:
+                row = [b for b in paint.layers(int(o[y, x + SIDE_WALL[row[0]]]))[:1] if b in (GRASS, BRICK)] + row
+            t = tile(paint.paint(row, x, y))
             rec[y, x, 2] = sheet.same(t, flag(t))
     # 스크립트가 맵에 없던 칸 값을 놓으면 그 번호의 타일(앞 256 장)이나 합성(다음 512 장)으로 그린다
     for k in range(1, 768):

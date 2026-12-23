@@ -258,8 +258,7 @@ SEED = 22
 BRIDGE_COLS, DECK_TOP, DECK_END = slice(12, 17), 7, 16      # 바닥이 시작하는 줄, 남쪽 기둥 밑이 놓이는 줄
 BROOK_ROWS = slice(9, 16)                                   # 다리 밑으로 개울이 지나는 줄
 CREEK, BANK, PATH = 6, 7, 8                                 # 땅 높이: 개울 바닥, 남쪽 기슭, 다리로 이어지는 길
-LOG_ROW, LOG = 18, (0x104, 0x105, 0x105, 0x106)             # 구4 의 통나무 자리(17~20 칸)
-LOG_COL = 17
+LOG_ROW, LOG_COL, LOG = 18, 17, 4                           # 구4 의 통나무 자리(줄, 왼쪽 칸, 너비). 신4 에는 풀밭에 쓰러진 통나무가 없다
 SINK_SLOT, SINK = 18, 7 * 16                                               # 개울에 선 인물의 발이 잠기는 높이와 그 물의 진하기(32 가운데). 그 진하기의 슬롯에 같은 물을 한 번 더 건다
 
 
@@ -296,7 +295,7 @@ J.K = Pass()
 
 
 def brook(pics, info, height, comp):
-    """개울 바닥에 신4 물을 깔고, 그 위에 다리와 통나무를 놓는다."""
+    """개울 바닥에 신4 물을 깔고, 그 위에 다리를, 통나무 자리에 바위와 풀숲을 놓는다."""
     floor, main, top, depth = pics
     h, w = floor.shape
     yy, xx = np.mgrid[:h, :w]
@@ -334,9 +333,17 @@ def brook(pics, info, height, comp):
     for x in (BRIDGE_COLS.start, BRIDGE_COLS.stop - 1):
         top[DECK_TOP:DECK_END + 1, x] = [MOVED[k] for k in (0x180, 0x190, *[0x191] * (DECK_END - DECK_TOP - 5), 0x1a0, 0x1b0, 0x1c0, 0x181)]
         depth[DECK_END, x] = R.FLAT
-    at = np.s_[LOG_ROW, LOG_COL:LOG_COL + len(LOG)]
-    branch = np.isin(top[at], list(DEAD.values()) + list(GREEN.values()))
-    main[at], top[at], depth[at] = LOG, np.where(branch, top[at], R.NONE), np.where(branch, depth[at], R.FLAT)
+    # 통나무 자리: 바위와 풀숲. 옆 나무의 가지가 겹친 칸은 가지 밑에 그린다
+    old = np.s_[LOG_ROW - 2:LOG_ROW + 1, LOG_COL:LOG_COL + LOG + 1]
+    top[old][np.isin(top[old], [*U.B.BUSH.values(), U.STONES[0]])] = R.NONE
+    main[old][main[old] == U.STONES[0]] = 1
+    for cells, x in ((U.ROCK, LOG_COL), ({(dx, dy - 1): k for (dx, dy), k in U.B.BUSH.items()}, LOG_COL + 2)):
+        for (dx, dy), k in cells.items():
+            at = LOG_ROW + dy, x + dx
+            if top[at] == R.NONE:
+                top[at], depth[at] = k, BANK + 1 - dy
+            else:
+                main[at] = k
 
 
 def pass_(M, O, N, out, wd, infos=None):
@@ -353,7 +360,7 @@ def pass_(M, O, N, out, wd, infos=None):
         at = np.s_[y - y0, x - x0:x - x0 + 2]
         stand[at] = np.maximum(stand[at], z - 1)
     high = np.where(go, np.minimum(highest[box], stand), highest[box])
-    high[LOG_ROW - 1:LOG_ROW + 1, LOG_COL:LOG_COL + len(LOG)] = BANK
+    high[LOG_ROW - 1:LOG_ROW + 1, LOG_COL:LOG_COL + LOG] = BANK
     cells = J.blank(walk)
     pics, info = J.paint(go, body, low, high, v[box], '', ENDS, np.random.default_rng([94, SEED]), things=THINGS, low_road=9)
     top, depth = pics[2:]

@@ -2,7 +2,7 @@
 
 벽·턱·바닥은 cave_scenes 의 규칙 그대로이고, 여기서는 신4 톨카스 배치에 있는 것만 더한다.
   - 막힌 칸을 메우는 것: 벽에서 흘러내린 회색 돌무더기(신4 톨카스 배치에는 cave_scenes 의 갈색 바위·종유석이 없다)
-  - 구덩이: 막힌 칸에만. 뒤쪽은 안벽(5·6·7), 옆과 앞은 바깥 칸에 얹는 테두리 줄
+  - 구덩이: 막힌 칸에만. 뒤쪽은 안벽(5·6·7), 옆은 바깥 칸의 테두리 줄, 앞은 어둠과 테두리의 합성 칸
   - 말뚝에 밧줄을 맨 울타리, 통, 상자
   - 입구 산길: 마른 나무와 절벽 색의 작은 돌
 """
@@ -109,9 +109,12 @@ FADE = {0x60: (0x102, 0x18d), 0x61: (0x101, 0x18c), 0x62: (0x100, 0x18b), 0x63: 
 
 
 def holes(d, go, pit):
-    """구덩이 하나. d = 장식 칸, go = 갈 수 있는 칸인가, pit = {(x, y)}."""
+    """구덩이 하나. d = 장식 칸, go = 갈 수 있는 칸인가, pit = {(x, y)}. 신4 배치 289·290·403 의 타일 순서:
+    뒤쪽은 안벽(5·6·7)과 그 밑의 흐려지는 줄(15·17), 앞쪽 모서리는 비스듬한 합성 칸(어둠 + 테두리), 앞변은 바깥 줄의 합성 칸 8d.
+    합성 칸은 테두리 바깥의 어둠을 비워 바닥이 보인다."""
     floor, main, top, depth = (d[..., i] for i in (1, 2, 3, 4))
-    ledge = {0x36, 0xa5, 0xa6, 0xa7, 0xb5, 0xb7, 0x45, 0x47, 0x55, 0x57, 0x69, 0x83, 0x84, 0x93, 0x94}
+    front, dot = C | 0x8d, {0x83, 0x84, 0x93, 0x94}
+    ledge = {0x36, 0xa5, 0xa6, 0xa7, 0xb5, 0xb7, 0x45, 0x47, 0x55, 0x57, 0x69, front} | dot
     hole = np.zeros((H, W), bool)
     for x, y in pit:
         assert not go[y, x], ('구덩이가 길에', x, y)
@@ -119,53 +122,66 @@ def holes(d, go, pit):
     wall = main >= C
     out = ~hole & ~wall                     # 테두리를 그릴 바깥 바닥
 
+    def is_out(x, y):
+        return 0 <= x < W and 0 <= y < H and bool(out[y, x])
+
     def line(y, x, k):
         """바깥 바닥의 테두리 줄. 이미 줄이 있으면 겹친다."""
-        dot = {0x83, 0x84, 0x93, 0x94}
         if main[y, x] in CAVE.pebbles or main[y, x] < 0x100 and floor[y, x] & ~0x33 != CAVE.patch and (
                 main[y, x] not in ledge or main[y, x] in dot and k not in dot):
             main[y, x] = k
         elif top[y, x] == NONE:
-            top[y, x], depth[y, x] = k, FLAT
+            top[y, x], depth[y, x] = 0x69 if k == front else k, FLAT
+    lip = out | (main >= C) & (main <= C + 2)       # 벽의 위쪽 테두리 칸도 옆에서는 바깥 바닥이다
+
+    def beside(x, y):
+        return 0 <= x < W and bool(lip[y, x])
+    back = {}                               # 칸 → 그 칸의 안벽 타일
     for x, y in sorted(pit, key=lambda p: (p[1], p[0])):
-        n, s, w, e = ((x, y - 1), (x, y + 1), (x - 1, y), (x + 1, y))
-        on = [0 <= i < W and 0 <= j < H and bool(out[j, i]) for i, j in (n, s, w, e)]
-        up2 = (x, y - 1) in pit and not (x, y - 2) in pit
+        n, s, w, e = is_out(x, y - 1), is_out(x, y + 1), beside(x - 1, y), beside(x + 1, y)
+        ground = CAVE.base + x % 4 + y % 4 * 16
         if top[y, x] == HOLE:
             top[y, x] = NONE
-        floor[y, x], main[y, x] = HOLE, 1
-        if on[0]:                           # 안벽
-            k = 5 if on[2] else 7 if on[3] else 6
-            floor[y, x], main[y, x] = CAVE.base + x % 4 + y % 4 * 16 if k != 6 else HOLE, k
-            if k == 6:
-                line(y - 1, x, 0x36)
+        rim = int(main[y + 1, x]) if y + 1 < H and wall[y + 1, x] else 0
+        # 앞을 막은 벽의 위쪽 테두리: 구덩이의 끝이면 비스듬히, 아니면 어둠 위에 얹는다
+        if rim in (C, C + 1, C + 2):
+            if rim == C and (w or is_out(x - 1, y + 1)):
+                main[y + 1, x] = C | 0xb3
+            elif rim == C + 2 and (e or is_out(x + 1, y + 1)):
+                main[y + 1, x] = C | 0xb4
+            elif w or e:
+                s = True
             else:
-                line(y - 1, x, 0x84 if k == 7 else 0x83)
-        elif y and int(main[y - 1, x]) - C in FADE:
-            main[y - 1, x], main[y, x] = FADE[int(main[y - 1, x]) - C]
-        elif up2:
-            main[y, x] = 0x16
-        ground = CAVE.base + x % 4 + y % 4 * 16
-        if on[1] and not on[0] and on[3] and not on[2] and top[y, x] == NONE and top[y, x + 1] == NONE:
-            floor[y, x], main[y, x] = ground, 0x121                     # 앞쪽 오른 모서리는 비스듬히
-            continue
-        if on[1] and not on[0] and on[2] and not on[3] and top[y, x] == NONE and top[y, x - 1] == NONE:
-            floor[y, x], main[y, x], top[y, x], depth[y, x] = ground, 0xb7, 0x45, FLAT
-            continue
-        if not on[0]:
-            if on[2]:
+                main[y + 1, x] = rim + 0xf0
+        floor[y, x], main[y, x] = HOLE, 1
+        if n:                               # 안벽
+            k = back[x, y] = 5 if w else 7 if e else 6
+            main[y, x] = k
+            if k != 6:
+                floor[y, x] = ground
+            line(y - 1, x, {5: 0x83, 6: 0x36, 7: 0x84}[k])
+        else:
+            above = back.get((x, y - 1))
+            if y and int(main[y - 1, x]) - C in FADE:
+                main[y - 1, x], main[y, x] = FADE[int(main[y - 1, x]) - C]
+            elif above in (5, 7):
+                main[y, x] = above + 0x10
+            if s and w != e:                # 앞쪽 모서리
+                floor[y, x] = ground
+                main[y, x] = C | ((0x7c if above == 5 else 0x7f) if w else 0x7e if above == 7 else 0x6f)
+                if is_out(x, y + 1):
+                    line(y + 1, x, 0x93 if w else 0x94)
+                continue
+            if w:
                 line(y, x - 1, 0x55)
-            if on[3]:
+            if e:
                 line(y, x + 1, 0x57)
-        if on[1]:
-            line(y + 1, x, 0x69)
-            if on[2] and out[y + 1, x - 1]:
+        if is_out(x, y + 1):
+            line(y + 1, x, front)
+            if w and is_out(x - 1, y + 1):
                 line(y + 1, x - 1, 0x93)
-            if on[3] and out[y + 1, x + 1]:
+            if e and is_out(x + 1, y + 1):
                 line(y + 1, x + 1, 0x94)
-    # 구덩이 앞을 막은 벽의 위쪽 테두리는 어둠 위에 얹는다
-    for y, x in zip(*np.nonzero((main >= C) & (main <= C + 2) & shift(hole, 0, 1))):
-        main[y, x] += 0xf0
 
 
 def dress(d, look, go, plan, x0, y0, w, h):

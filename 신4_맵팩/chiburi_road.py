@@ -487,6 +487,23 @@ class Painter(K.Painter):
                     got.append((x, y))
                     break
 
+    def grounded(self):
+        """밑동 한쪽이 절벽 앞면 가운데에 걸려 공중에 떠 보이는 바위는 빼고, 막힌 칸의 밑동 자리에 작은 돌을 둔다."""
+        face, rim, top = self.face > 0, self.rim, self.top
+        for a in [a for a in self.placed if a[0] == 'rock']:
+            _, x, y = a
+            if not any(face[y + 1, i] and face[y + 2, i] or 0x30 <= rim[y + 1, i] <= 0x32 for i in (x, x + 1)):
+                continue
+            self.placed.remove(a)
+            for (dx, dy), k in ROCK.items():
+                at = y + dy, x + dx
+                if top[at] == k:
+                    stone = dy and self.rest[at]
+                    top[at] = STONES[(x + y) % 2] if stone else NONE
+                    self.depth[at] = self.ground + 1 if stone else FLAT
+                elif self.main[at] == k:        # 밑동 줄이 칸 층에 든 것
+                    self.main[at] = STONES[(x + y) % 2]
+
     def astride(self, free, put, no):
         """물릴 두께가 없어 곧게 남은 절벽 테두리에는 바위를 걸쳐 끊는다. 길이 없는 화면 끝에서는 바위가 잘려도 된다."""
         t, wall, view = self.t, self.wall, self.inside
@@ -511,6 +528,7 @@ class Painter(K.Painter):
         self.ground_tiles()
         self.cliffs()
         self.objects()
+        self.grounded()
         return self
 
 

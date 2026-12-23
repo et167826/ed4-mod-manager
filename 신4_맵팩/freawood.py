@@ -26,6 +26,7 @@ from road_scenes import FLAT, H, KEEP_OLD, NONE, W, ring, shift
 
 SCENE, TILES, COMP = 'J#46', 498, 157
 SEED = 45
+WAVE = 45         # 큰 물결의 난수
 # 바닥 4×4 무늬의 첫 타일
 MOSS, TRACK, GRASS = 0x84, 0xc0, 0xc4
 MOSS_RING, TRACK_RING, SOIL = 0xd8, 0x08, 0x8015
@@ -46,11 +47,12 @@ def block(rows, x0, y0):
     return {(x + x0, y + y0): t for y, r in enumerate(rows) for x, t in enumerate(r) if t}
 
 
-# 나무: 기준은 밑동 가운데 아래 칸
+# 나무: 기준은 밑동 가운데 아래 칸. TRUNK = 큰 나무 밑동의 두 장이 겹치는 칸(빈 번호에 만든다)
+TRUNK = 0x1c4
 ROOT = [[0x4c, 0x4d, 0x4e, 0x4f], [0x5c, 0x5d, 0x5e]]
 TREES = dict(
-    big={**block([[0, 0, 0x102, 0x103, 0x104], *([0x110 + 16 * j + i if 0x110 + 16 * j + i not in (0x110, 0x116, 0x126, 0x140) else 0 for i in range(7)] for j in range(4))], -3, -6),
-         **block([ROOT[0] + [0x155], ROOT[1]], -1, -1)},
+    big={**block([[0, 0, 0x102, 0x103, 0x104], *([0x110 + 16 * j + i if 0x110 + 16 * j + i not in (0x110, 0x116, 0x126, 0x140) else 0 for i in range(7)] for j in range(4))], -2, -6),
+         **block([ROOT[0] + [0x155], ROOT[1]], -1, -1), (2, -1): TRUNK},
     small={**block([[0x107 + 16 * j + i if 0x107 + 16 * j + i not in (0x107, 0x137) else 0 for i in range(5)] for j in range(4)], -2, -5), **block(ROOT, -1, -1)},
     dead={**block([[0, 0xd, 0xe, 0xf], [0x1c, 0x1d, 0x1e, 0x1f], [0x2c, 0x2d, 0x2e, 0x2f], [0, 0x3d, 0x3e, 0x3f]], -1, -5), **block(ROOT, -1, -1)})
 FOOT = ((-1, 0), (0, 0), (1, 0), (0, -1))
@@ -61,7 +63,7 @@ K_RIM = {K.RIM[a]: RIM[b] for a, b in ((0x5a, 0x30), (0x5b, 0x31), (0x3a, 0x32),
 K_RIM |= {a: RIM[b] for a, b in zip((K.BACK_W, K.BACK_N, K.BACK_E, K.BACK_IN_W, K.BACK_IN_E), (0x10, 0x11, 0x12, 0x13, 0x14))}
 SPARE = (0x33c, 0x33d, 0x33e, 0x33f, 0x34c, 0x34d, 0x34e, 0x34f, 0x35c, 0x35d, 0x35e, 0x35f, 0x36c, 0x36d, 0x36e, 0x36f, 0x37c, 0x37d, 0x37e, 0x37f, 0x38c, 0x38d, 0x38e, 0x38f, 0x39c, 0x39d,
          0x39e, 0x39f, 0x3ac, 0x3ad, 0x3ae, 0x3af, 0x3bc, 0x3bd, 0x3be, 0x3bf, 0x3cc, 0x3dc, 0x3ec, 0x3fc, 0x147, 0x148, 0x149, 0x14a, 0x14b, 0x157, 0x158, 0x159, 0x15a, 0x15b, 0x162, 0x163,
-         0x16a, 0x16b, 0x16c, 0x173, 0x183, 0x193, 0x194, 0x195, 0x196, 0x1a2, 0x1a3, 0x1a4, 0x1a6, 0x1b2, 0x1b3, 0x1b4, 0x1b6, 0x1c0, 0x1c1, 0x1c2, 0x1c3, 0x1c4, 0x1c6, 0x1c7, 0x1c8, 0x1c9)
+         0x16a, 0x16b, 0x16c, 0x173, 0x183, 0x193, 0x194, 0x195, 0x196, 0x1a2, 0x1a3, 0x1a4, 0x1a6, 0x1b2, 0x1b3, 0x1b4, 0x1b6, 0x1c0, 0x1c1, 0x1c2, 0x1c3)
 MIRROR = dict(zip(sorted({k for t in TREES.values() for k in t.values()}), SPARE))     # 좌우로 뒤집은 나무
 TREES |= {k + '_m': {(-x, y): MIRROR[t] for (x, y), t in v.items()} for k, v in list(TREES.items())}
 # 한 칸 너비로 내민 수관(위로, 아래로, 왼쪽으로, 오른쪽으로): 모서리 두 장을 반씩 붙인다
@@ -72,26 +74,25 @@ EXIT = dict(L=(0, 7), R=(31, 7), U=(16, 0), D=(16, 15))         # 흙길이 변�
 KNOLL = {(10, 1): (15, 23, 19, 23), (9, 4): (15, 20, 0, 0), (10, 8): (15, 23, 15, 20), (5, 11): (18, 23, 0, 0), (5, 13): (15, 23, 21, 23)}
 # 길 가운데의 막힌 자리에 선 나무: 방 → (밑동 x, y, 종류). 같은 화면을 쓰는 방마다 다르게 한다
 THINGS = {
-    (10, 0): ((17, 6, 'small'), (18, 9, 'dead_m'), (13, 10, 'small_m'), (10, 9, 'dead')),
+    (10, 0): ((15, 6, 'small'), (18, 9, 'dead'), (12, 10, 'dead_m')),
     (9, 3): ((16, 9, 'small'), (4, 12, 'big')), (8, 6): ((15, 9, 'dead_m'), (4, 12, 'small_m')), (7, 8): ((15, 9, 'big_m'), (4, 12, 'dead')), (5, 9): ((16, 9, 'small_m'), (4, 12, 'dead_m')),
-    (9, 4): ((22, 4, 'small'), (22, 9, 'dead')), (5, 11): ((16, 9, 'small'), (22, 4, 'dead')),
+    (9, 4): ((20, 4, 'small'), (22, 9, 'dead')), (5, 11): ((16, 9, 'small'), (22, 4, 'dead')),
     (10, 1): ((22, 4, 'dead_m'),), (10, 8): ((22, 4, 'small_m'),), (5, 13): ((21, 4, 'small'),),
-    (9, 6): ((16, 7, 'dead'), (19, 9, 'small')), (7, 9): ((15, 8, 'big'),),
+    (9, 6): ((15, 7, 'dead_m'), (19, 9, 'small')), (7, 9): ((15, 8, 'big'),),
     (6, 9): ((26, 5, 'small_m'), (19, 6, 'dead'), (14, 10, 'big')), (6, 12): ((26, 5, 'dead_m'), (19, 6, 'small'), (14, 10, 'dead')),
-    (9, 10): ((18, 7, 'big_m'), (12, 10, 'dead'), (14, 10, 'small'), (23, 10, 'small_m')), (7, 12): ((17, 7, 'small'), (12, 10, 'small_m'), (15, 10, 'dead_m'), (23, 10, 'big')),
-    (8, 10): ((22, 8, 'small_m'), (15, 9, 'dead'), (18, 11, 'small'))}
+    (9, 10): ((19, 8, 'dead_m'), (14, 11, 'big_m'), (24, 10, 'small')), (7, 12): ((18, 8, 'small_m'), (12, 11, 'big'), (22, 10, 'dead')),
+    (8, 10): ((22, 8, 'small'), (15, 9, 'small_m'), (18, 11, 'dead'))}
 
 
 # 곧게 이어지는 턱 테두리를 끊는 키 큰 풀: 방 → 왼쪽 위 칸들. 테두리 위에 얹는다
-TUSSOCK = {(4, 15): ((19, 3),), (10, 6): ((11, 5), (15, 5)), (10, 3): ((13, 4),), (8, 8): ((14, 4),), (10, 10): ((12, 4),), (8, 12): ((13, 5),), (5, 15): ((14, 5),)}
+TUSSOCK = {(4, 15): ((19, 3),), (10, 6): ((11, 5), (15, 5)), (10, 3): ((13, 4),), (8, 8): ((14, 4),), (10, 10): ((12, 4),), (8, 10): ((11, 7),), (8, 12): ((13, 5),), (5, 15): ((14, 5),)}
 TUSSOCK_TILES = {(i, j): 5 + i + 16 * j for i in range(3) for j in range(2)}
 
 
 # 수관을 내밀지 않는 자리(이벤트 인물이 서는 곳): 방 → (x0, y0, x1, y1)
-OPEN = {(10, 6): (9, 0, 25, 11)}
-# 바닥이 한 단 꺼진 골: 방 → (첫 칸 x, 끝 칸 x, 막힌 첫 줄 y). 고원이 그 앞을 막지 않고 골이 수관 밑으로 이어진다
-GULLY = {(4, 15): ((8, 12, 10), (16, 21, 9), (20, 21, 8), (22, 22, 9), (23, 24, 12))}
-RIDGE = {(4, 15): ((13, 10, 15, 11), (5, 10, 7, 10))}       # 수관이 물러나는 자리(x0, y0, x1, y1)
+OPEN = {(10, 6): (9, 0, 25, 11), (4, 15): (5, 7, 23, 15)}
+# 길 남쪽의 낭떠러지: 방 → (첫 칸 x, 칸마다 그 밑으로 보이는 숲의 우듬지가 시작하는 줄). 걷는 땅 끝의 테두리에서 바위벽이 바로 떨어진다
+CLIFF = {(4, 15): (5, (12, 12, 13, 13, 14, 14, 14, 15, 15, 14, 14, 15, 15, 15, 14, 14, 13, 12, 12))}
 # 골의 네모난 귀를 깎는 칸: 방 → (x, 윗땅의 마지막 줄). 그 밑 한 줄이 앞면
 BEVEL = {(4, 15): ((9, 7), (11, 7), (20, 6))}
 SHORT = {0x30: 0x1c7, 0x31: 0x1c8, 0x32: 0x1c9, 0x20: 0x201, 0x22: 0x1c6}         # 밑에 앞면이 없는 테두리, 벽 밑에서 시작하는 옆 테두리(빈 번호)
@@ -108,6 +109,8 @@ class Tiles:
         t = self.sheet
         assert len(MIRROR) == len({k for n in ('big', 'small', 'dead') for k in TREES[n].values()})
         assert not any(t[k][..., 3].any() for k in (*RIM.values(), *MIRROR.values(), *TIP.values()))
+        assert not t[TRUNK][..., 3].any()
+        t[TRUNK] = np.where(t[0x154][..., 3:] > 127, t[0x154], t[0x4f])
         for i, k in RIM.items():
             t[k] = J.bare_rim(t[i], i)
         for i, k in MIRROR.items():
@@ -185,12 +188,6 @@ class Forest:
         self.lo = low
         self.kind, self.lvl, self.d, self.n, self.bank, self.toe = heights(go, low)
         kind, lvl, d, n = self.kind, self.lvl, self.d, self.n
-        for r, boxes in GULLY.items():
-            ox, oy = self.at(r)
-            for x0, x1, y in boxes:
-                if x1 - x0 > 1:
-                    lvl[oy + y:oy + SH, ox + x0 + 1:ox + x1] = lvl[oy + y - 1, ox + x0 + 1:ox + x1].min()
-                    lvl[oy + y:oy + SH, [ox + x0, ox + x1]] = lvl[oy + y - 1, ox + x0]
         for r, at in BEVEL.items():
             ox, oy = self.at(r)
             for x, y in at:
@@ -198,6 +195,16 @@ class Forest:
                 s = oy + y + 1, ox + x
                 kind[s], lvl[s], d[s], n[s] = FACE, lvl[oy + y, ox + x], 1, 1
                 self.toe[s] = not go[s]
+        self.cliff, self.below = np.zeros(go.shape, bool), np.zeros(go.shape, bool)
+        for r, (x0, tops) in CLIFF.items():
+            ox, oy = self.at(r)
+            for x, top in enumerate(tops, x0):
+                y = np.nonzero(go[oy:oy + SH, ox + x])[0].max() + 1
+                if kind[oy + y, ox + x] == FACE and kind[oy + y - 1, ox + x] == TOP and lvl[oy + y - 1, ox + x] < lvl[oy + y, ox + x]:
+                    y += 1
+                s, rows = np.s_[oy + y:oy + SH + 1, ox + x], SH + 1 - y
+                kind[s], lvl[s], d[s], n[s] = FACE, lvl[oy + y - 1, ox + x], np.arange(1, rows + 1), rows + 1
+                self.cliff[s], self.below[oy + top:oy + SH + 1, ox + x] = True, True
 
     @staticmethod
     def at(r):
@@ -208,6 +215,8 @@ class Forest:
 
     def paint(self):
         self.ground()
+        self.drop()
+        self.paths()
         self.canopy()
         self.floors()
         self.things()
@@ -222,7 +231,9 @@ class Forest:
         lab, _ = nd.label(self.no, BOX3)
         small = np.isin(lab, np.nonzero(np.bincount(lab.ravel()) < 120)[0])
         self.middle = small & self.no & ~self.bank
-        t = B.high_ground(self.no & ~self.bank & ~self.middle, 8)
+        big = self.no & ~self.bank & ~self.middle
+        self.waves(big)
+        t = B.high_ground(big & ~self.notch, 8)
         knoll = np.zeros(self.go.shape, bool)
         for r, (x0, x1, l0, l1) in KNOLL.items():
             ox, oy = self.at(r)
@@ -252,201 +263,225 @@ class Forest:
         self.wall = t | (self.face > 0)
         self.middle &= ~self.wall
 
-    def gully(self):
-        """골 앞의 고원을 비우고 둘레의 테두리를 다시 고른다."""
-        self.mouth, self.ridge = np.zeros(self.go.shape, bool), np.zeros(self.go.shape, bool)
-        for r, boxes in GULLY.items():
-            ox, oy = self.at(r)
-            for x0, x1, y in boxes:
-                self.mouth[oy + y:oy + SH, ox + x0:ox + x1 + 1] = True
-                if y < 12:
-                    self.t[oy + y:oy + y + (2 if x1 > x0 else 1), ox + x0:ox + x1 + 1] = False
-        for r, boxes in RIDGE.items():
-            ox, oy = self.at(r)
-            for x0, y0, x1, y1 in boxes:
-                self.ridge[oy + y0:oy + y1 + 1, ox + x0:ox + x1 + 1] = True
-        for p in [p for p in self.tips if self.ridge[p]]:
-            del self.tips[p]
-        rim, _ = Q.rims(self.t & ~self.hill, np.random.default_rng(SEED))
-        for r in GULLY:
-            ox, oy = self.at(r)
-            box = np.s_[oy + 8:oy + SH, ox:ox + SW]
-            self.rim[box] = rim[box]
-        self.wall = self.t | (self.face > 0)
-        self.leaf = self.leaf & ~self.ridge | self.mouth & self.no & ~self.bank
-
-    def hang(self, y, x, dy, dx, wide, deep):
-        """칸 (y, x)를 끝으로 하는 너비 wide 의 수관을 (dy, dx) 쪽의 수관까지 잇는다."""
-        cells = []
-        for c in range(wide):
-            j, i = (y, x + c) if dy else (y + c, x)
-            late = int(self.rng.integers(0, 3)) if wide > 3 and c in (0, wide - 1) else 0       # 넓은 것은 귀를 둥글린다
-            for k in range(late, deep):
-                v, u = j + dy * k, i + dx * k
-                if not self.free[v, u]:
-                    if k < late + 2:
-                        return False
-                    break
-                if k > 1 and self.leaf[v, u] and self.leaf[v - abs(dx), u - abs(dy)] and self.leaf[v + abs(dx), u + abs(dy)]:
-                    break
-                cells.append((v, u))
-        for v, u in cells:
-            self.leaf[v, u] = True
-        return True
-
-    def canopy(self):
-        rng = self.rng
-        near = nd.distance_transform_cdt(self.no, 'chessboard')         # 1 = 길에 붙은 막힌 칸
-        edge = nd.distance_transform_cdt(self.t, 'chessboard')          # 1 = 고원 테두리
-        hill = self.hill
-        field = self.noise(2.0)
-        self.free = free = self.no & ~self.bank & ~self.middle & ~hill
-        rest = free & ~self.wall
-        leaf = self.t & (edge > 1.4 + 1.9 * field) | self.t & (near > 5)
-        leaf |= (self.face > 0) & (field < -1.0)            # 벽 앞으로 늘어진 수관
-        self.leaf = R.opened(leaf & free | rest, 2, 2) & free
-        inside = nd.binary_dilation(self.screen, BOX3)
-        # 고원이 안 들어간 칸은 수관을 늘어뜨려 덮는다
-        self.tips = {}
-        for y, x in zip(*np.nonzero(rest & inside)):
-            if self.leaf[y, x]:
-                continue
-            ways = [(dy, dx) for dy, dx in ((-1, 0), (0, -1), (0, 1), (1, 0)) if free[y + dy, x + dx]]
-            for dy, dx in ways:
-                back = (0, -1) if rng.random() < 0.5 else (-1, 0)
-                if any(self.hang(y - (o if dx else 0), x - (o if dy else 0), dy, dx, 2, 9) for o in back):
-                    break
-            else:
-                for dy, dx in ways:
-                    if self.wall[y + dy, x + dx] or self.leaf[y + dy, x + dx]:
-                        for o in (0, -1):
-                            if self.hang(y + dy + (o if dx else 0), x + dx + (o if dy else 0), dy, dx, 2, 8):
-                                self.tips[y, x] = TIP[-dx, -dy]
-                                break
-                        if (y, x) in self.tips:
-                            break
-        for y, x in zip(*np.nonzero(rest & inside & ~self.leaf)):
-            if (y, x) not in self.tips:
-                for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                    if self.leaf[y + dy, x + dx]:
-                        self.tips[y, x] = TIP[-dx, -dy]
-                        break
-        must = self.leaf & (rest | nd.binary_dilation(rest, BOX3))
-        # 곧게 드러난 벽은 수관을 늘어뜨려 끊고, 곧은 수관은 물린다
-        for _ in range(80):
-            bare = ~self.leaf & inside
-            for a, side, dy, dx, lo, hi in ((self.face >= 0x60, 0, -1, 0, 0, 1), (np.isin(self.rim, (0x30, 0x31, 0x32, 0x34)), 0, -1, 0, -2, 1), (np.isin(self.rim, (0x10, 0x11, 0x12)), 0, 1, 0, 0, 1),
-                                            (self.rim == 0x20, 1, 0, 1, 0, 1), (self.rim == 0x22, 1, 0, -1, 0, 1)):
-                a = a & bare & ~hill
-                for i, p, q in list(runs(a.T if side else a)):
-                    if q - p > 4 and rng.random() < 0.7:
-                        wide = int(rng.choice((2, 3, 4, 5), p=(.1, .25, .35, .3)))
-                        m = int(rng.integers(p + 1, max(q - wide, p + 1) + 1))
-                        out = int(rng.integers(lo, hi))
-                        self.hang(m, i, dy, dx, wide, 9) if side else self.hang(i - out, m, dy, dx, wide, 9)
-            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                a = self.leaf & ~shift(self.leaf, dx, dy) & inside
-                for i, p, q in list(runs(a.T if dx else a)):
-                    if q - p > 4 and rng.random() < 0.6:
-                        wide = int(rng.integers(1, 4))
-                        m = int(rng.integers(p, q - wide + 1))
-                        for k in range(int(rng.integers(1, 3))):
-                            for c in range(wide):
-                                v, u = (m + c, i - dx * k) if dx else (i - dy * k, m + c)
-                                if not must[v, u] and self.t[v, u]:
-                                    self.leaf[v, u] = False
-            self.leaf = R.opened(self.leaf, 2, 2) | must
-        lab, _ = nd.label(self.t & ~self.leaf)      # 수관 속의 작은 구멍은 메운다
-        self.leaf |= (lab > 0) & (np.bincount(lab.ravel())[lab] < 9) & ~nd.binary_dilation(self.go, BOX3) & free
-        lab, _ = nd.label(self.leaf)            # 홀로 떨어진 조각은 뺀다
-        size = np.bincount(lab.ravel())
-        self.leaf &= (size[lab] > 11) | must
-        self.leaf |= self.shade_leaf & self.t
-        if GULLY.keys() & self.rooms.keys():
-            self.gully()
-        self.leaf &= ~self.toe
-        self.middle &= ~self.toe
-        for p in [p for p in self.tips if self.toe[p]]:
-            del self.tips[p]
-        self.rest = rest & ~self.leaf
-        for p in self.tips:
-            self.rest[p] = False
-
-    def overhang(self):
-        """길 가장자리를 덮는 수관. 그 밑으로 들어간 인물은 잎에 가린다. 흙길, 턱, 나무, 바위 언덕, 이벤트 자리는 비운다."""
-        go, no, rng = self.go, self.no, np.random.default_rng([SEED, 7])
-        clear = np.zeros(go.shape, bool)
-        keep = nd.binary_dilation(self.track, BOX3) | nd.binary_dilation((self.step > 0) & go, BOX3)
-        keep |= nd.binary_dilation(self.hill | (self.base > 0), np.ones((7, 5), bool)) | nd.binary_dilation(self.middle, BOX3)
+    def busy(self):
+        """(나무가 차지하는 칸, 수관을 내밀지 않는 이벤트 자리)."""
+        go = self.go
+        tree, clear = np.zeros(go.shape, bool), np.zeros(go.shape, bool)
         for r in self.rooms:
             ox, oy = self.at(r)
             for x, y, sort in THINGS.get(r, ()):
                 for dx, dy in TREES[sort]:
-                    if sort[:4] != 'dead' and abs(dx) > 1 and dy < -1:     # 잎 달린 나무는 우듬지 가가 수관 밑으로 들어가도 된다
-                        continue
-                    keep[oy + y + dy, ox + x + dx] = True
+                    tree[oy + y + dy, ox + x + dx] = True
             if r in OPEN:
                 x0, y0, x1, y1 = OPEN[r]
                 clear[oy + y0:oy + y1 + 1, ox + x0:ox + x1 + 1] = True
-        keep |= clear
-        side = no & ~self.middle & ~self.hill & ~self.bank & ~self.toe
-        far = nd.distance_transform_cdt(~side, 'chessboard')
-        field, gap = R.noise(rng, self.h, self.w, 1.6), R.noise(rng, self.h, self.w, 3.0)
-        q = go & ~keep & (far <= 2.3 + 1.1 * field + 2.4 * self.old_leaf) & (gap > -1.5)
-        q |= go & ~keep & self.old_leaf & (far < 8) & (field > -0.8)
-        solid = side | self.leaf
-        for _ in range(4):
-            q = R.opened(q | solid, 3, 3) & q
-            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):       # 곧은 가장자리는 한 칸씩 먹어 끊는다
-                a = q & ~shift(q | solid, dx, dy)
+        return tree, clear
+
+    def waves(self, big):
+        """큰 물결. swell = 길 쪽으로 서너 칸 나온 큰 수관, bay = 수관이 깊이 물러나는 정도(0~1), notch = 절벽 선을 한두 칸씩 물려 꺾는 칸.
+        흙길은 swell 을 비켜 굽이친다."""
+        go, rng = self.go, np.random.default_rng([SEED, WAVE])
+        tree, clear = self.busy()
+        shut = nd.binary_dilation((self.kind == FACE) & go | tree, BOX3) | nd.binary_dilation(self.middle, np.ones((5, 5), bool)) | clear | self.toe | self.bank | self.middle
+        self.door = np.zeros(go.shape, bool)       # 방과 방이 만나는 데는 늘 트여 있다
+        for r, q in self.rooms.items():
+            ox, oy = self.at(r)
+            for side in R.SIDES[q]:
+                x, y = EXIT[side]
+                m = 3 if side in 'LR' else 2
+                self.door[oy + y - 2:oy + y + (4 if m == 3 else 3), ox + x - m:ox + x + m + 1] = True
+        shut |= self.door & go
+        rough = R.noise(rng, self.h, self.w, 1.0)
+        near = nd.distance_transform_cdt(~go, 'chessboard')
+        self.swell, self.bay, self.notch = np.zeros(go.shape, bool), np.zeros(go.shape), np.zeros(go.shape, bool)
+
+        doors = {r: [EXIT[side] for side in R.SIDES[q]] for r, q in self.rooms.items()}
+
+        def parts():
+            """방마다 첫 문에서 이어지지 않는 문의 수(네 칸 너비, 세 칸 너비로 지나갈 때)."""
+            out = []
+            for wide in (4, 3):
+                free = nd.binary_erosion(go & ~self.swell, np.ones((wide, wide), bool))
+                for r, at in doors.items():
+                    ox, oy = self.at(r)
+                    lab, _ = nd.label(free[oy:oy + SH, ox:ox + SW])
+                    near_door = [set(np.unique(lab[max(y - 3, 0):y + 4, max(x - 3, 0):x + 4])) - {0} for x, y in at]
+                    out.append(sum(not near_door[0] & g for g in near_door))
+            return np.array(out)
+        count = parts()
+        spots = list(zip(*np.nonzero(big & nd.binary_dilation(go, BOX3) & self.screen)))
+        rng.shuffle(spots)
+        tops, bays = [], []
+        far = lambda y, x, ps: min((np.hypot(y - a, x - b) for a, b in ps), default=99)
+        for y, x in spots:
+            if far(y, x, tops) < 8.5:
+                continue
+            size, out = rng.uniform(4, 5.6), rng.uniform(3, 4.6)
+            m = 11
+            box = np.s_[max(y - m, 0):y + m + 1, max(x - m, 0):x + m + 1]
+            gone = np.hypot(self.yy[box] - y, self.xx[box] - x)
+            j, i = np.unravel_index(np.argmin(np.where(near[box] >= size - out, gone, 99)), gone.shape)
+            cy, cx = self.yy[box][j, i], self.xx[box][j, i]
+            d = np.hypot((self.xx[box] - cx) / rng.uniform(1, 1.25), (self.yy[box] - cy) / rng.uniform(.85, 1.1)) + .6 * rough[box]
+            before = self.swell.copy()
+            while size > 3:
+                q = d <= size
+                if not (q & shut[box] & ~big[box]).any() and (q & go[box]).sum() > 9:
+                    self.swell[box] |= q
+                    if (parts() <= count).all():
+                        tops.append((y, x))
+                        break
+                    self.swell[:] = before
+                size -= .4
+        for y, x in spots:
+            if far(y, x, tops) > 5 and far(y, x, bays) > 6:
+                bays.append((y, x))
+                self.bay = np.maximum(self.bay, np.exp(-((self.yy - y) ** 2 + (self.xx - x) ** 2) / 2 / rng.uniform(2.5, 3.6) ** 2))
+        self.tops, self.bays = tops, bays
+        for dy, dx in ((0, 1), (0, -1), (-1, 0), (1, 0)):
+            a = big & shift(go, dx, dy)
+            for i, b, e in list(runs(a.T if dx else a)):
+                c, deep = b, int(rng.integers(0, 3))
+                while e - b > 3 and c < e:
+                    n = int(rng.integers(1, 4)) if deep != 1 else int(rng.integers(1, 3))
+                    for m in range(c, min(c + n, e)):
+                        for k in range(deep):
+                            p = (m, i - dx * k) if dx else (i - dy * k, m)
+                            self.notch[p] = big[p]
+                    c += n
+                    deep = 1 if deep != 1 else int(rng.choice((0, 2)))
+
+    def drop(self):
+        """낭떠러지 자리의 고원을 비우고 둘레의 테두리를 다시 고른다."""
+        self.t &= ~self.cliff
+        rim, _ = Q.rims(self.t & ~self.hill, np.random.default_rng(SEED))
+        for r in CLIFF:
+            ox, oy = self.at(r)
+            box = np.s_[oy + 8:oy + SH, ox:ox + SW]
+            self.rim[box] = rim[box]
+        self.wall = self.t | (self.face > 0)
+        self.bank |= self.cliff
+        self.toe &= ~self.cliff
+        self.middle &= ~(self.cliff | self.toe)
+        self.rest = self.no & ~self.bank & ~self.middle & ~self.hill & ~self.wall & ~self.toe & ~self.notch     # 고원이 안 들어간 막힌 칸
+
+    def canopy(self):
+        """수관: 크기가 다른 둥근 덩이를 막힌 칸에 심어 합친다. 덩이는 고원 안에 머물기도 하고 벽과 길 위로 나오기도 하며, 길 위로 나온 데는 그 밑의 인물을 가린다.
+        흙길, 턱, 나무, 바위 언덕, 이벤트 자리에 닿는 덩이는 자르지 않고 줄인다."""
+        go, rest, rng = self.go, self.rest, np.random.default_rng([SEED, 9])
+        side = self.no & ~self.middle & ~self.hill & ~self.bank & ~self.toe
+        tree, clear = self.busy()
+        hard = self.track | (self.step > 0) & go | self.hill | (self.base > 0) | self.bank | self.toe | self.cliff | self.middle | tree
+        keep = nd.binary_dilation(self.track | (self.step > 0) & go | tree, BOX3) | nd.binary_dilation(self.hill | (self.base > 0), np.ones((5, 5), bool)) | clear | hard
+        keep = (keep | self.door & go) & ~rest
+        near = nd.distance_transform_cdt(~go, 'chessboard').astype(float)
+        mood, rough = R.noise(rng, self.h, self.w, 3.2), R.noise(rng, self.h, self.w, 0.8)
+        old = nd.binary_dilation(self.old_leaf & go, np.ones((5, 5), bool))
+        inside = nd.binary_dilation(self.screen, np.ones((5, 5), bool))
+        leaf = self.t & (near > 6 + 2 * self.bay) | self.swell
+
+        def lump(y, x, size, keep, over):
+            """(y, x) 둘레의 둥근 덩이. 비울 칸에 닿으면 줄이고, 너무 작아지면 없다."""
+            a, b, m = rng.uniform(1, 1.3), rng.uniform(.8, 1), 9
+            box = np.s_[max(y - m, 0):y + m + 1, max(x - m, 0):x + m + 1]
+            far = np.hypot((self.xx[box] - x) / a, (self.yy[box] - y) / b) + .55 * rough[box]
+            while size > 1.7:
+                q = far <= size
+                if (q & keep[box]).sum() <= over * q.sum():
+                    return box, q & ~keep[box]
+                size -= .4
+            return None
+
+        def put(y, x, size, keep=keep, over=.06):
+            got = lump(y, x, min(size, 6.5), keep, over)
+            if got:
+                leaf[got[0]] |= got[1]
+            return got is not None
+        spots = [p for p in zip(*np.nonzero(side & inside & (near < 7)))]
+        rng.shuffle(spots)
+        taken = np.zeros(go.shape, bool)
+        for y, x in spots:
+            if taken[y, x]:
+                continue
+            gap = int(rng.integers(2, 4))
+            taken[y - gap:y + gap + 1, x - gap:x + gap + 1] = True
+            out = 1 + 1.2 * mood[y, x] + rng.uniform(-.8, .8) + old[y, x] - 4.5 * self.bay[y, x]
+            put(y, x, near[y, x] + min(out, 4))
+        # 고원이 안 들어간 막힌 칸은 모두 덮는다
+        for y, x in spots:
+            if rest[y, x] and not leaf[y, x]:
+                put(y, x, rng.uniform(2, 3.2)) or put(y, x, 2.6, hard & ~rest, .3)
+        # 갈 수 있는 땅과의 경계가 곧게 드러난 데는 덩이로 덮어 끊는다
+        for _ in range(12):
+            for dy, dx in ((0, 1), (0, -1), (-1, 0), (1, 0)):
+                a = side & ~self.notch & shift((go | self.notch) & ~leaf, dx, dy) & inside
                 for i, b, e in list(runs(a.T if dx else a)):
-                    if e - b > 3:
-                        m = int(rng.integers(b + 1, e - 1))
-                        for c in range(m, min(m + int(rng.integers(1, 3)), e)):
-                            q[(c, i) if dx else (i, c)] = False
-        lab, _ = nd.label(q, BOX3)
-        q &= np.bincount(lab.ravel())[lab] > 5
-        # 땅을 덮은 잎과 고원의 수관 사이에 드러난 벽과 테두리도 덮는다
-        link = side & nd.binary_dilation(q, np.ones((3, 5), bool))
-        for _ in range(6):
-            link |= side & ~self.leaf & shift(link | q, 0, 1)
-        leaf = self.leaf | q | link & ~clear
-        leaf = R.opened(leaf, 2, 2) | self.leaf
-        lab, _ = nd.label(~leaf & side)         # 수관 속의 작은 흙 구멍은 메운다
-        hole = (lab > 0) & (np.bincount(lab.ravel())[lab] < 16)
-        open_side = np.unique(lab[hole & nd.binary_dilation(go & ~leaf, BOX3)])
-        leaf |= hole & ~clear & ~np.isin(lab, open_side)
-        room = go & ~keep | side & ~clear
-        for _ in range(12):         # 곧은 잎 가장자리에는 두세 칸짜리 잎덩이를 내밀거나 한 줄 물린다
+                    if e - b > (3 if dx else 4):
+                        m, back = int(rng.integers(b + 1, e - 1)), int(rng.integers(0, 3))
+                        y, x = (m, i - dx * back) if dx else (i - dy * back, m)
+                        put(y, x, back + rng.uniform(1.6, 3))
+        room = side | go & ~keep
+        # 한 칸짜리 틈과 작은 흙 구멍을 메운다
+        leaf |= nd.binary_closing(leaf, BOX3) & room
+        lab, _ = nd.label(~leaf & side & ~self.notch)
+        leaf |= (lab > 0) & (np.bincount(lab.ravel())[lab] < 10) & ~keep
+        leaf = R.opened(leaf, 2, 2)
+        for _ in range(12):         # 곧은 잎 가장자리는 한두 칸 내밀거나 물린다
             for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                a = leaf & ~shift(leaf, dx, dy) & self.screen
+                a = leaf & ~shift(leaf, dx, dy) & inside
                 for i, b, e in list(runs(a.T if dx else a)):
-                    if e - b < 5:
+                    if e - b < 4:
                         continue
-                    wide = int(rng.integers(2, 4))
-                    m = int(rng.integers(b + 1, e - wide))
+                    wide = min(int(rng.integers(1, 3)) + (e - b > 5), e - b - 2)
+                    m = int(rng.choice((b, e - wide))) if rng.random() < .6 else int(rng.integers(b + 1, e - wide))
                     out = [(c, i + dx) if dx else (i + dy, c) for c in range(m, m + wide)]
-                    back = [(c, i) if dx else (i, c) for c in range(m, m + wide)]
-                    if all(room[p] for p in out):
+                    cut = [(c, i) if dx else (i, c) for c in range(m, m + wide)]
+                    if wide > 1 and rng.random() < .5 and all(room[p] for p in out):
                         for p in out:
                             leaf[p] = True
-                    elif all(go[p] and leaf[p[0] - dy, p[1] - dx] and leaf[p[0] - 2 * dy, p[1] - 2 * dx] for p in back):
-                        for p in back:
+                    elif all(not rest[p] and leaf[p[0] - dy, p[1] - dx] and leaf[p[0] - 2 * dy, p[1] - 2 * dx] for p in cut):
+                        for p in cut:
                             leaf[p] = False
-        leaf = R.opened(leaf, 2, 2) | self.leaf
+            leaf = R.opened(leaf, 2, 2)
+        for y, x in zip(*np.nonzero(rest & inside & ~nd.binary_dilation(R.opened(leaf, 3, 3), BOX3))):
+            put(y, x, 2.6, hard & ~rest, .3)
+        leaf &= nd.binary_dilation(R.opened(leaf, 3, 3), BOX3) | rest       # 두 칸 너비로 길게 늘어진 가닥은 자른다
+        leaf = R.opened(leaf, 2, 2)
+        lab, _ = nd.label(leaf)
+        leaf &= (np.bincount(lab.ravel())[lab] > 40) | np.isin(lab, np.unique(lab[rest]))
+        # 남은 막힌 칸은 두 칸 너비로 잇고, 그럴 자리가 없으면 반씩 붙인 한 장을 쓴다
+        self.tips = {}
+        for y, x in zip(*np.nonzero(rest & inside)):
+            if leaf[y, x]:
+                continue
+            best = min(((hard[s] & ~rest[s]).any() * 99 + (keep[s] & ~leaf[s]).sum() - 2 * leaf[s].sum() - (rest[s] | self.wall[s]).sum(), k) for k, s in
+                       enumerate(np.s_[y - j:y - j + 2, x - i:x - i + 2] for j in (0, 1) for i in (0, 1)))
+            if best[0] < 50:
+                j, i = divmod(best[1], 2)
+                leaf[y - j:y - j + 2, x - i:x - i + 2] = True
+        lab, _ = nd.label(leaf)         # 따로 떠 있는 작은 덩이는 키 큰 풀로 바꾼다
+        alone = leaf & (np.bincount(lab.ravel())[lab] < 16)
+        leaf &= ~alone
+        self.notch |= alone & rest
+        rest = rest & ~self.notch
+        for y, x in zip(*np.nonzero(rest & inside & ~leaf)):
+            for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if leaf[y + dy, x + dx]:
+                    self.tips[y, x] = TIP[-dx, -dy]
+                    break
+        leaf |= self.shade_leaf & self.t & ~tree | self.below
+        self.rest = rest & ~leaf
+        for p in self.tips:
+            self.rest[p] = False
         self.cover = leaf & go
         self.leaf = leaf
-        for p in [p for p in self.tips if leaf[p]]:
-            del self.tips[p]
-
-    def floors(self):
+    def paths(self):
+        """턱과 흙길."""
         go, wall = self.go, self.wall
-        solid = wall | self.leaf
+        solid = wall | self.rest | self.cliff | self.swell
         step, dark = K.ledges(self.kind, self.lvl, self.d, self.n, wall)
         step = np.where(wall | ~nd.binary_dilation(self.screen, np.ones((9, 9), bool)), 0, step)
         self.step = step
-        far = nd.distance_transform_cdt(~solid, 'chessboard')
-        crest = nd.binary_dilation(step > 0, BOX3)
         track = np.zeros(go.shape, bool)
         bare = go & ~solid & (step == 0)
         plain = nd.binary_erosion(bare, BOX3)
@@ -460,7 +495,30 @@ class Forest:
         broad = R.opened(track, 4, 4)
         track &= ~broad | J.bitten(track, self.rng)
         track = R.drop_small(R.opened(J.rough(track, self.rng), 2, 2), 4) & bare
+        for _ in range(8):          # 흙길의 곧은 가장자리를 굽힌다
+            for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                a = track & ~shift(track, dx, dy) & self.screen
+                for i, b, e in list(runs(a.T if dx else a)):
+                    if e - b < 5:
+                        continue
+                    wide = int(self.rng.integers(2, 4))
+                    m = int(self.rng.integers(b + 1, e - wide))
+                    out = [(c, i + dx) if dx else (i + dy, c) for c in range(m, m + wide)]
+                    if all(plain[p] for p in out):
+                        for p in out:
+                            track[p] = True
+                    else:
+                        cut = [(c, i) if dx else (i, c) for c in range(m, m + wide)]
+                        if all(track[p[0] - k * dy, p[1] - k * dx] for p in cut for k in (1, 2)):
+                            for p in cut:
+                                track[p] = False
+        track = R.opened(track, 2, 2) & bare
         self.track = track
+
+    def floors(self):
+        go, wall, step, track = self.go, self.wall, self.step, self.track
+        far = nd.distance_transform_cdt(~(wall | self.no & self.leaf), 'chessboard')
+        crest = nd.binary_dilation(step > 0, BOX3)
         # 벽 밑과 막다른 데는 밝은 풀, 흙길 둘레는 이끼
         grass = ~wall & (far + self.noise(1.6) * 1.4 < 2.0)
         grass |= ~wall & (self.noise(2.5) > 1.7)
@@ -495,12 +553,18 @@ class Forest:
                         k = K.RIM[i]
             row = 0x60 if self.d[y, x] == self.n[y, x] else 0x40 if self.d[y, x] == 1 and self.n[y, x] > 2 else 0x50
             main[y, x] = row + (1 if beside[y, x] else J.SIDE[k]) if k in J.SIDE else K_RIM[k]
+        for y, x in zip(*np.nonzero(self.cliff)):       # 밝은 앞면 밑은 끝까지 밝은 앞면
+            if main[y, x] == 0x50 and main[y - 1, x] in (0x41, 0x51):
+                main[y, x] = 0x51
         bare = ~hill & ~wall
         for i, k in SHORT.items():
             main[(main == RIM[i]) & (shift(wall, 0, -1) if i in (0x20, 0x22) else shift(bare, 0, 1))] = k
         main = np.where(self.rim > 0, C | (self.rim - 0x0c), main)
+        # 잎 밑에 묻힌 옆 테두리는 이끼로 바꾼다: 잎 사이로 곧은 금이 비치지 않게
+        hid = np.isin(self.rim, (0x20, 0x22)) & self.leaf & shift(self.leaf, 0, 1) & shift(self.leaf, 0, -1)
+        main[hid] = 1
+        self.floor[hid] = MOSS + self.phase[hid]
         self.main = np.where(self.face == 0x66, C | 0x64, np.where(self.face > 0, C | (self.face - 0x0c), main))
-        self.overhang()
         q = self.leaf.copy()
         for p in self.tips:
             q[p] = True
@@ -566,6 +630,13 @@ class Forest:
         rng = self.rng
         clear = self.go & (self.main == 1) & (self.top == NONE) & ~self.track & self.screen
         roomy = clear & ~nd.binary_dilation(self.track | (self.step > 0), BOX3)
+        # 절벽이 물러난 막힌 칸에는 키 큰 풀이 우거진다
+        bush = R.opened(self.notch & ~self.leaf & ~self.wall & (self.main == 1) & (self.top == NONE) & (self.step == 0), 2, 2)
+        for y, x in zip(*np.nonzero(bush)):
+            row = 0 if not bush[y - 1, x] else 2 if not bush[y + 1, x] else 1
+            col = 0 if not bush[y, x - 1] else 2 if not bush[y, x + 1] else 1
+            self.main[y, x] = C | TUFT[row] + col
+        self.bush = bush
         got = []
         for y, x in spots:
             if len(got) >= 26 or any(abs(x - a) + 2 * abs(y - b) < 26 for a, b in got):

@@ -2131,7 +2131,8 @@ LAYOUT_PICTURE_CELLS = {
     'E#1': _SCOTIA_SHIP,
     'E#147': _SCOTIA_SHIP,
     # 출항 장면의 갑판 구멍: 구멍 안 물의 위쪽 그늘(202)
-    'E#8': [((x, 15), 0x30, 0xffff, 0x202) for x in range(77, 83)],
+    # 사슬을 묶는 쇠기둥 넷(ac): 신4 출항 배치 423 의 (84, 22)·(91, 17)·(100, 17)·(107, 22) 자리(MOORS)
+    'E#8': [((x, 15), 0x30, 0xffff, 0x202) for x in range(77, 83)] + [(c, 0xac, 0xffff) for c in ((68, 14), (75, 9), (84, 9), (91, 14))],
     # D#2 서쪽 길 그림자 줄의 술병 둘(34, 48·54): 구4 합성 cb 는 그늘 진 돌바닥 23 위에 술병 1c 라, 신4 에서 회색 블록 위에 술병이
     # 선다. 같은 합성표의 그림자 2 위 술병(합성 da)으로.
     # 그 술병들 왼쪽 그림자(33, 49·50·55): 구4 는 오른쪽이 어두운 돌바닥 23, 신4 배치는 그림자 없는 빈 타일 3. 신4 가 술병
@@ -3605,6 +3606,30 @@ def sea_line(N, out, scene):
     Image.fromarray(np.stack([(c >> s & 31) * 255 // 31 for s in (10, 5, 0)], -1).astype(np.uint8)).save(os.path.join(folder, 'sea.png'))
     Image.fromarray(effect_chips(N, 0xe)[0]).save(os.path.join(folder, 'light.png'))
     return 'spellsea\t%s\t%s' % (scene, '\t'.join(map(str, SEAS[scene])))
+
+
+# 배를 묶은 사슬(효과표 종류 28)이 걸린 장면 → (풀기 시작하는 진행 바이트 0x435 의 값, 사슬 사이의 틱, 푸는 차례의 (x, 고리 수, 잔교 위인지)).
+# 신4 는 키트 출항(배치 423, 잔교는 배치 426)에 있고 x 는 ED4_XP.exe 4c6b50 의 표에서 256 을 뺀 구4 맵 자리. 푸는 간격은 신4 에서는
+# 선원이 걸어가는 시간이라 정해진 값이 없다.
+MOORS = {'E#8': (25, 20, ((1200, 10, 1), (1344, 10, 1), (1456, 15, 0), (1088, 15, 0)))}
+
+
+def moor_line(N, out, scene):
+    """maps.tsv moor 줄과 moor/ 그림: 고리(EFFECT.DAT 3c, 보이는 줄 수 1~16 마다 하나, 짧을수록 어둡게)와 물보라(3d 의 칩을 3e 순서로 이은 5장)."""
+    folder = os.path.join(out, 'moor')
+    os.makedirs(folder, exist_ok=True)
+    links = [c.copy() for c in effect_chips(N, 0x3c)]
+    for k, c in enumerate(links):
+        c[..., :3] = c[..., :3].astype(np.int32) * (32 - (15 - k) * 2) // 32
+        c[k + 1:] = 0
+    Image.fromarray(np.concatenate(links, 1), 'RGBA').save(os.path.join(folder, 'link.png'))
+    chips = list(effect_chips(N, 0x3d))
+    frames = np.frombuffer(N.entry('EFFECT.DAT', 0x3e), '<u2').reshape(-1, 4, 4)[:5]
+    none = np.zeros((16, 16, 4), np.uint8)
+    strip = [chips[f[c, r]] if f[c, r] < len(chips) else none for f in frames for r in (3, 2, 1, 0) for c in range(4)]
+    Image.fromarray(np.concatenate(strip, 1), 'RGBA').save(os.path.join(folder, 'splash.png'))
+    untie, gap, chains = MOORS[scene]
+    return 'moor\t%s\t%d\t%d\t%s' % (scene, untie, gap, ';'.join('%d,%d,%d' % c for c in chains))
 
 
 def gate_line(N, out, scene):
@@ -5156,6 +5181,7 @@ def main(argv):
     lines += [gate_line(N, out, scene) for scene in GATES]
     lines += [pool_line(N, scene) for scene in POOLS]
     lines += [sea_line(N, out, scene) for scene in SEAS]
+    lines += [moor_line(N, out, scene) for scene in MOORS]
 
     # 신4 가 다시 만든 맵: 구4 타일셋마다 색 파일 하나(palette_swap.choose), 장면마다 palette 줄
     palette_report = []

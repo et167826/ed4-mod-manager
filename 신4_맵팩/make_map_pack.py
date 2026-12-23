@@ -99,7 +99,9 @@ import math
 import os
 import struct
 import sys
+import tempfile
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from PIL import Image
@@ -3886,12 +3888,47 @@ class Coverage:
         return float(cover.mean())
 
 
+# 장면을 따로 만드는 파일. 이 차례로 팩에 넣는다: 타일셋 488 은 jijiki_road 가 턱 테두리를 더하므로 cave_scenes 뒤.
+# 파일마다 SCENES(장면 여럿) 또는 SCENE(하나)과 build(M, O, N, 폴더, 장면들)이 있다.
+PARTS = (ship_scenes, road_scenes, baldk_west, cathedral_scenes, king_road, chiburi_road, ult_road, freawood, cave_scenes,
+         jijiki_road, aiton_scenes, tolkas_scenes, pregon_scenes, golda_scenes, bridge_scenes, sewer_scenes, labyrinth_scenes)
+PART_JOBS = 8    # 동시에 만드는 수
+
+
+def part_scenes(part):
+    return part.SCENES if hasattr(part, 'SCENES') else (part.SCENE,)
+
+
+def build_part(k, old_root, lib, recs):
+    """PARTS[k] 를 빈 폴더에 만든다: (maps.tsv 줄, report 줄, {파일 이름: 내용}). 파트끼리는 서로의 파일을 읽지 않는다."""
+    part = PARTS[k]
+    O, N, M = Old(old_root), New(lib), sys.modules[__name__]
+    with tempfile.TemporaryDirectory() as tmp:
+        for d in PACK_DIRS:
+            os.makedirs(os.path.join(tmp, d))
+        lines, report = [], []
+        for r in [recs] if hasattr(part, 'SCENES') else [w for _, w in recs]:
+            l, p = part.build(M, O, N, tmp, r)
+            lines += l
+            report += p
+        files = {}
+        for root, _, names in os.walk(tmp):
+            for name in names:
+                pth = os.path.join(root, name)
+                with open(pth, 'rb') as f:
+                    files[os.path.relpath(pth, tmp)] = f.read()
+    return lines, report, files
+
+
+PACK_DIRS = ('tiles', 'comp', 'floor', 'deco', 'keep')
+
+
 def main(argv):
     old_root, lib, out = argv[:3]
     excluded = set() if '--all' in argv[3:] else EXCLUDED
     if '--exclude' in argv[3:]:
         excluded = set(argv[argv.index('--exclude') + 1].split(','))
-    for d in ('tiles', 'comp', 'floor', 'deco', 'keep'):
+    for d in PACK_DIRS:
         os.makedirs(os.path.join(out, d), exist_ok=True)
     O, N = Old(old_root), New(lib)
     scen = N.scenarios()
@@ -3917,6 +3954,15 @@ def main(argv):
     best_layout = {}
     report = []
     scenes = list(O.scenes())
+    part_of = {t: k for k, part in enumerate(PARTS) for t in part_scenes(part)}
+    part_recs = defaultdict(list)
+    for rid, d in scenes:
+        w = struct.unpack_from('<4H', d, 0)
+        ts_old, cp_old = O.rec(w[2]), O.rec(w[3])
+        if tag(rid) in part_of and ts_old and len(ts_old) >= 0x8000 and cp_old and len(cp_old) >= 512 * 16:
+            part_recs[part_of[tag(rid)]].append((tag(rid), w))
+    pool = ProcessPoolExecutor(PART_JOBS)
+    parts = [pool.submit(build_part, k, old_root, lib, part_recs[k]) for k in range(len(PARTS))]
     for rid, d in scenes:
         w = struct.unpack_from('<4H', d, 0)
         mt = tag(w[0])
@@ -4184,15 +4230,6 @@ def main(argv):
     by_number = defaultdict(dict)    # (타일셋, 합성표) → {(맵, 장식): (장면, 칸 번호, 바닥, 번호로 그리는 칸)}
     agree_cache = {}
     keep_report, clash_report, change_report = [], [], []
-    kings = []
-    chiburi = []
-    ults = []
-    freawoods = []
-    golda = []
-    jijiki = []
-    sewers = []
-    labyrinths = []
-    ships, roads, baldk, cathedral, bridges, caves, aitons, tolkas, pregon = [], [], [], [], [], [], [], [], []
     for rid, d in scenes:
         w = struct.unpack_from('<4H', d, 0)
         mt, tt, ct = tag(w[0]), tag(w[2]), tag(w[3])
@@ -4200,56 +4237,7 @@ def main(argv):
         if not ts_old or len(ts_old) < 0x8000 or not cp_old or len(cp_old) < 512 * 16:
             continue
         bl = best_layout.get(mt)
-        if tag(rid) in ship_scenes.SCENES:    # 배 장면은 ship_scenes.py 가 따로 만든다
-            ships.append((tag(rid), w))
-            continue
-        if tag(rid) in road_scenes.SCENES:    # 석별의 길은 road_scenes.py 가 따로 만든다
-            roads.append((tag(rid), w))
-            continue
-        if tag(rid) == king_road.SCENE:     # 필딘–보른 왕도도로는 king_road.py 가 따로 만든다
-            kings.append(w)
-            continue
-        if tag(rid) == chiburi_road.SCENE:    # 치브리산길은 chiburi_road.py 가 따로 만든다
-            chiburi.append(w)
-            continue
-        if tag(rid) == ult_road.SCENE:    # 울트마을 밖은 ult_road.py 가 따로 만든다
-            ults.append(w)
-            continue
-        if tag(rid) == freawood.SCENE:    # 프레아우드는 freawood.py 가 따로 만든다
-            freawoods.append(w)
-            continue
-        if tag(rid) == baldk_west.SCENE:    # 발크드 서쪽 길은 baldk_west.py 가 따로 만든다
-            baldk.append(w)
-            continue
-        if tag(rid) == cathedral_scenes.SCENE:    # 카테드랄 앞길은 cathedral_scenes.py 가 따로 만든다
-            cathedral.append(w)
-            continue
-        if tag(rid) in cave_scenes.SCENES:    # 지지키 동굴은 cave_scenes.py 가 따로 만든다
-            caves.append((tag(rid), w))
-            continue
-        if tag(rid) in jijiki_road.SCENES:    # 지지키산길은 jijiki_road.py 가 따로 만든다
-            jijiki.append((tag(rid), w))
-            continue
-        if tag(rid) in aiton_scenes.SCENES:    # 아이톤 동굴은 aiton_scenes.py 가 따로 만든다
-            aitons.append((tag(rid), w))
-            continue
-        if tag(rid) in tolkas_scenes.SCENES:    # 톨카스 동굴은 tolkas_scenes.py 가 따로 만든다
-            tolkas.append((tag(rid), w))
-            continue
-        if tag(rid) in pregon_scenes.SCENES:    # 프레곤 동굴은 pregon_scenes.py 가 따로 만든다
-            pregon.append((tag(rid), w))
-            continue
-        if tag(rid) in golda_scenes.SCENES:    # 골다 동굴은 golda_scenes.py 가 따로 만든다
-            golda.append((tag(rid), w))
-            continue
-        if tag(rid) in bridge_scenes.SCENES:    # 보레아스다리·티아다리는 bridge_scenes.py 가 따로 만든다
-            bridges.append((tag(rid), w))
-            continue
-        if tag(rid) in sewer_scenes.SCENES:    # 지하수로는 sewer_scenes.py 가 따로 만든다
-            sewers.append((tag(rid), w))
-            continue
-        if tag(rid) in labyrinth_scenes.SCENES:    # 미궁 입구는 labyrinth_scenes.py 가 따로 만든다
-            labyrinths.append((tag(rid), w))
+        if tag(rid) in part_of:    # PARTS 가 따로 만든다
             continue
         if tag(rid) in excluded:
             report.append((tag(rid), mt, '-', '-', '-', '-', '제외(EXCLUDED)'))
@@ -5151,62 +5139,15 @@ def main(argv):
                        '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-',
                        't%d c%d %s 합성표 일치 %.3f' % (ts, cp, deco, agree[cp])))
 
-    ship_lines, ship_report = ship_scenes.build(sys.modules[__name__], O, N, out, ships)
-    road_lines, road_report = road_scenes.build(sys.modules[__name__], O, N, out, roads)
-    lines += ship_lines + road_lines
-    report += ship_report + road_report
-    for w in baldk:
-        baldk_lines, baldk_report = baldk_west.build(sys.modules[__name__], O, N, out, w)
-        lines += baldk_lines
-        report += baldk_report
-    for w in cathedral:
-        cathedral_lines, cathedral_report = cathedral_scenes.build(sys.modules[__name__], O, N, out, w)
-        lines += cathedral_lines
-        report += cathedral_report
-    for w in kings:
-        king_lines, king_report = king_road.build(sys.modules[__name__], O, N, out, w)
-        lines += king_lines
-        report += king_report
-    for w in chiburi:
-        chiburi_lines, chiburi_report = chiburi_road.build(sys.modules[__name__], O, N, out, w)
-        lines += chiburi_lines
-        report += chiburi_report
-    for w in ults:
-        ult_lines, ult_report = ult_road.build(sys.modules[__name__], O, N, out, w)
-        lines += ult_lines
-        report += ult_report
-    for w in freawoods:
-        freawood_lines, freawood_report = freawood.build(sys.modules[__name__], O, N, out, w)
-        lines += freawood_lines
-        report += freawood_report
-    cave_lines, cave_report = cave_scenes.build(sys.modules[__name__], O, N, out, caves)
-    lines += cave_lines
-    report += cave_report
-    # 타일셋 488 에 턱 테두리를 더하므로 같은 타일셋을 쓰는 cave_scenes 뒤에 둔다
-    jijiki_lines, jijiki_report = jijiki_road.build(sys.modules[__name__], O, N, out, jijiki)
-    lines += jijiki_lines
-    report += jijiki_report
-    aiton_lines, aiton_report = aiton_scenes.build(sys.modules[__name__], O, N, out, aitons)
-    lines += aiton_lines
-    report += aiton_report
-    tolkas_lines, tolkas_report = tolkas_scenes.build(sys.modules[__name__], O, N, out, tolkas)
-    lines += tolkas_lines
-    report += tolkas_report
-    pregon_lines, pregon_report = pregon_scenes.build(sys.modules[__name__], O, N, out, pregon)
-    lines += pregon_lines
-    report += pregon_report
-    golda_lines, golda_report = golda_scenes.build(sys.modules[__name__], O, N, out, golda)
-    lines += golda_lines
-    report += golda_report
-    bridge_lines, bridge_report = bridge_scenes.build(sys.modules[__name__], O, N, out, bridges)
-    lines += bridge_lines
-    report += bridge_report
-    sewer_lines, sewer_report = sewer_scenes.build(sys.modules[__name__], O, N, out, sewers)
-    lines += sewer_lines
-    report += sewer_report
-    labyrinth_lines, labyrinth_report = labyrinth_scenes.build(sys.modules[__name__], O, N, out, labyrinths)
-    lines += labyrinth_lines
-    report += labyrinth_report
+    for job in parts:
+        part_lines, part_report, files = job.result()
+        lines += part_lines
+        report += part_report
+        for name, data in files.items():
+            os.makedirs(os.path.dirname(os.path.join(out, name)), exist_ok=True)
+            with open(os.path.join(out, name), 'wb') as f:
+                f.write(data)
+    pool.shutdown()
     for scene in DARK:
         lines += dark_lines(N, scene)
     lines += torch_lines(N, out)

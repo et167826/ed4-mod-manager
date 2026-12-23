@@ -27,6 +27,7 @@
 !신4_스프라이트팩/shannon_bow_model.py
 !신4_스프라이트팩/madram_stab_model.py
 !신4_스프라이트팩/yuyami_stone_model.py
+!신4_스프라이트팩/maze_beam_model.py
 !신4_스프라이트팩/bed_lutis_model.py
 !신4_스프라이트팩/ed4dec.py
 !신4_전투애니/
@@ -64,6 +65,7 @@
 !신4_맵팩/bridge_scenes.py
 !신4_맵팩/sewer_scenes.py
 !신4_맵팩/labyrinth_scenes.py
+!신4_맵팩/maze_scenes.py
 !신4_맵팩/aiton_scenes.py
 !신4_맵팩/tolkas_scenes.py
 !신4_맵팩/golda_scenes.py

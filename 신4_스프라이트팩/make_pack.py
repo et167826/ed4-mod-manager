@@ -8,6 +8,7 @@
                 obj   <장면> <오브젝트 번호> <모델>   그 오브젝트만 (sheet 보다 앞섬)
   <모델>.png    칩 16x16, 한 줄 16칩, 투명 = 알파 0
   <모델>.frames 한 줄에 프레임 하나 = 16진 u16 16개 (열 c 0..3 왼→오른, 칸 r 0 = 맨 아래, 순서 c*4+r, ffff 빈칸)
+                뒤에 8개가 더 있으면 그 프레임이 대신할 구4 프레임의 가운데 두 열(제 칩 번호와 다를 때)
                 'old k k ...' 줄 = 구4 같은 번호 타일의 그림이 아닌 칩(옛_칩.tsv): 엔진이 그 번호는 구4 타일로 그림
 모델 이름 = CHR_20, 색 대응표를 입힌 것은 CHR_65@sepia·CHR_115@blue.
 """
@@ -262,6 +263,11 @@ for _o in _objs:
     obj[_o] = ('직접', _name)
 import young_miner_model
 _name, _objs = young_miner_model.write(OUT, lambda i: chips_np(res4('CHR#%d' % i)))
+made[_name] = 1
+for _o in _objs:
+    obj[_o] = ('직접', _name)
+import maze_beam_model
+_name, _objs = maze_beam_model.write(OUT, lambda t: chips_np(res4(t)), res4)
 made[_name] = 1
 for _o in _objs:
     obj[_o] = ('직접', _name)

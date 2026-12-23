@@ -34,6 +34,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 보레아스다리·티아다리는 신4 같은 다리의 그림을 구4 자리에 맞춰 옮긴다(bridge_scenes.py).
 필딘·발크드 지하수로는 구4 배치에 신4 하수도 타일을 대응시켜 그린다(sewer_scenes.py).
 노토스 미궁·성스러운 미궁 입구는 구4 배치에 신4 미궁 입구 타일을 깐다(labyrinth_scenes.py).
+시공간미궁은 구4 배치에 신4 시공간미궁 타일을 같은 번호대로 깔고 전송 무늬를 얹는다(maze_scenes.py).
 신4 배치가 구4 와 많이 다른 맵(SAME_MIN, SAME_HEIGHT_MIN)과 신4 가 새로 지은 왕궁(REBUILT)은 팩에서 뺀다.
 
 신4 MAP.DAT (아카이브 3, 시나리오 머리말 w1 = 배치, w2 = 타일셋, w3 = 합성표):
@@ -70,8 +71,9 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
                     wisps/그림.png = 32×32 RGBA
   maps.tsv          fog <구4 장면> <걷히는 플래그 또는 -> <값 8개> <그림>: 맵과 인물 위를 흐르는 안개(배치 효과표 종류 9, 엔진 map_pack.h),
                     fog/그림.png = 256×256 RGBA
+  maps.tsv          void <구4 장면> <이름>: 섬 둘레의 흐르는 허공(배치 효과표 종류 24, 엔진 map_void.h)
   water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
-  water/sea.png, water/sea_pal.png  효과 종류 24(이계 공간)의 빛 그림 256×256(값은 빨강)과 색 512×64(알파 = 불투명도)
+  water/void.png, water/void_pal.png  효과 종류 24(이계 공간)의 빛 그림 256×256(값은 빨강)과 색 512×64(알파 = 불투명도)
   tiles/tNNN.png    타일셋, 16타일씩 한 줄, RGBA
   tiles/tNNN.mask   줄마다 '타일 비트'(16진, 비트 256개 = 64자리, 픽셀 0 이 첫 자리 맨 위 비트): 플래그 0x20 타일의
                     색 비트 15 픽셀(합성 겹치기에서 밑 레이어를 지우는 자리)
@@ -128,6 +130,7 @@ import great_valley  # noqa: E402
 import jijiki_road  # noqa: E402
 import king_road  # noqa: E402
 import labyrinth_scenes  # noqa: E402
+import maze_scenes  # noqa: E402
 import palette_swap  # noqa: E402
 import pregon_scenes  # noqa: E402
 import road_scenes  # noqa: E402
@@ -3927,7 +3930,7 @@ class Coverage:
 # 장면을 따로 만드는 파일. 이 차례로 팩에 넣는다: 타일셋 488 은 jijiki_road 가 턱 테두리를 더하므로 cave_scenes 뒤.
 # 파일마다 SCENES(장면 여럿) 또는 SCENE(하나)과 build(M, O, N, 폴더, 장면들)이 있다.
 PARTS = (ship_scenes, road_scenes, baldk_west, cathedral_scenes, king_road, chiburi_road, ult_road, great_valley, freawood, alte_road, benekia_road, cave_scenes,
-         jijiki_road, aiton_scenes, tolkas_scenes, pregon_scenes, golda_scenes, bridge_scenes, sewer_scenes, labyrinth_scenes)
+         jijiki_road, aiton_scenes, tolkas_scenes, pregon_scenes, golda_scenes, bridge_scenes, sewer_scenes, labyrinth_scenes, maze_scenes)
 PART_JOBS = 8    # 동시에 만드는 수
 
 
@@ -5156,21 +5159,7 @@ def main(argv):
         for l2, k, e in scene_water(ts, cp, bl[1] if bl else None):
             water_line(tag(rid), ts, cp, l2, k, e)
         if scene_sea(ts, cp, bl[1] if bl else None) is not None:
-            if 'sea' not in water_done:
-                sp = sea_pictures(N)
-                if sp is not None:
-                    img, col, alpha = sp
-                    os.makedirs(os.path.join(out, 'water'), exist_ok=True)
-                    Image.fromarray(np.stack([img, img, img], -1), 'RGB').save(os.path.join(out, 'water', 'sea.png'))
-                    c = col.astype(np.int32)
-                    rgba = np.zeros((64, 512, 4), np.uint8)
-                    for i, sh in enumerate((10, 5, 0)):
-                        rgba[..., i] = (((c >> sh) & 31) * 255 + 15) // 31
-                    rgba[..., 3] = (alpha.astype(np.int32) * 255 >> 5)[None, :]
-                    Image.fromarray(rgba, 'RGBA').save(os.path.join(out, 'water', 'sea_pal.png'))
-                    water_done.add('sea')
-            if 'sea' in water_done:
-                lines.append('sea\t%s\tsea' % tag(rid))
+            lines += maze_scenes.void_lines(sys.modules[__name__], N, out, [tag(rid)])
         write_flags(ts)
         report.append((tag(rid), mt, bl[1] if bl else '-', '%.4f' % bl[0] if bl else '-',
                        '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-',

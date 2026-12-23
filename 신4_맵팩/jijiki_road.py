@@ -120,7 +120,7 @@ def ledge_tiles(step, d, n):
     return out
 
 
-def paint(go, body, low, high, cell, sides, ends, rng, joins={}, things=(), low_road=99, fade=()):
+def paint(go, body, low, high, cell, sides, ends, rng, joins={}, things=(), low_road=99, fade=(), terrace=None):
     """한 화면의 (바닥, 칸, 위, 위 깊이)와 검사용 값. high = 보이는 땅의 높이, cell = 구4 칸 높이, low = 칸에 겹치는 인물의 가장 낮은 높이.
     ends = 흙길이 나드는 칸 (y, x), low_road = 흙길이 다니는 가장 높은 땅, fade = 화면 끝에 닿기 전에 흙길이 풀밭으로 사라지는 변."""
     screen = np.pad(np.ones(go.shape, bool), 8)
@@ -141,7 +141,7 @@ def paint(go, body, low, high, cell, sides, ends, rng, joins={}, things=(), low_
     no = ~go
     own = np.zeros((h, w), bool)            # 정해 둔 물건의 자리에는 절벽을 두지 않는다
     for what, x, y in things:
-        own[y + 7 - 1:y + 8 + 2, x + 8:x + 10] = True
+        own[y + 7:y + 9 + (low_road < 99), x + 8:x + 10] = True
     # 나무가 설 자리: 길가의 막힌 칸을 조금 파낸다
     nook, near_go = np.zeros((h, w), bool), nd.binary_dilation(go, np.ones((3, 3), bool))
     picks = [(x, y) for y in range(14, h - 9) for x in range(10, w - 12)]
@@ -216,7 +216,18 @@ def paint(go, body, low, high, cell, sides, ends, rng, joins={}, things=(), low_
     if t2.any():
         t2 = K.ragged(t2, t2, np.zeros((h, w), bool), rng, 500, 0.8)
     t2 = B.high_ground((t2 | ~R.opened(~t2, 1, 3)) & deep | t2 | (B.faces(t2) > 0), 6) if t2.any() else t2      # 세 칸보다 좁은 틈은 메운다
-    t2 = K.seen(t2, screen, 3)
+    if terrace:
+        y0, ends2 = terrace
+        rows = [y for y in range(h) if y0 <= y - 8 < y0 + len(ends2) or y0 == 0 and y < 8 or y0 + len(ends2) == 16 and y >= 24]
+        t2 = np.zeros((h, w), bool)
+        for y in rows:
+            t2[y, :9 + ends2[min(max(y - 8 - y0, 0), len(ends2) - 1)]] = True
+    else:
+        t2 = K.seen(t2, screen, 3)
+        lab, k = nd.label(t2 & screen)      # 네모난 토막은 두지 않는다
+        for i, box in enumerate(nd.find_objects(lab), 1):
+            if (lab[box] == i).mean() > 0.8:
+                t2 &= ~nd.binary_propagation(lab == i, mask=t2)
     r2, f2 = R.rims(t2), B.faces(t2)
     second = np.where(r2 > 0, r2, f2)
     has2 = (second > 0) & (second != 0x21)
@@ -457,7 +468,8 @@ def build(M, O, N, out, scene_recs, infos=None):
                              if s in R.SIDES[q] and (x + (s == 'R'), ry) in rooms}
                     ends = [K.EXIT[s][::-1] for s in R.SIDES[q] if go[K.EXIT[s][1], K.EXIT[s][0]]]
                     fill(cells, x0, y0, (rx, ry), paint(go, body, low, tops[box], v[box], R.SIDES[q], ends, np.random.default_rng([50, rx, ry]), joins,
-                                                       fade='U' if (rx, ry) == CAVE_ROOM else ''))
+                                                       things=ROOM_THINGS.get((rx, ry), ()), fade='U' if (rx, ry) == CAVE_ROOM else '',
+                                                       terrace=TERRACE.get((rx, ry))))
                     if n:
                         save('_%d_%d' % (rx, ry), cells)
                         lines.append('room\t%s\t%d\t%d\t%s_%d_%d' % (name, rx, ry, deco, rx, ry))
@@ -470,4 +482,8 @@ def build(M, O, N, out, scene_recs, infos=None):
     return lines, report
 
 
+# J#50 방마다 나무를 세울 막힌 칸(밑동 왼쪽 아래). 길 한가운데로 나온 자리라 낮은 바위로는 막힌 줄 알기 어렵다
+ROOM_THINGS = {(10, 8): (('dead', 16, 7), ('green', 12, 10)), (14, 9): (('green', 16, 7), ('dead', 12, 10)), (11, 5): (('dead', 20, 13),), (15, 7): (('green', 11, 9),)}
+# 고원 왼쪽에 한 층 더 솟은 땅: (첫 줄, 줄마다 오른쪽 끝 칸). (11, 5) 의 맨 아래와 (11, 6) 의 맨 위는 이어진다
+TERRACE = {(11, 5): (9, (1, 3, 4, 4, 5, 5, 5)), (11, 6): (0, (5, 5, 4, 4, 3, 2, 1)), (14, 8): (4, (1, 3, 4, 5, 5, 4, 3, 1))}
 CAVE_ROOM = (11, 5)             # 위로 동굴 입구 J#59 에 이어지는 방: 그쪽 아래 끝이 풀밭이라 흙길을 먼저 맺는다

@@ -9,11 +9,13 @@
 import numpy as np
 from scipy import ndimage as nd
 
+import cave_ponds
 import cave_scenes as CS
 from road_scenes import NONE, drop_small, opened, pad, shift
 
 C = 0x8000
 CAVE = CS.cave_look(485, (305, 397))
+MIRE = 397                                  # 진흙이 움직이는 배치
 HILL = CS.hill_look(465, (314,))
 HILL.rock, HILL.stone = 0xdb, 0xfb          # 이 타일셋에서 절벽과 색이 맞는 바위(다른 산길의 0x177 은 흙과 같은 색)
 TREE = {(x, y - 5): 16 * y + 0xc + x for y in range(6) for x in range(4) if (x, y) not in ((0, 0), (3, 5))}    # 마른 나무(배치 314). 왼쪽 위 칸은 뒤의 막힌 칸에 돌이 놓이게 비운다
@@ -22,11 +24,11 @@ GRASS, TURF_EDGE = 0xc4, 0xd8               # 산길의 풀 바닥, 풀에 둘�
 
 class Den(CS.Plan):
     """pits = 구덩이마다 {줄: (왼쪽 칸, 오른쪽 칸)}. 모두 막힌 칸이어야 하고 앞뒤 줄까지 바닥 높이가 같아야 한다.
-    rubble = 돌 대신 납작한 돌무더기를 까는 막힌 칸(이벤트 인물이 반쯤 걸쳐 서는 자리)."""
-    def __init__(s, *things, pits=(), rubble=(), **kw):
+    rubble = 돌 대신 납작한 돌무더기를 까는 막힌 칸(이벤트 인물이 반쯤 걸쳐 서는 자리). brink = 곧은 절벽 끝에 얹는 돌."""
+    def __init__(s, *things, pits=(), rubble=(), brink=(), **kw):
         rows = [({(i, 0): CAVE.stone for i in range(b - a + 1)}, a, y) for pit in pits for y, (a, b) in pit.items()]
         super().__init__(list(things) + rows, **kw)
-        s.rubble = rubble
+        s.rubble, s.brink = rubble, brink
         s.pits = {(x, y) for pit in pits for y, (a, b) in pit.items() for x in range(a, b + 1)}
 
 
@@ -41,7 +43,8 @@ HOLE_96_32_W = {39: (102, 103), 40: (100, 104), 41: (100, 103)}
 HOLE_96_32_E = {y: (118, 119) for y in range(40, 44)}
 SCENES = {
     'J#185': (HILL, ((96, 0, 32, 32), ((111, 31), (111, 1))), {(96, 0): Den(
-        (TREE, 108, 16), trees=[(TREE, 124, 10)], mouth=(111, 1), open=[(x, y) for x in (108, 109) for y in (15, 16)])}, {}),
+        (TREE, 108, 16), trees=[(TREE, 124, 10)], mouth=(111, 1), open=[(x, y) for x in (108, 109) for y in (15, 16)],
+        brink=[(96, 8), (96, 12)])}, {}),
     'J#194': (CAVE, ((0, 32, 32, 48), ((15, 79), (15, 33))), {(0, 32): den(
         pits=[{45: (4, 7), 46: (4, 7), 47: (4, 6)}, {46: (23, 25), 47: (23, 25), 48: (23, 25)}],
         glow={(15, 78): C | 0x87, (16, 78): C | 0x13c, (15, 79): C | 0x97, (16, 79): C | 0x14c})}, {}),
@@ -184,6 +187,14 @@ def turf(floor, main, top, wall, mouth, rng):
     floor[grass] = (GRASS + xx % 4 + yy % 4 * 16)[grass]
 
 
+def bubbles(M, N, look, out, scene):
+    """진흙의 움직임: 배치 397 의 효과표 그대로 출렁이는 무늬(슬롯 12, 합성 칸의 b6 자리에 비친다)와 거품(합성 170·180 부터 여덟 장),
+    그리고 낮은 바닥에 선 인물의 발밑 한 칸이 진흙에 잠기는 높이(신4 는 바닥 4·5 에 80, 구4 는 6·7 이라 112)."""
+    lines = cave_ponds.water(M, N, look, out, scene, MIRE)
+    lines.append('sink\t%s\t12\t%d' % (scene, 7 * 16))
+    return lines + ['anim\t%s\t%d\t%d\t%d\t%d\t%d' % (scene, *a) for a in M.layout_anims(N, MIRE)]
+
+
 def build(M, O, N, out, recs):
     """(maps.tsv 줄, report 줄). cave_scenes 의 build 가 화면마다 부르는 paint 뒤에 아이톤의 바닥을 얹는다."""
     shapes = CS.patches(M, N, CAVE)
@@ -191,11 +202,14 @@ def build(M, O, N, out, recs):
     seen = {}
 
     def keep_sides(t, solid, look, rng, fixed):
-        """옆 화면과 이어지는 길목의 벽은 깎지 않는다(두 방의 그림이 변에서 맞는다)."""
+        """옆 화면과 이어지는 길목의 벽은 깎지 않는다(두 방의 그림이 변에서 맞는다). 길이 없는 옆변과 아랫변은 바깥 어둠이 끝까지
+        닫는다: 벽 앞면이나 바닥이 변에 닿으면 그 너머로 굴이 이어지는 것처럼 보인다."""
         go = ~solid[8:-8, 8:-8]
         fixed = fixed.copy()
         for band, on, n in ((fixed[:9], go[0], 3), (fixed[-9:], go[-1], 3), (fixed.T[:9], go[:, 0], 5), (fixed.T[-9:], go[:, -1], 5)):
             band[:, nd.binary_dilation(np.pad(on, 8), iterations=n)] = True
+        fixed[:, :9] = fixed[:, -9:] = True
+        fixed[-9:, 8:-8] |= ~go[-2]
         return ragged(t, solid, look, rng, fixed)
 
     def keep_deck(*a):
@@ -207,6 +221,8 @@ def build(M, O, N, out, recs):
         wall = (main >= C)
         if not look.cave:
             turf(floor, main, top, wall, (plan.mouth[0] - x0, plan.mouth[1] - y0), rng)
+            for x, y in plan.brink:
+                top[y - y0, x - x0] = look.stone
             return floor, main, top, depth
         deck = seen['deck'][8:-8, 8:-8]
         hole = np.zeros(go.shape, bool)
@@ -225,6 +241,10 @@ def build(M, O, N, out, recs):
         return floor, main, top, depth
     CS.paint, CS.ragged, CS.terrace = draw, keep_sides, keep_deck
     try:
-        return CS.build(M, O, N, out, recs, SCENES, '아이톤 동굴(aiton_scenes.py)')
+        lines, report = CS.build(M, O, N, out, recs, SCENES, '아이톤 동굴(aiton_scenes.py)')
     finally:
         CS.paint, CS.ragged, CS.terrace = paint, ragged, terrace
+    for name, _ in recs:
+        if SCENES[name][0].cave:
+            lines += bubbles(M, N, SCENES[name][0], out, name)
+    return lines, report

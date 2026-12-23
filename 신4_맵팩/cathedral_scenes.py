@@ -42,6 +42,9 @@ UNDER = [(b, k) for b in (0x60, 0x62) for k in (0x6b, UPPER[0x6b], RIM[0x5b], RI
 UNDER += [(b, k) for b in (0x10, 0x11, 0x12) for k in (0x6b, RIM[0x77], RIM[0x67])]
 UNDER = dict(zip(UNDER, (0x3d8, 0x3db, 0x3dc, 0x3e3, 0x3e8, 0x3f3, 0x3f8, 0x3ff, 0x1c9, 0x1ca, 0x1cb, 0x1e0, 0x1e1, 0x1e2, 0x1e3, 0x1f0, 0x1f1, 0x1f2, 0x1f3, 0x1c3, 0x1d3)))
 
+# 북쪽이 낮은 테두리의 바깥 땅까지 동쪽 턱의 그늘을 이은 것: (테두리, 그늘 모양). 위에서 내려오는 그늘(down), 왼쪽 칸에서 끝나는 그늘(side)
+SHADED = {(BACK_W, 'down'): 0x1b3, (BACK_W, 'side'): 0x1b4, (BACK_N, 'down'): 0x1c4}
+
 
 def soft_rim(tile, k):
     """턱 테두리 타일 k 의 흙을 테두리에서 멀어질수록 비운 것."""
@@ -63,11 +66,11 @@ def soft_rim(tile, k):
 
 
 class Tiles:
-    """N 과 같되 타일셋 TILES 의 빈 번호에 턱 타일(RIM, BACK, UPPER, UNDER)을 넣어 준다."""
+    """N 과 같되 타일셋 TILES 의 빈 번호에 턱 타일(RIM, BACK, UPPER, UNDER, SHADED)을 넣어 준다."""
     def __init__(self, N):
         self.N, self.sheet = N, N.tiles(TILES).copy()
         t = self.sheet
-        assert not any(t[k][..., 3].any() for d in (RIM, BACK, UPPER, UNDER) for k in d.values())
+        assert not any(t[k][..., 3].any() for d in (RIM, BACK, UPPER, UNDER, SHADED) for k in d.values())
         for i, k in RIM.items():
             t[k] = soft_rim(t[i], i)
         for i, k in BACK.items():
@@ -82,6 +85,20 @@ class Tiles:
             a, c = over[..., 3:] / 255, low[..., 3:] / 255 * (1 - over[..., 3:] / 255)
             t[k][..., :3] = np.round((over[..., :3] * a + low[..., :3] * c) / np.maximum(a + c, 1e-6))
             t[k][..., 3] = np.round((a + c)[..., 0] * 255)
+        yy, xx = np.mgrid[:16, :16]
+        for (i, way), k in SHADED.items():
+            t[k] = t[i]
+            solid = t[i][..., 3] > 0
+            has = np.flatnonzero(solid.any(0))
+            line = np.interp(np.arange(16), has, solid.argmax(0)[has])      # 줄마다 테두리가 시작하는 높이, 테두리가 빈 줄은 옆 줄에 맞춘다
+            if way == 'side':       # 왼쪽 칸의 비스듬한 그늘(38)에서 이어져 테두리를 따라 좁아진다
+                deep = yy - (line - (line[0] - 3) * (1 - xx / 16))
+            else:                   # 위 칸의 그늘(48)과 같은 폭, 왼쪽 위 모서리만 비스듬히
+                deep = xx + (yy if i == BACK_W else 0)
+            dark = np.select([deep >= 6, deep >= 3, deep >= 0], [t[0x48][0, c, 3] for c in (10, 4, 1)], 0)
+            out = (yy < line[None]) & (dark > 0)
+            t[k][out] = 0
+            t[k][out, 3] = dark[out]
 
     def tiles(self, s):
         return self.sheet if s == TILES else self.N.tiles(s)
@@ -301,8 +318,9 @@ def ledges(kind, lvl, d, n, wall):
             if east > 0:            # 동쪽 턱이 드리우는 그늘
                 foot = K[y, x + 1] == FACE and D[y, x + 1] == n[y - 1, min(x, w - 1)]
                 dark[at] = 0x58 if foot else 0x38 if side(y - 1, x + 1, L[y, x + 1]) < 0 else 0x48
-    # 바로 밑에서 턱 테두리에 막히는 그늘은 아래로 옅어지는 끝 조각으로 맺는다
-    dark[(dark == 0x48) & (shift(dark, 0, 1) == 0) & (shift(main, 0, 1) > 0)] = 0x58
+    # 바로 밑에서 턱 테두리에 막히는 그늘은 아래로 옅어지는 끝 조각으로 맺는다(뒤집은 테두리로는 SHADED 가 잇는다)
+    below = shift(main, 0, 1)
+    dark[(dark == 0x48) & (shift(dark, 0, 1) == 0) & (below > 0) & ~np.isin(below, (BACK_W, BACK_N))] = 0x58
     return main, dark
 
 
@@ -634,6 +652,10 @@ def paint(go, body, high, sides, rng, joins={}):
     for k, dx, dy in ((BACK_IN_W, -1, -1), (BACK_IN_E, 1, -1), (RIM[0x6e], -1, 1), (RIM[0x6f], 1, 1)):
         lone = (ledge == k) & (shift(ledge, dx, 0) == 0) & (shift(ledge, 0, dy) == 0)
         main[lone], ledge[lone] = 1, 0
+    down = np.isin(shift(dark, 0, -1), (0x38, 0x48)) & ~shift(wall, 0, -1)
+    aside = (shift(dark, -1, 0) > 0) & ~shift(wall, -1, 0)
+    for (k, way), t_ in SHADED.items():
+        main[(ledge == k) & (main == k) & (down if way == 'down' else aside & ~down)] = t_
     low = under(ledge, rim, face)
     main = np.where(low > 0, low, main)
     s = slice(8, -8)

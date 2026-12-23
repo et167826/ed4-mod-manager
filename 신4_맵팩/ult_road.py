@@ -38,10 +38,11 @@ BEHIND = {(0, 1): 0x25, (1, 1): 0x16, (2, 1): 0x17}         # 키 큰 덤불의 
 SIDE = {0x6a: 0, 0x6b: 1, 0x4a: 2, 0x2b: 3}
 SIDE |= {K.UPPER[k]: v for k, v in SIDE.items()}
 # 길 한가운데로 나온 막힌 자리에 세울 것(밑동 왼쪽 아래 칸, 종류). 같은 화면을 쓰는 방마다 다르게 한다
-THINGS = {(10, 8): ((16, 7, 'tree'),), (11, 10): ((16, 7, 'lean'),), (11, 12): ((16, 7, 'spur'),), (7, 13): ((16, 7, 'spur'),),
+THINGS = {(10, 8): ((16, 7, 'tree'),), (11, 10): ((16, 7, 'lean'), (12, 10, 'brown')), (11, 12): ((16, 7, 'spur'),), (7, 13): ((16, 7, 'spur'), (12, 10, 'mirror')),
           (10, 6): ((20, 13, 'brown'),)}
-TONGUE = {(10, 8): np.s_[9:12, 12:14], (11, 12): np.s_[9:13, 12:14]}     # 고원이 길 쪽으로 뻗어 턱의 끝과 만날 칸(줄, 칸)
-HOLD = {(11, 10): np.s_[9:12, 12:14], (7, 13): np.s_[9:12, 12:14]}       # 같은 칸인데 굴곡을 뽑을 때 깎지 않고 그대로 둘 것
+TONGUE = {(10, 8): np.s_[9:12, 12:14], (11, 12): np.s_[9:13, 12:14]}     # 나무 대신 고원이 길 쪽으로 뻗어 나올 칸(줄, 칸)
+# 막힌 칸에서 네모나게 끝나는 턱을 한 단 꺾어 고원 테두리까지 이을 앞면 칸(x, y)
+TURNS = {(11, 10): ((13, 11),), (7, 13): ((13, 11),)}
 SEEDS = {(11, 13): 9, (9, 13): 2, (11, 9): 2, (11, 12): 10}      # 절벽 굴곡과 물건 자리를 뽑는 씨앗이 따로인 방
 # 방의 분위기: 풀이 많은 곳, 자갈이 많은 곳, 나무가 많은 곳. (풀, 고원의 풀, 길가 나무, 고원 나무, 고원 바위, 고원 잔돌, 덤불, 자갈)
 MOODS = (dict(grass=1.5, turf=0.1, trees=4, up=1, rocks=0, gravel=1, bushes=6, pebbles=0.02),
@@ -49,6 +50,7 @@ MOODS = (dict(grass=1.5, turf=0.1, trees=4, up=1, rocks=0, gravel=1, bushes=6, p
          dict(grass=0.8, turf=0.5, trees=7, up=4, rocks=0, gravel=1, bushes=4, pebbles=0.03))
 # 좌우로 뒤집은 나무와 바위를 넣을 빈 번호
 SPARE = (0x5f, 0x7f, 0x80, 0x8b, 0xa0, 0xa1, 0xce, 0xcf, 0xde, 0xdf, 0x115, 0x116, 0x125, 0x126, 0x127, 0x134, 0x144, 0x154, 0x15c, 0x164, 0x16c, 0x174, 0x179, 0x17a, 0x17c, 0x183, 0x184, 0x18d)
+TAPER = 0x183        # 왼쪽 끝이 비스듬히 내려가 아래 고원 테두리에 닿는 턱 테두리(빈 번호)
 MIRROR = {k: v for k, v in zip([*B.TREE.values(), *ROCK.values()], SPARE)}
 ROCK2 = {(1 - x, y): MIRROR[k] for (x, y), k in ROCK.items()}
 TREES = dict(tree=B.TREE, brown={p: k + 0x300 for p, k in B.TREE.items()}, mirror={(1 - x, y): MIRROR[k] for (x, y), k in B.TREE.items()})
@@ -105,6 +107,10 @@ class Tiles:
                 over, low = t[b].astype(float), t[i].astype(float)
                 a, c = over[..., 3:] / 255, low[..., 3:] / 255 * (1 - over[..., 3:] / 255)
                 t[k] = np.round(np.concatenate([(over[..., :3] * a + low[..., :3] * c) / np.maximum(a + c, 1e-6), (a + c) * 255], -1))
+        assert TAPER not in MIRROR.values() and not t[TAPER][..., 3].any()
+        for x in range(16):
+            drop = max(10 - x, 0)
+            t[TAPER][drop:, x] = t[K.RIM[0x5b]][:16 - drop, x]
         yy, xx = np.mgrid[:16, :16]
         for (i, way), k in SHADED.items():      # 바깥 땅까지 동쪽 턱의 그늘을 이은 것
             t[k] = t[i]
@@ -161,7 +167,7 @@ def bridged(kind, lvl, d, n):
         kind[s], lvl[s], d[s], n[s] = FACE, lvl[y - 1, x], np.arange(1, rows + 1), rows
 
 
-def land(go, body, high, sides, rng, joins, things=(), tongue=None, hold=None):
+def land(go, body, high, sides, rng, joins, things=(), tongue=None, turns=()):
     """한 화면의 땅 모양: 턱의 높이와 고원."""
     go, body = pad(go), pad(body)
     h, w = go.shape
@@ -180,6 +186,9 @@ def land(go, body, high, sides, rng, joins, things=(), tongue=None, hold=None):
     climb &= (shift(high_now, 1, 0) >= high_now) | (shift(high_now, -1, 0) >= high_now)
     lvl[climb] = shift(lvl, 0, 1)[climb]
     lvl -= lift
+    for x, y in turns:
+        at, up = (y + 8, x + 8), (y + 7, x + 8)
+        kind[at], lvl[at], d[at], n[at], tall[at], tall[up] = FACE, lvl[up], 1, 1, False, False
     no = ~go
     # 나무가 설 자리: 길가의 막힌 칸을 조금 파낸다
     nook, near_go = np.zeros((h, w), bool), nd.binary_dilation(go, np.ones((3, 3), bool))
@@ -213,9 +222,6 @@ def land(go, body, high, sides, rng, joins, things=(), tongue=None, hold=None):
     out = np.zeros((h, w), bool)
     if tongue:
         out[8:-8, 8:-8][tongue] = True
-    if hold:
-        out[8:-8, 8:-8][hold] = True
-        fixed |= out
     t = K.ragged(B.high_ground(no & ~nook & ~K.joint(no, go, joins), 4), no, fixed, rng, tall=by_step | out)
     return dict(go=go, body=body, kind=kind, lvl=lvl, d=d, n=n, tall=tall, by_step=by_step, got=got, cut=cut, t=t, sides=sides, rng=rng)
 
@@ -571,6 +577,7 @@ def paint(g, t2, t3):
         main[(ledge == k) & (main == k) & (down if way == 'down' else aside & ~down)] = v
     joined = K.under(ledge, rim, face)
     main = np.where(joined > 0, joined, main)
+    main[(main == K.RIM[0x5b]) & (shift(ledge, -1, 0) == 0) & ~shift(wall, -1, 0) & np.isin(shift(rim, 0, 1), (0x10, 0x11, 0x12))] = TAPER
     for y, x in zip(*np.nonzero(np.isin(main, list(SIDE)) & (ledge > 0) & (n > 1))):
         main[y, x] = (0x60 if d[y, x] == n[y, x] else 0x40 if d[y, x] == 1 and n[y, x] > 2 else 0x50) + SIDE[main[y, x]]
     s = slice(8, -8)
@@ -601,7 +608,7 @@ def build(M, O, N, out, wd, infos=None):
             rx, ry = room
             joins = {s: 1 + int(np.random.default_rng([x, ry, k]).integers(0, 2)) for s, x, k in (('L', rx - 1, 0), ('R', rx, 1))
                      if s in R.SIDES[q] and (x + (s == 'R'), ry) in where}
-            lands[room] = land(go, body, tops[y0:y0 + SH, x0:x0 + SW], R.SIDES[q], np.random.default_rng([43, rx, ry, SEEDS[room]] if room in SEEDS else [43, rx, ry]), joins, THINGS.get(room, ()), TONGUE.get(room), HOLD.get(room))
+            lands[room] = land(go, body, tops[y0:y0 + SH, x0:x0 + SW], R.SIDES[q], np.random.default_rng([43, rx, ry, SEEDS[room]] if room in SEEDS else [43, rx, ry]), joins, THINGS.get(room, ()), TONGUE.get(room), TURNS.get(room, ()))
             lands[room]['things'] = [(x + 8, y + 8, sort) for x, y, sort in THINGS.get(room, ())]
             border = np.zeros((SH + 16, SW + 16), bool)     # 옆방과 맞닿는 변: 풀밭이 잘려 보이지 않게 그 앞에서 맺는다
             for dx, dy, at in ((-1, 0, np.s_[:, :9]), (1, 0, np.s_[:, -9:]), (0, -1, np.s_[:9]), (0, 1, np.s_[-9:])):

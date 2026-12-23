@@ -47,6 +47,8 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   maps.tsv          oldanim <구4 장면> <x> <y> <레이어> <빼는 색 비트>: 신4 그림 위에 얹는 구4 합성 레이어(op 24 프레임을
                     따름, OLD_ANIM_OVER), 빼는 색은 구4 가 그린 바탕
   maps.tsv          uncover <구4 장면> <x> <y> <레이어>: 그 칸의 구4 합성 레이어가 인물을 가리지 않음(UNCOVER)
+  maps.tsv          sink <구4 장면> <물 슬롯> <높이> [<x0> <y0> <x1> <y1>]: 물에 선 인물의 발이 잠기는 높이(배치 효과표 종류 10,
+                    엔진 map_pack.h). 뒤의 네 값은 잠기지 않는 칸 범위
   maps.tsv          motes <구4 장면> <칩 수> <주기> <무작위 몫> <높이> <거리> <흔들림> <흔들림 속도> <나타남> <사라짐> <그림> <x,y;…>:
                     그 칸들에서 떠오르는 빛 구슬(배치 효과표 종류 3, 엔진 map_pack.h), motes/그림.png = 칩 한 줄
   maps.tsv          spray <구4 장면> <프레임 수> <가로 칩> <세로 칩> <왼쪽> <위> <그림> <x,y;…>:
@@ -3470,6 +3472,34 @@ FOG = {'B#39': (243, None), 'B#40': (243, None), 'B#41': (243, None), 'B#42': (2
        'C#11': (464, None), 'C#12': (464, None)}
 
 
+# 신4 에서 물에 선 인물의 발이 잠기는(효과표 종류 10) 장면 → (신4 배치, 잠기지 않는 칸 범위 또는 None). 가든힐의 범위는 대계곡 직통 엘리베이터
+# 입구: 물보다 낮지만 물이 없는 바닥이고, 신4 도 엘리베이터로 들어오면(TN20005 의 메시지 0x10a) 높이를 낮춰 잠기지 않게 한다.
+SINK = {'A#0': (177, None), 'G#120': (177, None), 'B#18': (244, (46, 66, 50, 76)),
+        **{'B#%d' % i: (242, None) for i in range(26, 34)}}
+
+
+def sink_lines(N, scene, ts, cp, o, cp_old, main, height):
+    """maps.tsv sink 줄(효과표의 첫 묶음 = 장면에 들어올 때 켜지는 값)과, 그 물 칸의 uncover 줄. 구4 는 물 타일을 인물 위에 덮어 잠긴 모습을
+    냈고 신4 는 그 타일을 비웠다: 엔진이 신4 물을 그리는 칸에서 신4 그림이 없는 깊이의 구4 레이어는 인물을 가리지 않는다.
+    main·height = 칸마다 그리는 신4 값과 그 높이."""
+    lay, dry = SINK[scene]
+    (slot, high, more), = (e[1:4] for e in layout_effects(N, lay, 10))
+    out = ['sink\t%s\t%d\t%d%s' % (scene, slot, high * 16 + more, '\t%d\t%d\t%d\t%d' % dry if dry else '')]
+    comp, tiles, slots = N.comp(cp), N.tiles(ts), engine_slots(N, lay)
+    seen = tiles[..., 3].max((1, 2)) > 0
+    water = EngineWater(tiles, tile_flags(N, ts), comp, tile_clear(N, ts))
+    for y, x in zip(*np.nonzero(o >= 0x8000)):
+        v = int(main[y, x])
+        if water.mask(v, slots) is None:
+            continue
+        ls = enumerate(comp[v & 0x7fff][:14]) if v & 0x8000 else [(0, v)]
+        depths = {int(height[y, x]) + i for i, t in ls if t and t < len(seen) and seen[t]}
+        for i, t in enumerate(cp_old[(o[y, x] >> 6) & 0x1ff][:14]):
+            if i and t and (o[y, x] & 63) + i not in depths:
+                out.append('uncover\t%s\t%d\t%d\t%d' % (scene, x, y, i))
+    return out
+
+
 def fog_line(N, out, scene):
     """maps.tsv fog 줄(배치 효과표 종류 9, 값 그대로)과 fog/그림.png(EFFECT.DAT 5 + e[9], ARGB4444)."""
     lay, flag = FOG[scene]
@@ -4929,6 +4959,10 @@ def main(argv):
             old_glow[cp] = [(c0 + i, oi_[f_[0]] != oi_[fr_[0][0]], ot_[f_[0]]) for i, f_ in enumerate(fr_)]
         for x, y, l in UNCOVER.get(mt, ()):
             lines.append('uncover\t%s\t%d\t%d\t%d' % (tag(rid), x, y, l))
+        if tag(rid) in SINK:
+            at = (rec[..., 0] == o) & (rec[..., 2] != 0xfffe)
+            lines += sink_lines(N, tag(rid), ts, cp, o, cp_arr, np.where(at, rec[..., 2], key),
+                                np.where(at, new_cells(N.layout(SINK[tag(rid)][0]))[0], o & 63))
         for l2, k, e in scene_water(ts, cp, bl[1] if bl else None):
             water_line(tag(rid), ts, cp, l2, k, e)
         if scene_sea(ts, cp, bl[1] if bl else None) is not None:

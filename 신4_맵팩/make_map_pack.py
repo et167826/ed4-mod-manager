@@ -21,6 +21,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 필딘–보른 왕도도로도 같은 방법으로 신4 왕도도로 타일로 깔되 방마다 그림이 다르다(king_road.py).
 지지키 동굴도 같은 방법으로 신4 지지키산길·지지키 동굴 타일로 깐다(cave_scenes.py).
 지지키산길도 같은 방법으로 신4 지지키산길 타일로 깐다(jijiki_road.py).
+치브리산길도 같은 방법으로 신4 치브리가도 타일로 깔되 방마다 그림이 다르다(chiburi_road.py).
 아이톤 동굴도 같은 방법으로 신4 아이톤산길·아이톤 동굴 타일로 깐다(aiton_scenes.py).
 톨카스 동굴도 같은 방법으로 신4 톨카스 폐도·톨카스 동굴 타일로 깐다(tolkas_scenes.py).
 프레곤 동굴도 같은 방법으로 신4 프레곤산길·프레곤 동굴 타일로 깐다(pregon_scenes.py).
@@ -107,6 +108,7 @@ import baldk_west  # noqa: E402
 import bridge_scenes  # noqa: E402
 import cathedral_scenes  # noqa: E402
 import cave_scenes  # noqa: E402
+import chiburi_road  # noqa: E402
 import golda_scenes  # noqa: E402
 import jijiki_road  # noqa: E402
 import king_road  # noqa: E402
@@ -4044,6 +4046,7 @@ def main(argv):
     agree_cache = {}
     keep_report, clash_report, change_report = [], [], []
     kings = []
+    chiburi = []
     golda = []
     jijiki = []
     ships, roads, baldk, cathedral, bridges, caves, aitons, tolkas, pregon = [], [], [], [], [], [], [], [], []
@@ -4062,6 +4065,9 @@ def main(argv):
             continue
         if tag(rid) == king_road.SCENE:     # 필딘–보른 왕도도로는 king_road.py 가 따로 만든다
             kings.append(w)
+            continue
+        if tag(rid) == chiburi_road.SCENE:    # 치브리산길은 chiburi_road.py 가 따로 만든다
+            chiburi.append(w)
             continue
         if tag(rid) == baldk_west.SCENE:    # 발크드 서쪽 길은 baldk_west.py 가 따로 만든다
             baldk.append(w)
@@ -5002,6 +5008,10 @@ def main(argv):
         king_lines, king_report = king_road.build(sys.modules[__name__], O, N, out, w)
         lines += king_lines
         report += king_report
+    for w in chiburi:
+        chiburi_lines, chiburi_report = chiburi_road.build(sys.modules[__name__], O, N, out, w)
+        lines += chiburi_lines
+        report += chiburi_report
     cave_lines, cave_report = cave_scenes.build(sys.modules[__name__], O, N, out, caves)
     lines += cave_lines
     report += cave_report

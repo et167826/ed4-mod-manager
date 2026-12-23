@@ -38,9 +38,10 @@ BEHIND = {(0, 1): 0x25, (1, 1): 0x16, (2, 1): 0x17}         # 키 큰 덤불의 
 SIDE = {0x6a: 0, 0x6b: 1, 0x4a: 2, 0x2b: 3}
 SIDE |= {K.UPPER[k]: v for k, v in SIDE.items()}
 # 길 한가운데로 나온 막힌 자리에 세울 것(밑동 왼쪽 아래 칸, 종류). 같은 화면을 쓰는 방마다 다르게 한다
-THINGS = {(10, 8): ((16, 7, 'tree'),), (11, 10): ((16, 7, 'lean'), (12, 10, 'brown')), (11, 12): ((16, 7, 'spur'),), (7, 13): ((16, 7, 'spur'), (12, 10, 'mirror')),
+THINGS = {(10, 8): ((16, 7, 'tree'),), (11, 10): ((16, 7, 'lean'),), (11, 12): ((16, 7, 'spur'),), (7, 13): ((16, 7, 'spur'),),
           (10, 6): ((20, 13, 'brown'),)}
-TONGUE = {(10, 8): np.s_[9:12, 12:14], (11, 12): np.s_[9:13, 12:14]}     # 나무 대신 고원이 길 쪽으로 뻗어 나올 칸(줄, 칸)
+TONGUE = {(10, 8): np.s_[9:12, 12:14], (11, 12): np.s_[9:13, 12:14]}     # 고원이 길 쪽으로 뻗어 턱의 끝과 만날 칸(줄, 칸)
+HOLD = {(11, 10): np.s_[9:12, 12:14], (7, 13): np.s_[9:12, 12:14]}       # 같은 칸인데 굴곡을 뽑을 때 깎지 않고 그대로 둘 것
 SEEDS = {(11, 13): 9, (9, 13): 2, (11, 9): 2, (11, 12): 10}      # 절벽 굴곡과 물건 자리를 뽑는 씨앗이 따로인 방
 # 방의 분위기: 풀이 많은 곳, 자갈이 많은 곳, 나무가 많은 곳. (풀, 고원의 풀, 길가 나무, 고원 나무, 고원 바위, 고원 잔돌, 덤불, 자갈)
 MOODS = (dict(grass=1.5, turf=0.1, trees=4, up=1, rocks=0, gravel=1, bushes=6, pebbles=0.02),
@@ -150,7 +151,17 @@ def no_blocks(a, least):
     return a
 
 
-def land(go, body, high, sides, rng, joins, things=(), tongue=None):
+def bridged(kind, lvl, d, n):
+    """두 앞면 사이에 한 칸 폭으로 끼어 바닥이 된 틈을 앞면으로 잇는다. 줄 수는 왼쪽 앞면, 높이는 바로 위 땅에 맞춘다."""
+    face = kind == FACE
+    gap = (kind == TOP) & shift(face, 1, 0) & shift(face, -1, 0) & (lvl < shift(lvl, 1, 0)) & (lvl < shift(lvl, -1, 0))
+    for y, x in zip(*np.nonzero(gap & (shift(kind, 0, -1) == TOP) & (shift(lvl, 0, -1) > lvl))):
+        rows = n[y, x - 1] - d[y, x - 1] + 1
+        s = np.s_[y:y + rows, x]
+        kind[s], lvl[s], d[s], n[s] = FACE, lvl[y - 1, x], np.arange(1, rows + 1), rows
+
+
+def land(go, body, high, sides, rng, joins, things=(), tongue=None, hold=None):
     """한 화면의 땅 모양: 턱의 높이와 고원."""
     go, body = pad(go), pad(body)
     h, w = go.shape
@@ -159,6 +170,7 @@ def land(go, body, high, sides, rng, joins, things=(), tongue=None):
     high = high + lift
     kind, lvl, d, n = K.levels(go, pad(high))
     K.fill_levels(kind, lvl, d, n)
+    bridged(kind, lvl, d, n)
     tall = ~go & ((pad(high) > lvl) | (pad(high) < 4))
     by_step = tall & nd.binary_dilation(kind == FACE, np.ones((7, 7), bool))
     kind[tall], d[tall], n[tall] = TOP, 0, 0
@@ -201,6 +213,9 @@ def land(go, body, high, sides, rng, joins, things=(), tongue=None):
     out = np.zeros((h, w), bool)
     if tongue:
         out[8:-8, 8:-8][tongue] = True
+    if hold:
+        out[8:-8, 8:-8][hold] = True
+        fixed |= out
     t = K.ragged(B.high_ground(no & ~nook & ~K.joint(no, go, joins), 4), no, fixed, rng, tall=by_step | out)
     return dict(go=go, body=body, kind=kind, lvl=lvl, d=d, n=n, tall=tall, by_step=by_step, got=got, cut=cut, t=t, sides=sides, rng=rng)
 
@@ -586,7 +601,7 @@ def build(M, O, N, out, wd, infos=None):
             rx, ry = room
             joins = {s: 1 + int(np.random.default_rng([x, ry, k]).integers(0, 2)) for s, x, k in (('L', rx - 1, 0), ('R', rx, 1))
                      if s in R.SIDES[q] and (x + (s == 'R'), ry) in where}
-            lands[room] = land(go, body, tops[y0:y0 + SH, x0:x0 + SW], R.SIDES[q], np.random.default_rng([43, rx, ry, SEEDS[room]] if room in SEEDS else [43, rx, ry]), joins, THINGS.get(room, ()), TONGUE.get(room))
+            lands[room] = land(go, body, tops[y0:y0 + SH, x0:x0 + SW], R.SIDES[q], np.random.default_rng([43, rx, ry, SEEDS[room]] if room in SEEDS else [43, rx, ry]), joins, THINGS.get(room, ()), TONGUE.get(room), HOLD.get(room))
             lands[room]['things'] = [(x + 8, y + 8, sort) for x, y, sort in THINGS.get(room, ())]
             border = np.zeros((SH + 16, SW + 16), bool)     # 옆방과 맞닿는 변: 풀밭이 잘려 보이지 않게 그 앞에서 맺는다
             for dx, dy, at in ((-1, 0, np.s_[:, :9]), (1, 0, np.s_[:, -9:]), (0, -1, np.s_[:9]), (0, 1, np.s_[-9:])):

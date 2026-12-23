@@ -28,6 +28,7 @@ DOORWAY = {0x45, 0x55}                    # 성문 안의 어두워지는 벽돌
 SIDE_WALL = {0xc0: -1, 0xc2: 1}          # 밑 레이어 없이 놓인 옆벽 → 빈 픽셀이 있는 쪽. 그쪽이 땅이면 땅을 이어 깐다
 GATE_TOP = {0xd0, 0xd2, 0xe3, 0xe5}      # 성문 둘레의 윗돌: 돌 사이로 비치는 것은 성 안의 어둠
 LINTEL, WALL_TOP = 0xe4, 0xd1             # 성문 위 가운데 돌: 신4 에는 빈 자리 표시라 옆 벽 윗면으로 그린다
+ARCH, ARCH_LEFT, ARCH_RIGHT = 0x4e, 0x59, 0x5a    # 성문 아치의 가운데: 신4 성문은 두 칸 좁아 쓰지 않는 구4 그림이라 양옆 조각을 이어 만든다
 PORTAL = {r << 4 | c for r in range(4) for c in (8, 9, 0xa, 0xb)}
 # 가운데 네 칸은 구슬 색마다 따로 있다: 구4 타일 → (신4 타일, 구슬 색)
 GREEN, BLUE, RED = (70, 200, 110), (60, 130, 255), (255, 80, 50)
@@ -39,6 +40,7 @@ ORB.update({t: (n, c) for c, first in ((BLUE, 0x0c), (RED, 0x2c))
 class Painter:
     def __init__(self, old, new, comp):
         self.old, self.new, self.comp = old, new.astype(float), comp
+        self.new[ARCH] = np.concatenate([self.new[ARCH_RIGHT][:, :8], self.new[ARCH_LEFT][:, 8:]], 1)
         self.full = (old[..., 3] > 0).all((1, 2))
         # 신4 그림에 빈 픽셀이 있는 타일(성벽 윗돌의 톱니 등)은 구4 에서 꽉 찬 타일이라도 밑 레이어가 비친다
         self.cover = self.full & (new[:len(old), ..., 3] == 255).all((1, 2))

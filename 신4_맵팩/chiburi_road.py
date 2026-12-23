@@ -30,6 +30,9 @@ RIVER = {(6, 1): ('R', 9, 16), (6, 2): ('R', 0, 16), (6, 3): ('RB', 0, 16), (5, 
 CORNER = {(6, 11): (26, 32), (8, 11): (0, 6)}       # 변 T 가 이 열에서만
 EVENTS = {(5, 3): (10, 0, 16, 7), (5, 6): (18, 8, 23, 13), (10, 10): (12, 1, 16, 6)}      # 사건 인물이 서는 자리(x0, y0, x1, y1): 물건으로 가리지 않는다
 
+# 물건만 따로 다시 놓는 방: 시나리오 복원 모드의 해질녘 고개 팻말과 그 옆에 나오는 마수가 나뭇잎에 가리지 않게 한다
+OPEN = {(10, 10): (13, 0, 29, 6)}
+
 # 물: 4×4 무늬, 물에 뜬 풀잎, 물풀, 갈대
 WATER = np.array(((0x1aa, 0x1ab, 0x18e, 0x18f), (0x1ba, 0x1bb, 0x19e, 0x19f), (0x1ac, 0x1ad, 0x1ae, 0x1af), (0x1bc, 0x1bd, 0x1be, 0x1bf)))
 LILY = K.block([(0x10b, 0x10c, 0x10d), (0x11b, 0x11c, 0x11d), (0x12b, 0x12c, 0x12d)])
@@ -111,6 +114,8 @@ def bank_tiles(low):
 
 
 class Painter(K.Painter):
+    open = {}
+
     # ---- 땅 모양 ----
     def zone(self):
         """강이 들어갈 수 있는 칸: 정한 변에서 막힌 칸을 따라 안으로, 그리고 그 바깥."""
@@ -329,7 +334,7 @@ class Painter(K.Painter):
         rest = ~go & ~wall & ~low & ~bank & self.inside
         base = np.isin(main, (1, 0x48, 0x58, 0x38)) | (main < 0x100) & ~wall
         clear = np.zeros(go.shape, bool)
-        for room, (x0, y0, x1, y1) in EVENTS.items():
+        for room, (x0, y0, x1, y1) in {**EVENTS, **self.open}.items():
             x, y = self.at(room)
             clear[y + y0:y + y1, x + x0:x + x1] = True
         free = ((top == NONE) | (top < 0x100) & ~wall) & ~low
@@ -538,6 +543,17 @@ def make(M, O, N, out, wd, seed=53):
     p = Painter(go, body, rooms, np.random.default_rng(seed), ground)
     p.outer = outer
     p.paint()
+    # 바닥은 같고 물건만 다르므로 OPEN 의 방만 바꿔 넣는다
+    q = Painter(go, body, rooms, np.random.default_rng(seed), ground)
+    q.outer, q.open = outer, OPEN
+    q.paint()
+    for room in OPEN:
+        x, y = p.at(room)
+        box = np.s_[y:y + SH, x:x + SW]
+        assert (p.floor[box] == q.floor[box]).all()
+        for name in ('main', 'top', 'depth', 'covered', 'left'):
+            getattr(p, name)[box] = getattr(q, name)[box]
+        p.placed = [a for a in p.placed if not (x <= a[1] < x + SW and y <= a[2] <= y + SH)] + [a for a in q.placed if x <= a[1] < x + SW and y <= a[2] <= y + SH]
     world = np.stack([p.floor, p.main, p.top, p.depth], -1)
     base = np.stack([walk.v.copy(), np.full((H, W), NONE), np.full((H, W), KEEP_OLD), np.full((H, W), NONE), np.full((H, W), NONE)], -1)
     cut = {}

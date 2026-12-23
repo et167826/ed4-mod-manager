@@ -289,7 +289,16 @@ class Painter(K.Painter):
         self.cliffs()
         self.fill()
         self.grass()
+        self.sink_walls()
         return self
+
+    def sink_walls(self):
+        """위 층에 깊이를 적은 칸(나무 뒤의 절벽 등)에서는 합성표의 층도 제 높이로 올라가 절벽이 앞에 선 인물을 덮는다.
+        그런 칸의 절벽은 합성 대신 타일 하나로 적어 칸 높이에 눕힌다."""
+        for y, x in np.argwhere((self.depth != FLAT) & (self.main >= C) & (self.main != NONE)):
+            tiles = [int(t) for t in self.comp[int(self.main[y, x]) - C][:14] if t and t != 1]      # 1 은 빈 타일
+            assert len(tiles) == 1, (hex(int(self.main[y, x])), tiles)
+            self.main[y, x] = tiles[0]
 
     # ---- 땅 모양 ----
     def shape(self):
@@ -643,7 +652,7 @@ def make(M, O, N, out, wd, seed=SEED):
                     'U': (np.s_[y - PAD:y, x:x + SW], np.s_[y:y + 1, x:x + SW]), 'D': (np.s_[y + SH:y + SH + PAD, x:x + SW], np.s_[y + SH - 1:y + SH, x:x + SW])}[s]
             go[a] = go[b]
     p = Painter(go, body, rooms, np.random.default_rng(seed), ground)
-    p.screens = screens
+    p.screens, p.comp = screens, N.comp(COMP)
     p.paint()
     world = np.stack([p.floor, p.main, p.top, p.depth], -1)
     base = np.stack([walk.v.copy(), np.full((H, W), NONE), np.full((H, W), KEEP_OLD), np.full((H, W), NONE), np.full((H, W), NONE)], -1)

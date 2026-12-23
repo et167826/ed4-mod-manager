@@ -21,7 +21,7 @@ import jijiki_road as J
 import road_scenes as R
 from road_scenes import DARK, DIRT, FLAT, GRASS, NONE, SAND, ring, shift
 
-SCENE, TILES, COMP, WATER_LAYOUT, SEED = 'J#143', 308, 309, 318, 41
+SCENE, TILES, COMP, WATER_LAYOUT, SEED = 'J#143', 308, 309, 318, 113
 
 
 def own(name):
@@ -43,7 +43,7 @@ A.SIGNS = {(6, 14): (14, 10)}       # 게임이 세우는 나무 팻말의 왼�
 Q.RIVER = {(2, 4): ('L', 0, 16), (2, 5): ('L', 0, 16), (5, 6): ('L', 0, 16), (5, 7): ('L', 0, 8), (4, 7): ('T', 0, 16),
            (3, 7): ('TL', 0, 16), (3, 8): ('L', 0, 16), (3, 9): ('L', 0, 16), (5, 10): ('L', 0, 16),
            (7, 11): ('L', 0, 16), (6, 12): ('TL', 0, 16), (6, 13): ('L', 0, 16), (6, 14): ('L', 0, 16)}
-Q.CORNER = {(2, 5): (0, 8), (3, 9): (0, 8), (5, 10): (0, 8)}       # 강이 이 열에서만
+Q.CORNER = {(2, 5): (0, 9), (3, 9): (0, 9), (5, 10): (0, 9)}       # 강이 이 열에서만
 
 # 나무: 칸 (dx, dy) → 타일. dy 0 = 막힌 맨 아랫줄(뿌리 윗줄). 배치 318·420 에 선 것과 칸마다 같다
 TREE = {(x, y + 1): k for (x, y), k in R.TREE.items()}
@@ -92,7 +92,8 @@ A.MIDDLE[7] = [[[('crag', 4, 4)]], [[('tree', 8, 5), ('crag', 12, 6)], [('tree',
 A.KNOLL[7] = {1: (10, 5), 2: (21, 5), 4: (12, 9)}
 A.MIDDLE[8] = [[[('crag_h', 6, 4)]], [[('crag', 18, 4)]], [[('tree', 8, 6)], [('tree', 6, 6), ('crag', 10, 7)], [('tree', 9, 7), ('crag', 7, 6)], [('crag', 8, 7)]],
                [[('tree', 4, 9)], [('crag', 5, 9)]], [[('crag_h', 9, 9)], [('tree_h', 8, 9)]]]
-A.MIDDLE[9] = [[[('crag', 7, 4)]], [[('tree', 23, 5)], [('crag', 24, 4)], [('tree', 22, 5)], [('crag', 23, 5)]]]
+A.MIDDLE[9] = [[[('crag', 7, 4)]], [[('tree', 23, 5)], [('crag', 24, 4)], [('tree', 22, 5)], [('crag', 23, 5)]],
+               [[('tree', 7, 11)], [('tree', 7, 9), ('crag', 7, 12)], [('tree', 7, 10)]]]        # 벼랑 끝과 고원 사이의 막힌 목
 A.KNOLL[15] = {0: (16, 5), 2: (13, 9), 3: (22, 11)}
 
 
@@ -151,8 +152,13 @@ class Painter(S.Painter):
                 z[y + SH:y + SH + 8, x:x + SW] = z[y + SH - 1, x:x + SW]
                 if (r[0] + 1, r[1]) in self.rooms:
                     z[y + SH:y + SH + 8, x + SW:x + SW + 14] = False
-            if (r[0] - 1, r[1] + 1) in self.rooms:          # 왼쪽 아래에 방이 있으면 그 위로 절벽이 설 자리를 남긴다
-                z[y + 9:y + SH + 3, x - SW:x + SW] = False
+        for r, doors in self.rooms.items():         # 강이 없는 방의 막힌 변 바깥에는 절벽이 설 자리를 남긴다
+            x, y = self.at(r)
+            if r not in Q.RIVER:
+                if 'U' not in doors:
+                    z[y - 8:y, x - 3:x + SW + 3] &= self.inside[y - 8:y, x - 3:x + SW + 3]
+                if 'D' not in doors:
+                    z[y + SH:y + SH + 8, x - 3:x + SW + 3] &= self.inside[y + SH:y + SH + 8, x - 3:x + SW + 3]
         return z
 
     def shape(self):
@@ -318,10 +324,10 @@ class Painter(S.Painter):
         if not self.fits(name, x, y, room) or self.on_sign(name, x, y):
             return False
         at = [(y + dy, x + dx) for dx, dy in cells]
-        if any(self.over[p] or self.low[p] or self.bank[p] or self.top[p] != NONE and self.front[p] < 0 for p in at):
+        if any(self.over[p] or self.low[p] or self.top[p] != NONE and self.front[p] < 0 for p in at):
             return False
         ground = [(y + dy, x + dx) for dx, dy in (*THINGS[name][1], *THINGS[name][2])]
-        if any(self.wall[p] for p in ground):
+        if any(self.wall[p] or self.bank[p] for p in ground):       # 잎은 물가 흙 위로 걸쳐도 된다
             return False
         mixed = [p for p in at if self.top[p] != NONE]
         return len(self.stacks) + len(mixed) <= len(STACK) and (all(y < self.back[p] for p in mixed) or all(y > self.front[p] for p in mixed))
@@ -425,14 +431,90 @@ class Painter(S.Painter):
         self.top[on] = NONE
         return on
 
+    def leaks(self):
+        """양쪽이 갈 수 있는 땅이고 사이의 막힌 칸이 비어 있어 지나갈 수 있어 보이는 자리: [칸 목록]. 두 칸 너비부터."""
+        solid = self.t | self.wall | self.low | self.over | (self.bank > 0) | self.sign
+        for n, a, b, up in self.placed:
+            for dx, dy in () if up else A.FULL[n]:
+                solid[b + dy, a + dx] = True
+        bare = ~self.go & ~solid & self.inside
+        out = []
+        for turn in (False, True):
+            m, g = (bare.T, self.go.T) if turn else (bare, self.go)
+            cross = np.zeros(m.shape, bool)
+            for x in np.nonzero(m.any(0))[0]:
+                e = np.flatnonzero(np.diff(np.r_[0, m[:, x].astype(int), 0]))
+                for a, b in zip(e[::2], e[1::2]):
+                    if g[a - 1, x] and g[b, x]:
+                        cross[a:b, x] = True
+            lab, _ = nd.label(cross)
+            for i, box in enumerate(nd.find_objects(lab), 1):
+                if box[1].stop - box[1].start >= 2:
+                    at = np.argwhere(lab == i)
+                    out.append([(int(q[1]), int(q[0])) if not turn else (int(q[0]), int(q[1])) for q in at])
+        return out
+
+    def seal(self, rest):
+        """지나갈 수 있어 보이는 막힌 띠를 바위로 끊는다."""
+        given_up = set()
+        while True:
+            todo = [z for z in self.leaks() if z[0] not in given_up]
+            if not todo:
+                return
+            zone = max(todo, key=len)
+            span = set(zone)
+            ways = []
+            for x, y in zone:
+                for name in ('crag', 'crag_h'):
+                    for fx, fy in THINGS[name][1]:
+                        for down in (0, 1):
+                            i, j = x - fx, y - fy + down
+                            if all(rest[j + dy, i + dx] for dx, dy in THINGS[name][1]) and self.free(name, i, j, ((x - PAD) // SW, (y - PAD) // SH)) \
+                                    and all(self.top[j + dy, i + dx] in (NONE, self.shade[j + dy, i + dx]) for dx, dy in THINGS[name][0]) \
+                                    and not any(abs(a - i) < 3 and abs(b - j) < 2 for n, a, b, _ in self.placed if n[0] == 'c'):
+                                ways.append((name, i, j))
+            if not ways:
+                given_up.add(zone[0])
+                continue
+            cx, cy = np.mean(zone, 0)
+            self.put(*max(ways, key=lambda w: (sum((w[1] + dx, w[2] + dy) in span for dx, dy in A.FULL[w[0]]), -abs(w[1] + .5 - cx) - abs(w[2] - .5 - cy))))
+
+    def plug(self, rest):
+        """길이 없는 화면 끝에서 벽과 물 사이로 열려 보이는 틈을 바위로 막는다."""
+        for r, doors in sorted(self.rooms.items()):
+            x, y = self.at(r)
+            for side, line in (('L', [(x, y + i) for i in range(SH)]), ('R', [(x + SW - 1, y + i) for i in range(SH)]), ('U', [(x + i, y) for i in range(SW)]), ('D', [(x + i, y + SH - 1) for i in range(SW)])):
+                if side in doors:
+                    continue
+                gap = [bool(rest[j, i] and not self.t[j, i] and self.top[j, i] in (NONE, self.shade[j, i])) for i, j in line]
+                e = np.flatnonzero(np.diff(np.r_[0, np.array(gap, int), 0]))
+                for a, b in zip(e[::2], e[1::2]):
+                    if b - a < 2:
+                        continue
+                    ways = []
+                    for k in range(a, b):
+                        i, j = line[k]
+                        ways += [(name, i + dx, j + dy) for name in ('crag', 'crag_h') for dx in (-1, 0) for dy in (0, 1)]
+                    span = {line[k] for k in range(a, b)}
+                    ways = [(name, i, j) for name, i, j in ways if all(rest[j + dy, i + dx] for dx, dy in THINGS[name][1]) and self.free(name, i, j, r)
+                            and all(self.top[j + dy, i + dx] == NONE for dx, dy in THINGS[name][0])
+                            and not any(abs(p - i) < 3 and abs(q - j) < 2 for n, p, q, _ in self.placed if n[0] == 'c')]
+                    if ways:
+                        self.put(*max(ways, key=lambda w: sum((w[1] + dx, w[2] + dy) in span for dx, dy in A.FULL[w[0]])))
+
     def fill(self):
         """길가의 막힌 칸에 나무를 심고, 나무가 못 들어가는 자리만 바위로 막는다."""
         rng = self.rng
         shaded = self.clear_shade()
-        self.shown |= nd.binary_dilation(self.bank > 0, np.ones((5, 5), bool))       # 물가 벼랑 끝은 그 자체로 막혀 보인다
+        self.shown |= self.bank > 0       # 물가 벼랑 끝은 그 자체로 막혀 보인다
         self.rest = rest = ~self.go & ~self.wall & ~self.low & (self.bank == 0) & self.inside
         cells = THINGS['tree'][0]
+        self.plug(rest)
         trees = {}
+        slack = np.zeros(rest.shape, bool)       # 비워 두면 지나갈 수 있어 보이는 띠. 나무는 여기부터 선다
+        for z in self.leaks():
+            for x, y in z:
+                slack[y, x] = True
         for room in sorted(self.rooms):
             rx, ry = self.at(room)
             before = trees.setdefault(self.screens[room], [])
@@ -447,7 +529,7 @@ class Painter(S.Painter):
                     if not any(abs(a - x) < 6 and abs(b - y) < 4 or abs(a - x) < 3 and abs(b - y) < 7 or self.halved((n, a, b), ('tree', x, y)) for n, a, b in old + got):
                         got.append(('tree', x, y))
                 seen = {(y + dy, x + dx) for _, x, y in got for dx, dy in A.FULL['tree']}
-                score = sum(bool(rest[p] and not self.shown[p]) for p in seen) - 1.5 * sum(bool(self.path[y + dy, x + dx]) for _, x, y in got for dx, dy in cells if dy < 0) \
+                score = sum(3. * slack[p] or bool(rest[p] and not self.shown[p]) for p in seen) - 1.5 * sum(bool(self.path[y + dy, x + dx]) for _, x, y in got for dx, dy in cells if dy < 0) \
                     - 14 * sum(same([(n, a - rx, b - ry) for n, a, b in got], o) ** 2 for o in before)
                 if not best or score > best[0]:
                     best = score, got
@@ -483,6 +565,7 @@ class Painter(S.Painter):
                         and not any(abs(a - x) < 4 and abs(b - y) < 2 or abs(a - x) < 2 and abs(b - y) < 3 for m, a, b, _ in self.placed if m[0] == 'c')]
                 if ways:
                     self.put(*ways[int(rng.integers(len(ways)))])
+        self.seal(rest)
         self.left = rest & ~self.shown
         # 고원 위의 나무
         ys, xs = np.nonzero(self.plain & self.inside)
@@ -539,7 +622,17 @@ class Painter(S.Painter):
                     got.append((x, y))
                     break
 
+    def reach(self):
+        """길과 이어지지 않아 걸어 들어갈 수 없는 칸은 막힌 땅으로 그린다. 인물은 두 칸 너비로 선다."""
+        stand = self.go & shift(self.go, 1, 0)
+        lab, _ = nd.label(stand)
+        size = np.bincount(lab.ravel())
+        size[0] = 0
+        main = lab == size.argmax()
+        return main | shift(main, -1, 0)
+
     def paint(self):
+        self.go = self.reach()
         self.shape()
         self.things()
         self.paths()

@@ -37,6 +37,11 @@ BACK_W, BACK_N, BACK_E, BACK_IN_W, BACK_IN_E = BACK.values()
 UPPER = {0x6a: 0x3bb, 0x6b: 0x3bc, 0x2b: 0x3c3, 0x4a: 0x3d3}
 EXIT = dict(L=(0, 9), U=(16, 0), R=(31, 9), D=(16, 15))     # 모랫길이 변과 만나는 칸
 
+# 비스듬한 절벽 밑동(60, 62)과 고원 아래쪽 테두리(10, 11, 12)는 칸을 다 채우지 않는다. 턱이 닿는 자리에는 그 밑으로 턱을 이어 겹친 타일을 쓴다
+UNDER = [(b, k) for b in (0x60, 0x62) for k in (0x6b, UPPER[0x6b], RIM[0x5b], RIM[0x77], RIM[0x67], BACK_N)]
+UNDER += [(b, k) for b in (0x10, 0x11, 0x12) for k in (0x6b, RIM[0x77], RIM[0x67])]
+UNDER = dict(zip(UNDER, (0x3d8, 0x3db, 0x3dc, 0x3e3, 0x3e8, 0x3f3, 0x3f8, 0x3ff, 0x1c9, 0x1ca, 0x1cb, 0x1e0, 0x1e1, 0x1e2, 0x1e3, 0x1f0, 0x1f1, 0x1f2, 0x1f3, 0x1c3, 0x1d3)))
+
 
 def soft_rim(tile, k):
     """턱 테두리 타일 k 의 흙을 테두리에서 멀어질수록 비운 것."""
@@ -58,11 +63,11 @@ def soft_rim(tile, k):
 
 
 class Tiles:
-    """N 과 같되 타일셋 TILES 의 빈 번호에 턱 타일(RIM, BACK, UPPER)을 넣어 준다."""
+    """N 과 같되 타일셋 TILES 의 빈 번호에 턱 타일(RIM, BACK, UPPER, UNDER)을 넣어 준다."""
     def __init__(self, N):
         self.N, self.sheet = N, N.tiles(TILES).copy()
         t = self.sheet
-        assert not any(t[k][..., 3].any() for d in (RIM, BACK, UPPER) for k in d.values())
+        assert not any(t[k][..., 3].any() for d in (RIM, BACK, UPPER, UNDER) for k in d.values())
         for i, k in RIM.items():
             t[k] = soft_rim(t[i], i)
         for i, k in BACK.items():
@@ -72,6 +77,11 @@ class Tiles:
                 t[k][~np.logical_or.accumulate(bright, 0), 3] = 0
         for i, k in UPPER.items():
             t[k] = t[i][[0, 1, 2, 3, 4, 5, 5, 4, 3, 2, 1, 0, 0, 1, 1, 0]]
+        for (b, i), k in UNDER.items():
+            over, low = t[b].astype(float), t[i].astype(float)
+            a, c = over[..., 3:] / 255, low[..., 3:] / 255 * (1 - over[..., 3:] / 255)
+            t[k][..., :3] = np.round((over[..., :3] * a + low[..., :3] * c) / np.maximum(a + c, 1e-6))
+            t[k][..., 3] = np.round((a + c)[..., 0] * 255)
 
     def tiles(self, s):
         return self.sheet if s == TILES else self.N.tiles(s)
@@ -294,6 +304,23 @@ def ledges(kind, lvl, d, n, wall):
     return main, dark
 
 
+def under(step, rim, face):
+    """턱이 비스듬한 벽 칸에 닿는 자리의 겹친 타일, 0 = 없음."""
+    h, w = step.shape
+    out = np.zeros((h, w), int)
+    base = np.where(face > 0, face, rim)
+    straight = {k: 0x6b for k in (0x6a, 0x6b, 0x2b, 0x4a)} | {k: UPPER[0x6b] for k in UPPER.values()} | {RIM[k]: RIM[0x5b] for k in (0x5a, 0x5b, 0x3a)} | {k: BACK_N for k in (BACK_W, BACK_N, BACK_E)}
+    rising = {RIM[0x77]: RIM[0x77], RIM[0x67]: RIM[0x67], BACK_IN_W: RIM[0x77], BACK_IN_E: RIM[0x67]}         # 위로 이어지는 테두리
+    falling = {RIM[0x77]: RIM[0x77], RIM[0x67]: RIM[0x67], BACK_W: RIM[0x77], BACK_E: RIM[0x67]}
+    for y, x in zip(*np.nonzero(np.isin(base, (0x60, 0x62, 0x10, 0x11, 0x12)))):
+        if not (0 < y < h - 1 and 0 < x < w - 1):
+            continue
+        near = [straight.get(step[y, x + dx]) for dx in (-1, 1)]
+        near.append(rising.get(step[y + 1, x]) if base[y, x] >= 0x60 else falling.get(step[y - 1, x]))
+        out[y, x] = next((UNDER[base[y, x], k] for k in near if (base[y, x], k) in UNDER), 0)
+    return out
+
+
 def moved(a, dy):
     """a 를 dy 줄 옆에서 본 값. 끝에서 도는 줄은 화면 밖 여덟 줄 안이라 보이지 않는다."""
     return np.roll(a, -dy, 0)
@@ -410,6 +437,9 @@ def paint(go, body, high, sides, rng, joins={}):
     kind[tall], d[tall], n[tall] = TOP, 0, 0
     # 북쪽이 낮은 높은 땅은 한 줄 위부터 밟고 서므로 테두리도 그 줄에 온다
     climb = (kind == TOP) & (shift(kind, 0, 1) == TOP) & (shift(lvl, 0, 1) > lvl) & (shift(kind, 0, -1) == TOP) & ~tall & ~shift(tall, 0, 1)
+    # 양옆이 모두 낮아 한 칸만 솟는 자리는 올리지 않는다: 테두리가 옆 칸과 이어지지 않는다
+    high_now = np.where(climb, shift(lvl, 0, 1), lvl)
+    climb &= (shift(high_now, 1, 0) >= high_now) | (shift(high_now, -1, 0) >= high_now)
     lvl[climb] = shift(lvl, 0, 1)[climb]
     yy, xx = np.mgrid[:h, :w]
     phase = xx % 4 + yy % 4 * 16
@@ -586,6 +616,21 @@ def paint(go, body, high, sides, rng, joins={}):
     for x, y in spots:
         if free[y, x] and go[y, x] and main[y, x] == 1 and rng.random() < 0.02:
             main[y, x] = B.PEBBLES[rng.integers(3)]
+    ledge = np.where(steps, step, 0)
+    # 옆 테두리가 못 가는 칸 앞에서 멈추면 벽이나 바위에 닿을 때까지 두 칸 안에서 잇는다
+    for y, x in zip(*np.nonzero(np.isin(ledge, (RIM[0x77], RIM[0x67])))):
+        for dy in (-1, 1):
+            for i in (1, 2):
+                j = y + dy * i
+                if not 0 <= j < h or go[j, x] or wall[j, x] or ledge[j, x] or main[j, x] != 1:
+                    break
+                main[j, x] = ledge[j, x] = ledge[y, x]
+    # 이어질 테두리가 없는 안쪽 모서리 조각은 뺀다
+    for k, dx, dy in ((BACK_IN_W, -1, -1), (BACK_IN_E, 1, -1), (RIM[0x6e], -1, 1), (RIM[0x6f], 1, 1)):
+        lone = (ledge == k) & (shift(ledge, dx, 0) == 0) & (shift(ledge, 0, dy) == 0)
+        main[lone], ledge[lone] = 1, 0
+    low = under(ledge, rim, face)
+    main = np.where(low > 0, low, main)
     s = slice(8, -8)
     return [a[s, s] for a in (floor, main, top, depth)]
 

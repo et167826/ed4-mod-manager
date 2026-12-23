@@ -4,7 +4,9 @@
 구4 타일마다 신4 하수도 타일을 대응시켜(P) 칸 그림을 만든다. 길·벽·물·물건의 자리와 인물 가림은 구4 그대로다.
   - 벽·바닥·잔해·널빤지·배수구: 신4 타일셋 63 의 같은 물건
   - 물: 신4 하수도의 물(배치 319 의 물 효과). 둑 밑의 그늘은 신4 처럼 물을 어둡게 한다
-  - 끊어진 돌다리와 갈라진 돌판, 난간, 물줄기: 신4 하수도에 없어 구4 타일의 윤곽·금·명암에 신4 의 돌·물 무늬를 입힌다(reskin)
+  - 끊어진 돌다리와 갈라진 돌판: 신4 의 금 간 돌보 타일(타일셋 22)을 구4 타일의 깨진 윤곽대로 자른다(slab)
+  - 벽에서 물이 떨어지는 배수관: 신4 바로아의 배수관(타일셋 13). 물줄기와 물 튀는 그림이 두 장씩 번갈아 나온다
+  - 난간: 구4 모양에 신4 돌 무늬
   - 계단: 신4 바닥 돌에 구4 계단의 단 자리를 밝은 단 끝과 어두운 단 면으로 낸다
 칸 그림은 한 장(바닥 레이어)으로 합치고 깊이를 칸 높이에 두어, 인물 가림은 구4 합성 레이어의 모양만 따른다.
 """
@@ -12,7 +14,7 @@ import os
 
 import numpy as np
 from PIL import Image
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import binary_erosion, gaussian_filter
 
 import ship_scenes
 
@@ -22,7 +24,8 @@ SCENES = ('J#61', 'J#55', 'J#195', 'J#180')
 NONE, AT_CELL = 0xffff, 0xfffe
 OPAQUE = 32
 OPEN, SHADE = 20, 28            # 물 칸의 어둡기(신4 물 타일 111 과 둑 밑 151 의 불투명도, 32 단계)
-STONE = 22                      # 돌판 무늬를 가져오는 타일셋(금 간 돌보, 타일 a5·a6)
+STONE, PIPE = 22, 13            # 금 간 돌보, 배수관이 있는 타일셋
+PIPE_ANIM = 2, 1, 10, 1         # 배수관의 움직임: 신4 바로아의 합성 1ce·1de·1ee 와 같은 장수·간격·주기·쉼
 
 # 구4 타일 → 신4 타일(63), 16진. 왼쪽:오른쪽, + 는 겹쳐 그림, - 는 그리지 않음
 TABLE = """
@@ -51,10 +54,23 @@ DRAIN = {0x6d, 0x6e, 0x6f}                                  # 배수구 밑의 �
 BANK = {8: (0x15e, 0x14e), 9: (0x15b, 0x14b)}               # 물 옆 바닥의 가장자리(짝수 줄, 홀수 줄)
 SLAB = {0x0a, 0x0b, 0x0c, 0x0e, 0x0f, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x2a, 0x2b, 0x2c, 0x2d, 0x2e, 0x2f,
         0x3b, 0x3c, 0x3d, 0x3e, 0x9c, 0x9d, 0xac, 0xad, 0xbc, 0xbd, 0xcc, 0xcd, 0xdc, 0xdd, 0xec, 0xed, 0xfc, 0xfd}
+# 돌판의 타일 → (돌보 타일, 좌우 뒤집기). 표에 없는 것은 세로로 놓인 돌판(PILLAR)이나 돌판 앞면
+BEAM = {0x0a: (0x95, 0), 0x0b: (0x96, 0), 0x0c: (0x9c, 0), 0x0e: (0x95, 0), 0x0f: (0x96, 0),
+        0x1a: (0xa5, 0), 0x1b: (0xa6, 0), 0x1c: (0xac, 0), 0x1d: (0xac, 1), 0x1e: (0xa5, 0), 0x1f: (0xa6, 0),
+        0x2a: (0xb5, 0), 0x2b: (0xb6, 0), 0x2c: (0xbc, 0), 0x2d: (0xbc, 1), 0x2e: (0xb5, 0), 0x2f: (0xb6, 0)}
+# 돌다리가 바닥과 만나는 바깥쪽 끝: 타일 → (왼쪽 끝인가, 줄마다 물러나는 픽셀). 칸 경계가 일직선으로 보이지 않게 돌 모양으로 물린다
+BITE = {0x0a: '0000000043211233', 0x1a: '5544322112234455', 0x2a: '4322110000000000',
+        0x0f: '0000000022344321', 0x1f: '1123455432112334', 0x2f: '5432111000000000'}
+SLAB_FRONT = {0x3b, 0x3c, 0x3d, 0x3e}
+SLAB_END = {0xfc, 0xfd}
+SLAB_TONE = np.array([.80, .82, .68])                       # 흰 돌보를 하수도 바닥 돌의 밝기로
 RAIL = {0xda, 0xdb, 0xea, 0xeb, 0xfb, 0xe2, 0xf2, 0xf3}
-SPOUT = {0x3f, 0x7e, 0x7f, 0x4f, 0x8e, 0x8f, 0x5f, 0x9e, 0x9f}
+# 배수관 → 신4 타일(움직임 두 장): 관 입구, 물줄기, 물 튀는 자리
+SPOUT = {**dict.fromkeys((0x3f, 0x7e, 0x7f), (0xc6, 0xa7)), **dict.fromkeys((0x4f, 0x8e, 0x8f), (0xd6, 0xb7)),
+         **dict.fromkeys((0x5f, 0x9e, 0x9f), (0x8e, 0x8f))}
 STICK = {0xe4, 0xe5, 0xf4, 0xf5}                            # 부서진 널빤지에서 늘어진 막대
 SPLASH = {0x5f, 0x9e, 0x9f}
+MOUTH = {0x3f, 0x7e, 0x7f}
 PLANK_BITS = {0xd7, 0xe7, 0xe8, 0xf7, 0xf8}                 # 신4 타일의 널빤지 밑 그늘이 짙어 옅게 하는 것
 # 계단 한 단(세로)과 옆이 그늘진 바닥(가로), 옆으로 오르내리는 단(가로)의 밝기
 STEP_LIGHT = np.array([.95, 1, 1.04, 1.08, 1.1, 1.12, 1.14, 1.18, 1.3, 1.42, .52, .42, .36, .32, .28, .4])
@@ -62,19 +78,11 @@ SIDE_LIGHT = np.array([1, 1, 1, 1, 1, 1, .97, .93, .88, .82, .75, .67, .58, .49,
 EDGE_LIGHT = np.array([.22, .3, .42, 1.38, 1.25] + [1] * 11)
 
 
-def ramp(v, lo, hi, dark, light):
-    n = np.clip((v - lo) / (hi - lo), 0, 1)[..., None]
-    return np.array(dark, float) * (1 - n) + np.array(light, float) * n
-
-
 class Painter:
     def __init__(self, M, N, old, comp):
         self.old, self.new, self.comp = old, N.tiles(TILES), comp
         self.wet_tile = (M.tile_flags(N, TILES) & 0x02) > 0
-        stone = np.concatenate(list(N.tiles(STONE)[0xa5:0xa7]), 1)[..., :3].astype(float)
-        self.grain = np.clip(stone / gaussian_filter(stone.mean(-1), 4)[..., None], .72, 1.25)
-        block = self.new[0x115][..., :3].astype(float)
-        self.block = np.clip(block / block.mean((0, 1)), .6, 1.4)
+        self.stone, self.pipe = N.tiles(STONE), N.tiles(PIPE)
 
     def layers(self, v):
         """구4 칸 값의 타일들(아래부터). None = 빈 칸."""
@@ -88,30 +96,45 @@ class Painter:
         light = self.old[t][..., :3].astype(float).mean(-1)
         return gaussian_filter(light * on, sigma) / np.maximum(gaussian_filter(on, sigma), 1e-3), on
 
-    def reskin(self, t, x):
-        """구4 돌판 타일의 윤곽·금·명암에 신4 돌 무늬. 푸른 색으로 그린 앞면은 하수도 벽돌 색으로."""
-        c = self.old[t][..., :3].astype(float)
-        light, on = self.smooth(t, .75)
-        blue = gaussian_filter((c[..., 2] > c[..., 0] + 15) * on, 1.1) / np.maximum(gaussian_filter(on, .75), 1e-3)
-        crack = gaussian_filter(((c.mean(-1) < 14) & (on > 0)).astype(float), .6)
-        top = ramp(light, 18, 96, (30, 31, 24), (134, 137, 108)) * self.grain[:, x % 2 * 16:x % 2 * 16 + 16]
-        side = ramp(light, 6, 80, (16, 22, 20), (84, 98, 86)) * self.block
-        k = np.clip((blue - .18) / .3, 0, 1)[..., None]
-        return np.dstack([((top * (1 - k) + side * k) * (1 - .45 * crack[..., None])).clip(0, 255), on * 255])
+    def slab(self, t, x, y):
+        """돌판: 신4 돌보 타일을 구4 타일의 모양으로 자르고, 깨진 가장자리에 어두운 테를 한 픽셀 두른다."""
+        on = self.old[t][..., 3] > 0
+        if t in BITE:
+            gone = np.arange(16) < np.array([int(k) for k in BITE[t]])[:, None]
+            on = on & ~(gone if t & 15 == 0x0a else gone[:, ::-1])
+        front = self.new[0x135 + x % 4][..., :3].astype(float)
+        if t in SLAB_FRONT:
+            rgb = front * np.linspace(.95, .5, 16)[:, None, None]
+        else:
+            beam, flip = BEAM.get(t, ((0xa3 if y % 2 else 0xb3) + t % 2, 0))
+            top = self.stone[beam][:, ::-1] if flip else self.stone[beam]
+            a = top[..., 3:] / 255.
+            under = front if t >> 4 == 2 else self.stone[0xa5 + t % 2][..., :3] * SLAB_TONE
+            rgb = under * (1 - a) + top[..., :3] * SLAB_TONE * a
+            if t in SLAB_END:                               # 아래 끝: 돌판의 두께가 보이는 앞면
+                edge = self.stone[0xb5 + t % 2]
+                a = edge[..., 3:] / 255.
+                rgb = front * (1 - a) + edge[..., :3] * SLAB_TONE * a
+        rim = on & ~binary_erosion(on, np.ones((3, 3)), border_value=1)
+        rgb[rim] *= .3
+        return np.dstack([rgb.clip(0, 255), on * 255])
 
     def rail(self, t, x):
         light, on = self.smooth(t, .8)
         px = self.new[0x115 + x % 4][..., :3] * (.35 + 1.15 * (light / max(light[on > 0].max(), 1))[..., None])
         return np.dstack([px.clip(0, 255), on * 255])
 
-    def spout(self, t, x, y):
-        c = self.old[t].astype(float)
-        light, on = self.smooth(t, .8)
-        blue = gaussian_filter((c[..., 2] > c[..., 0] + 15).astype(float), .7) > .35
-        water = self.new[0x8c + x % 4 + 16 * (y % 4)][..., :3] * .6 + np.array([49, 84, 98.])
-        px = np.where(blue[..., None], water * (light / 90).clip(.4, 1.4)[..., None],
-                      light[..., None] * np.array([.94, 1.1, .99]))
-        return np.dstack([px.clip(0, 255), gaussian_filter(on, .6) * 230 if t in SPLASH else on * 255])
+    def spout(self, t, frame):
+        """배수관의 한 장. 바로아 타일에 함께 그려진 벽돌은 빼고 관과 물만 남긴다."""
+        p = self.pipe[SPOUT[t][frame]].astype(float)
+        if t in SPLASH:
+            return p
+        blue = p[..., 2] > p[..., 0] + 10
+        if t in MOUTH:
+            yy, xx = np.mgrid[:16, :16]
+            blue |= ((xx - 7.5) / 8) ** 2 + ((yy - 7.) / 7.6) ** 2 <= 1
+        p[..., 3] = blue * 255
+        return p
 
     def stick(self, t):
         """늘어진 막대: 구4 모양에 신4 널빤지 색. 물에 비친 푸른 부분은 뺀다."""
@@ -121,7 +144,7 @@ class Painter:
         wood = wood[(self.new[0x1f1][..., 3] > 250) & (wood.max(-1) > 60)].mean(0)
         return np.dstack([(wood * (c[..., :3].mean(-1, keepdims=True) / 80.)).clip(0, 255), on * 255])
 
-    def cell(self, at, x, y):
+    def cell(self, at, x, y, frame=0):
         """칸 그림 (rgb, q). q = 32 는 불투명, 그 밑은 물이 비치는 픽셀의 어둡기. at(x, y) = 그 칸의 타일들(없으면 None)."""
         rgb, q = np.zeros((16, 16, 3)), np.full((16, 16), OPAQUE)
         here = at(x, y)
@@ -198,10 +221,14 @@ class Painter:
                 p = self.new[0x167 if t in DRAIN else 0x151].astype(float)
                 p[p[..., 3] < 250] = 0
                 put(p)
+            elif t in SPLASH:
+                late.append(self.spout(t, frame))
             elif t in SLAB or t in RAIL or t in SPOUT:
-                if n == 0 and t in SLAB:
+                if t in BITE and n == 0:
+                    floor()
+                elif n == 0 and t in SLAB:
                     water(1 if shore(x, y - 1) else None)
-                late.append(self.reskin(t, x) if t in SLAB else self.rail(t, x) if t in RAIL else self.spout(t, x, y))
+                late.append(self.slab(t, x, y) if t in SLAB else self.rail(t, x) if t in RAIL else self.spout(t, frame))
             elif t in STICK:
                 late.append(self.stick(t))
             elif t in P:
@@ -217,7 +244,12 @@ class Painter:
             elif t:                                         # 빈 자리 표시 타일(74 등)은 구4 그대로
                 put(self.old[t].astype(float))
         for p in late:
-            put(p)
+            if here[-1] in SPLASH and (q < OPAQUE).any():   # 물 튀는 자리는 물에 비치는 채로 색만 얹는다
+                on = (p[..., :3].max(-1) > 24) & (p[..., 3] > 0) & (q < OPAQUE)
+                rgb[on] = p[on][:, :3]
+                q[on] = (p[on][:, 3] * 32 / 255).astype(int)
+            else:
+                put(p)
         return rgb, q
 
 
@@ -227,7 +259,6 @@ def tile_of(rgb, q):
     out[..., :3] = rgb.clip(0, 255)
     out[..., 3] = 255
     wet = q < OPAQUE
-    out[wet] = 0
     out[wet, 3] = np.ceil(q[wet] * 255 / 32)
     return out, 0x02 if wet.any() else 0
 
@@ -244,6 +275,7 @@ def build(M, O, N, out, scene_recs):
     clear = np.zeros((16, 16, 4), np.uint8)
     sheet = ship_scenes.Sheet([clear] * 768, [0] * 768)
     sheet.comp = [(256 + k,) + (0,) * 13 for k in range(512)]
+    moving = {}
     under = [sheet.add(N.tiles(TILES)[0xc8 + i % 8 + 16 * (i // 8)]) for i in range(32)]
     alone = {}
     decos = {}
@@ -262,6 +294,14 @@ def build(M, O, N, out, scene_recs):
                     tile, flag = tile_of(*paint.cell(at, x, y))
                     n = sheet.same(tile, flag)
                     v = int(o[y, x])
+                    if SPOUT.keys() & set(grid[y][x]):      # 배수관: 합성 두 개를 이어 두고 anim 줄로 번갈아 그린다
+                        two = n, sheet.same(*tile_of(*paint.cell(at, x, y, 1)))
+                        if two not in moving:
+                            moving[two] = len(sheet.comp)
+                            sheet.comp += [(k,) + (0,) * 13 for k in two]
+                        rec[y, x, 1:3] = under[x % 8 + 8 * (y % 4)], 0x8000 | moving[two]
+                        alone.setdefault(256 + (v >> 6 & 511) if v >= 0x8000 else v >> 6 & 255, (tile, flag))
+                        continue
                     alone.setdefault(256 + (v >> 6 & 511) if v >= 0x8000 else v >> 6 & 255, (tile, flag))
                     if flag:                                # 물은 칸 값(main)의 타일에만 비친다
                         rec[y, x, 1:3] = under[x % 8 + 8 * (y % 4)], n
@@ -276,6 +316,7 @@ def build(M, O, N, out, scene_recs):
             Image.fromarray(M.water_source(N, LAYOUT, N.tiles(TILES), N.comp(160), e[9]), 'RGB').save(
                 os.path.join(out, 'water', wname + '.png'))
             lines.append('water\t%s\t%s\t%s' % (name, '\t'.join(str(v) for v in e[:9]), wname))
+        lines += ['anim\t%s\t%d\t%d\t%d\t%d\t%d' % (name, c, *PIPE_ANIM) for c in sorted(moving.values())]
         report.append((name, M.tag(w[0]), LAYOUT, '-', '-', '-', '지하수로(sewer_scenes.py): t%d c%d %s' % (SHEET, SHEET, deco)))
     for n in range(1, 768):
         if n not in alone:

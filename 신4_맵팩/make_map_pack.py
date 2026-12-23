@@ -28,6 +28,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 프레곤 동굴도 같은 방법으로 신4 프레곤산길·프레곤 동굴 타일로 깐다(pregon_scenes.py).
 골다 동굴도 같은 방법으로 신4 골다산길·골다 동굴 타일로 깐다(golda_scenes.py).
 보레아스다리·티아다리는 신4 같은 다리의 그림을 구4 자리에 맞춰 옮긴다(bridge_scenes.py).
+필딘·발크드 지하수로는 구4 배치에 신4 하수도 타일을 대응시켜 그린다(sewer_scenes.py).
 신4 배치가 구4 와 많이 다른 맵(SAME_MIN, SAME_HEIGHT_MIN)과 신4 가 새로 지은 왕궁(REBUILT)은 팩에서 뺀다.
 
 신4 MAP.DAT (아카이브 3, 시나리오 머리말 w1 = 배치, w2 = 타일셋, w3 = 합성표):
@@ -116,6 +117,7 @@ import king_road  # noqa: E402
 import palette_swap  # noqa: E402
 import pregon_scenes  # noqa: E402
 import road_scenes  # noqa: E402
+import sewer_scenes  # noqa: E402
 import ship_scenes  # noqa: E402
 import tolkas_scenes  # noqa: E402
 import ult_road  # noqa: E402
@@ -4148,6 +4150,7 @@ def main(argv):
     ults = []
     golda = []
     jijiki = []
+    sewers = []
     ships, roads, baldk, cathedral, bridges, caves, aitons, tolkas, pregon = [], [], [], [], [], [], [], [], []
     for rid, d in scenes:
         w = struct.unpack_from('<4H', d, 0)
@@ -4197,6 +4200,9 @@ def main(argv):
             continue
         if tag(rid) in bridge_scenes.SCENES:    # 보레아스다리·티아다리는 bridge_scenes.py 가 따로 만든다
             bridges.append((tag(rid), w))
+            continue
+        if tag(rid) in sewer_scenes.SCENES:    # 지하수로는 sewer_scenes.py 가 따로 만든다
+            sewers.append((tag(rid), w))
             continue
         if tag(rid) in excluded:
             report.append((tag(rid), mt, '-', '-', '-', '-', '제외(EXCLUDED)'))
@@ -5144,6 +5150,9 @@ def main(argv):
     bridge_lines, bridge_report = bridge_scenes.build(sys.modules[__name__], O, N, out, bridges)
     lines += bridge_lines
     report += bridge_report
+    sewer_lines, sewer_report = sewer_scenes.build(sys.modules[__name__], O, N, out, sewers)
+    lines += sewer_lines
+    report += sewer_report
     for scene in DARK:
         lines += dark_lines(N, scene)
     lines += torch_lines(N, out)

@@ -15,7 +15,7 @@
 <div id=main><div id=head><h2 id=title></h2><div id=note></div></div><div id=tabs></div>
 <div id=stage><img id=pic draggable=false alt=""><div id=zoom><span id=pct></span><button data-z=fit>화면에 맞춤</button><button data-z=1>원래 크기</button><button data-z=2>두 배</button></div></div></div>
 <script>
-const D=/*DATA*/[],COL={'완료':'#58c09a','일부':'#e0ab4d','남음':'#8f9dff','짝 불확실':'#d77'},$=i=>document.getElementById(i),stage=$('stage'),pic=$('pic');
+const D=/*DATA*/[],COL={'완료':'#58c09a','일부':'#e0ab4d','시안':'#d58be0','남음':'#8f9dff','짝 불확실':'#d77'},$=i=>document.getElementById(i),stage=$('stage'),pic=$('pic');
 let road=0,view=0,z=1,x=0,y=0,min=.05;
 $('filter').innerHTML='<option value="">전체 '+D.length+'곳</option>'+Object.keys(COL).map(s=>`<option value="${s}">${s} ${D.filter(d=>d.state==s).length}곳</option>`).join('');
 function list(){$('list').innerHTML=D.map((d,i)=>$('filter').value&&d.state!=$('filter').value?'':`<button class="r${i==road?' on':''}" data-i=${i}><span>${d.name}</span><span class=s style="background:${COL[d.state]}">${d.state}</span></button>`).join('')}

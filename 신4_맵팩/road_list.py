@@ -3,7 +3,7 @@
     python -X utf8 road_list.py <구4 폴더> <신4 LIB> <맵팩 폴더> <출력 폴더> [--new]
 
 길마다 신4 배치 그림, 구4 필드(방 장면은 방을 이어 붙인 전체 길), 맵팩에 들어간 새 그림을 한 페이지에서 본다.
-만들었는지는 맵팩의 made 줄로 안다. --new = 이미 있는 신4·구4 그림은 그대로 두고 새로 만든 그림과 페이지만 고친다.
+만들었는지는 맵팩의 made 줄로 안다(지하수로는 배치가 구4 그대로라 made 줄이 없어 scene 줄로). 맵팩에 없는 장면이라도 그림/plan_<장면>.webp 가 있으면 시안으로 보인다. --new = 이미 있는 신4·구4 그림은 그대로 두고 새로 만든 그림과 페이지만 고친다.
 """
 import json
 import os
@@ -14,6 +14,7 @@ import numpy as np
 from PIL import Image
 
 import make_map_pack as M
+import sewer_scenes
 
 W, H = 128, 80
 C58, C98, C68, C08 = (58, 154), (398, 399), (268, 155), (308, 309)
@@ -53,10 +54,12 @@ ROADS = [
     ('설원길', '雪原道', '산길', {492: (490, 491)}, [], '구4 J#113 의 코르나 쪽으로 보임. 짝 확인 필요'),
     ('부호의 길', '富豪の道', '산길', {304: (461, 156)}, [], '구4 에서 짝을 찾지 못함'),
     ('성도가도 (다른 그림)', '聖都街道', '큰길', {172: (53, 148)}, [], '구4 J#144 의 일부인지, 평소의 길인지 확인 필요'),
+    ('지하수로', '下水道', '지하', {319: (63, 160)}, ['J#61', 'J#55', 'J#195', 'J#180'], 'J#61·J#55 필딘, J#195·J#180 발크드'),
 ]
-# 방 장면이 아닌 곳의 구역(맵 칸 x, y, 너비, 높이)
+# 방 장면이 아닌 곳의 구역(맵 칸 x, y, 너비, 높이. 너비·높이를 안 적으면 32칸)
 AREA = {'J#57': (32, 32), 'J#58': (0, 0), 'J#59': (96, 0), 'J#87': (96, 0), 'J#88': (96, 0), 'J#93': (32, 0), 'J#94': (32, 32), 'J#95': (96, 0),
-        'J#96': (32, 32), 'J#121': (32, 32), 'J#183': (64, 0), 'J#184': (32, 32), 'J#185': (96, 0), 'J#186': (32, 0), 'J#187': (0, 32)}
+        'J#96': (32, 32), 'J#121': (32, 32), 'J#183': (64, 0), 'J#184': (32, 32), 'J#185': (96, 0), 'J#186': (32, 0), 'J#187': (0, 32),
+        'J#61': (0, 0, 64, 16), 'J#195': (0, 0, 64, 16)}
 
 
 def over(d, t):
@@ -110,6 +113,10 @@ def pack_map(pack, tiles, comp, deco, old):
     ts = p.reshape(p.shape[0] // 16, 16, p.shape[1] // 16, 16, 4).swapaxes(1, 2).reshape(-1, 16, 16, 4)
     with open(os.path.join(pack, 'comp', 'c%03d.txt' % comp), encoding='ascii') as f:
         cp = [[int(k, 16) for k in line.split()] for line in f]
+    # 지하수로의 물: 타일의 불투명도만큼 어둡게 한 물 텍스처
+    water = None
+    if tiles == sewer_scenes.SHEET:
+        water = np.asarray(Image.open(os.path.join(pack, 'water', '%d_0.png' % sewer_scenes.LAYOUT)).convert('RGB')).astype(float)
     d = np.fromfile(os.path.join(pack, 'deco', deco + '.bin'), '<u2').reshape(H, W, 5).astype(int)
     im = canvas()
     for y, x, q in cells(im):
@@ -117,6 +124,9 @@ def pack_map(pack, tiles, comp, deco, old):
         if main == 0xfffd:
             q[:] = old[y * 16:y * 16 + 16, x * 16:x * 16 + 16]
             continue
+        if water is not None and main < 0xfffd:
+            q[:] = water[y % 4 * 16:y % 4 * 16 + 16, x % 4 * 16:x % 4 * 16 + 16]
+            floor = 0xffff
         for k in (floor, main, top):
             if k < 0xfffd:
                 for i in (cp[k & 0x7fff] if k & 0x8000 and k & 0x7fff < len(cp) else [] if k & 0x8000 else [k]):
@@ -128,8 +138,8 @@ def pack_map(pack, tiles, comp, deco, old):
 def field(O, name, wd, screen):
     """장면 전체: 방 장면은 방을 지도 자리대로 이어 붙인다. screen(방) = 그 방이 쓰는 맵 그림."""
     if name in AREA:
-        x, y = AREA[name]
-        return screen(None)[y * 16:y * 16 + 512, x * 16:x * 16 + 512]
+        x, y, w, h = (AREA[name] + (32, 32))[:4]
+        return screen(None)[y * 16:(y + h) * 16, x * 16:(x + w) * 16]
     t = O.rec(wd[1])
     rooms = {(i % 16, i // 16): t[i * 10] & 31 for i in range(256) if not t[i * 10] & 0x80}
     x0, y0 = min(x for x, _ in rooms), min(y for _, y in rooms)
@@ -149,7 +159,7 @@ def save(im, path):
 
 
 def pack_lines(pack):
-    """{장면: (타일셋, 합성표, 장식, {방: 장식})} (made 줄이 있는 장면만)."""
+    """{장면: (타일셋, 합성표, 장식, {방: 장식})} (made 줄이 있는 장면과, 구4 배치에 신4 타일을 입힌 지하수로)."""
     scene, room, made = {}, {}, set()
     with open(os.path.join(pack, 'maps.tsv'), encoding='utf-8') as f:
         for line in f:
@@ -160,7 +170,7 @@ def pack_lines(pack):
                 room.setdefault(w[1], {})[int(w[2]), int(w[3])] = w[4]
             elif w[0] == 'made':
                 made.add(w[1])
-    return {s: scene[s] + (room.get(s, {}),) for s in made if s in scene}
+    return {s: scene[s] + (room.get(s, {}),) for s in made | set(sewer_scenes.SCENES) if s in scene}
 
 
 def job(a):
@@ -201,18 +211,21 @@ def main(old, new, pack, out, *opt):
     data = []
     for name, ja, kind, lays, scenes, note in ROADS:
         n = sum(s in made for s in scenes)
-        state = '짝 불확실' if not scenes else '완료' if n == len(scenes) else '일부' if n else '남음'
+        plan = [s for s in scenes if s not in made and os.path.exists(os.path.join(pics, 'plan_%s.webp' % s.replace('#', '_')))]
+        state = '시안' if plan and not n else '짝 불확실' if not scenes else '완료' if n == len(scenes) else '일부' if n else '남음'
         views = [['신4 배치 %d' % k, 'new4_%d' % k, 'new4'] for k in lays]
         for s in scenes:
             views.append(['구4 ' + s, 'old4_' + s.replace('#', '_'), 'old4'])
             if s in made:
-                views.append(['새 그림 ' + s, 'made_' + s.replace('#', '_'), 'made'])
+                views.append([('신4 스킨 ' if s in sewer_scenes.SCENES else '새 그림 ') + s, 'made_' + s.replace('#', '_'), 'made'])
+            elif s in plan:
+                views.append(['시안 ' + s, 'plan_' + s.replace('#', '_'), 'made'])
         data.append(dict(name=name, ja=ja, kind=kind, state=state, note=note, scenes=scenes, tiles=sorted({v[0] for v in lays.values()}), views=views))
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'road_list.html'), encoding='utf-8') as f:
         page = f.read()
     with open(os.path.join(out, '길_목록.html'), 'w', encoding='utf-8') as f:
         f.write(page.replace('/*DATA*/[]', json.dumps(data, ensure_ascii=False).replace('</', '<\\/')))
-    print('길 %d, 그림 %d' % (len(data), len(jobs)), {s: sum(d['state'] == s for d in data) for s in ('완료', '일부', '남음', '짝 불확실')})
+    print('길 %d, 그림 %d' % (len(data), len(jobs)), {s: sum(d['state'] == s for d in data) for s in ('완료', '일부', '시안', '남음', '짝 불확실')})
 
 
 if __name__ == '__main__':

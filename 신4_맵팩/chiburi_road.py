@@ -38,6 +38,7 @@ REED = K.block([range(0x192 + 16 * j, 0x196 + 16 * j) for j in range(4)])
 
 # 물건: 칸 (dx, dy) → 타일. 나무의 기준은 밑동 왼쪽 아래 칸
 TREE = {k: v for k, v in R.TREE.items()}
+LEAVES = [k for (_, dy), k in TREE.items() if dy <= -2]
 ROCK = {(0, 0): 0x3a8, (1, 0): 0x3a9, (0, 1): 0x3aa, (1, 1): 0x3ab}
 STONES = (0x3ac, 0x3ad)
 # 이 타일셋에는 바위가 없어 같은 갈색 절벽의 신4 산길(타일셋 505)에서 옮겨 온다
@@ -56,6 +57,20 @@ def cell_runs(edge):
         d = np.flatnonzero(np.diff(np.concatenate(([0], edge[i].astype(int), [0]))))
         out += [(int(i), int(a), int(b)) for a, b in zip(d[::2], d[1::2])]
     return out
+
+
+def short_gaps(low):
+    """위아래가 땅인 다섯 칸보다 짧은 물: 잠긴 절벽이 다 들어가지 않는 자리."""
+    pinched = np.zeros(low.shape, bool)
+    for k in range(1, 5):
+        n = shift(~low, 0, -1)
+        run = low & n
+        for _ in range(k - 1):
+            run = low & shift(run, 0, -1)
+        end = run & shift(~low, 0, 1)
+        for j in range(k):
+            pinched = pinched | shift(end, 0, j)
+    return pinched
 
 
 def water_tiles(low, phase):
@@ -129,6 +144,8 @@ class Painter(K.Painter):
         go, no = self.go, ~self.go
         near = nd.binary_dilation(go, np.ones((3, 3), bool))
         low = R.drop_small(R.opened(R.opened(self.zone() & ~near, 6, 2), 2, 3), 14)
+        while short_gaps(low).any():
+            low = R.drop_small(R.opened(low & ~short_gaps(low), 2, 3), 14)
         self.low = self.wind(low)
         # 길 한가운데의 작은 막힌 자리에는 고원 대신 나무와 바위
         lab, _ = nd.label(no)
@@ -154,6 +171,8 @@ class Painter(K.Painter):
             todo = []
             for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0)):
                 edge = low & ~shift(low, dx, dy) & self.inside
+                if dx:              # 위쪽 땅의 절벽이 가리는 줄은 물가 선이 아니다
+                    edge &= K.ups(~low, 6) > 4
                 todo += [(dx, dy, r) for r in cell_runs(edge if dy else edge.T) if r[2] - r[1] > 4]
             if not todo:
                 break
@@ -163,7 +182,7 @@ class Painter(K.Painter):
             new = low.copy()
             new[(slice(i, i + 1), slice(p, p + n)) if dy else (slice(p, p + n), slice(i, i + 1))] = False
             win = (slice(i - 6, i + 7), slice(p - 6, p + n + 6)) if dy else (slice(p - 6, p + n + 6), slice(i - 6, i + 7))
-            if (R.opened(new[win], 2, 2) == new[win])[2:-2, 2:-2].all():
+            if (R.opened(new[win], 2, 2) == new[win])[2:-2, 2:-2].all() and not short_gaps(new[win])[1:-1, 1:-1].any():
                 low = new
         return low
 
@@ -234,8 +253,10 @@ class Painter(K.Painter):
             self.stone[a] = self.stone[b]
         far = nd.distance_transform_cdt(~wall, 'chessboard')
         bank = self.bank > 0
-        sand = nd.binary_dilation(low, np.ones((3, 3), bool)) | nd.binary_dilation(low, np.ones((5, 5), bool)) & (R.noise(rng, h, w, 1.3) > 0.1)
-        sand = R.opened(sand | wall, 2, 2) & ~wall & ~low | bank
+        # 물가 테두리 바깥에 흙을 한 칸 더 두고, 풀이 흩어져 들어오는 타일은 그 바깥 칸에 그린다
+        least = nd.binary_dilation(nd.binary_dilation(low, np.ones((3, 3), bool)), np.ones((3, 3), bool))
+        sand = J.rough(least | nd.binary_dilation(low, np.ones((7, 7), bool)) & (R.noise(rng, h, w, 1.3) > 0.4), rng)
+        sand = R.opened(sand | least | wall, 2, 2) & ~wall & ~low
         dirt = self.stone & ((R.noise(rng, h, w, 1.7) < 0.95) | self.gates()) & ~nd.binary_dilation(sand | wall, np.ones((3, 3), bool))
         dirt = R.drop_small(R.opened(J.rough(dirt, rng) & self.stone, 2, 2), 6)
         grass = R.opened(~solid & ((far >= 2) & (far + R.noise(rng, h, w, 1.5) * 1.4 >= 2.6)), 2, 2)
@@ -274,10 +295,11 @@ class Painter(K.Painter):
         r2, f2 = R.rims(t2), B.faces(t2)
         second = np.where(r2 > 0, r2, f2)
         has2 = (second > 0) & (second != 0x21)
-        core = nd.binary_erosion(t, np.ones((3, 3), bool), border_value=1)
+        # 풀은 흰 테두리에서 한 칸 떨어뜨려 그 사이 흙 칸에 풀이 흩어지는 타일이 들어가게 한다
+        core = nd.binary_erosion(t, np.ones((5, 5), bool), border_value=1) & (~t2 | nd.binary_erosion(t2, np.ones((5, 5), bool)))
         near = nd.binary_dilation(f2 > 0, np.ones((3, 3), bool))
         turf = R.opened(core & ~np.isin(r2, tuple(range(0x10, 0x33))) & (near & (R.noise(rng, h, w, 1.3) > -0.4) | (R.noise(rng, h, w, 1.6) > 0.5)), 2, 2)
-        turf |= R.opened(nd.binary_erosion(t2, np.ones((3, 3), bool)) & (R.noise(rng, h, w, 1.6) > 0.1), 2, 2)
+        turf |= R.opened(nd.binary_erosion(t2, np.ones((5, 5), bool)) & (R.noise(rng, h, w, 1.6) > 0.1), 2, 2)
         turf = J.rough(J.bitten(turf, rng), rng) & core & inner & ~has2
         flat = inner & ~turf
         floor = np.where(turf, GRASS + self.phase, floor)
@@ -309,7 +331,7 @@ class Painter(K.Painter):
         def put(cells, x, y, foot, wood=False):
             for (dx, dy), k in cells.items():
                 i, j = x + dx, y + dy
-                if dy >= foot and base[j, i] and (wood or rest[j, i]) and not covered[j, i]:
+                if dy >= foot and base[j, i] and (wood or rest[j, i] and not covered[j, i]) and (main[j, i] == 1 or not free[j, i]):
                     main[j, i] = k          # 밑동 줄은 칸 층에 두어 앞에 서는 물건이 위 층에서 겹칠 수 있게 한다
                     base[j, i] = False
                     continue
@@ -352,7 +374,7 @@ class Painter(K.Painter):
                 return False
             if not planned and sum(bool(rest[j, i] and not covered[j, i]) for i, j in on) < least:
                 return False
-            if any(covered[j, i] and not wall[j, i] and j > y or low[j, i] or not (free[j, i] or planned or j > y and base[j, i]) or clear[j, i] for i, j in on):
+            if any(covered[j, i] and not wall[j, i] and j > y or low[j, i] or not (free[j, i] or planned or j > y and base[j, i] and main[j, i] == 1) or clear[j, i] for i, j in on):
                 return False
             put(ROCK, x, y, 1)
             for i, j in on:
@@ -387,7 +409,7 @@ class Painter(K.Painter):
             if free[y, x]:
                 top[y, x], free[y, x] = k, False
                 self.depth[y, x] = self.ground + 1
-            else:
+            elif main[y, x] == 1 or not self.sand[y, x] or top[y, x] not in LEAVES:       # 잎에 다 가린 칸은 바닥 무늬의 가장자리를 남긴다
                 main[y, x] = k
         self.left, self.rest = left, rest
         self.covered = covered
@@ -483,7 +505,7 @@ class Tiles:
         return getattr(self.N, name)
 
 
-def make(M, O, N, out, wd, seed=45):
+def make(M, O, N, out, wd, seed=71):
     """(maps.tsv 줄, 그린 결과)."""
     walk, places, screens, rooms, go, body, ground = K.layout(O, wd)
     # 다른 장면으로 나가는 변에서는 길이 화면 밖으로도 이어진 것으로 보고 그린다

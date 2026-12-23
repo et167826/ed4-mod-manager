@@ -497,6 +497,18 @@ class Mod:
             return [('오류', '%s: %s: %s' % (who, k, e))]
         return []
 
+    def _thread_check(self, who, n, labels):
+        """[[npc]]·[[npc_pos]] 의 thread (자동 행동) 검사."""
+        try:
+            if not isinstance(n['thread'], list) or not n['thread']:
+                raise ValueError('thread 는 항목 목록 (hook body 꼴)')
+            if any(isinstance(it, dict) and 'label' not in it for it in n['thread']):
+                raise ValueError('thread 에는 대사 표를 못 씀 (16진 문자열·{ label = .. } 만)')
+            hook_body(n['thread'], extern=labels.get(n.get('scene'), {}), known=labels.get(n.get('scene'), {}))
+        except (ValueError, TypeError, KeyError) as e:
+            return [('오류', '%s thread: %s' % (who, e))]
+        return []
+
     @staticmethod
     def _cond_check(who, n):
         out = []
@@ -727,7 +739,7 @@ class Mod:
         for x in self.hooks + self.threads:
             if isinstance(x, dict) and isinstance(x.get('body'), list):
                 labels.setdefault(x.get('scene'), {}).update((k, 0) for k in body_labels(x['body']))
-        for x in self.npcs:
+        for x in self.npcs + self.npcpos:
             if isinstance(x, dict) and isinstance(x.get('thread'), list):
                 labels.setdefault(x.get('scene'), {}).update((k, 0) for k in body_labels(x['thread']))
         for x in self.touches:
@@ -810,14 +822,7 @@ class Mod:
             if 'flag' in n and not (isinstance(n['flag'], int) and 0 <= n['flag'] <= 0xff):
                 msgs.append(('오류', 'NPC %s: flag 는 오브젝트 플래그 바이트 0~0xff (기본 1, 0x80 = 처음부터 숨김)' % who))
             if 'thread' in n:
-                try:
-                    if not isinstance(n['thread'], list) or not n['thread']:
-                        raise ValueError('thread 는 항목 목록 (hook body 꼴)')
-                    if any(isinstance(it, dict) and 'label' not in it for it in n['thread']):
-                        raise ValueError('thread 에는 대사 표를 못 씀 (16진 문자열·{ label = .. } 만)')
-                    hook_body(n['thread'], extern=labels.get(n.get('scene'), {}), known=labels.get(n.get('scene'), {}))
-                except (ValueError, TypeError, KeyError) as e:
-                    msgs.append(('오류', 'NPC %s thread: %s' % (who, e)))
+                msgs += self._thread_check('NPC %s' % who, n, labels)
             msgs += self._cond_check('NPC %s' % who, n)
             if 'id' in n and not (isinstance(n['id'], str) and FLAG_NAME.match(n['id'])):
                 msgs.append(('오류', 'NPC %s: id 는 영문·숫자·_ 이름 (다른 항목에서 "npc:id" 로 부름)' % who))
@@ -1028,14 +1033,16 @@ class Mod:
             for k in ('scene', 'obj', 'expect_pos'):
                 if k not in x:
                     msgs.append(('오류', '%s: %s 없음' % (who, k)))
-            if not any(k in x for k in ('pos', 'z', 'frame')):
-                msgs.append(('오류', '%s: pos·z·frame 중 하나는 있어야 함' % who))
+            if not any(k in x for k in ('pos', 'z', 'frame', 'thread')):
+                msgs.append(('오류', '%s: pos·z·frame·thread 중 하나는 있어야 함' % who))
             for k in ('expect_pos', 'pos'):
                 v = x.get(k, [0, 0])
                 if not (isinstance(v, list) and len(v) in (2, 3) and all(isinstance(c, int) and 0 <= c < 256 for c in v)):
                     msgs.append(('오류', '%s: %s 는 [x, y] 또는 [x, y, z] (0~255)' % (who, k)))
             if 'frame' in x and not (isinstance(x['frame'], int) and 0 <= x['frame'] <= 7):
                 msgs.append(('오류', '%s: frame(방향)은 0~7 (0 왼쪽 2 위 4 오른쪽 6 아래)' % who))
+            if 'thread' in x:
+                msgs += self._thread_check(who, x, labels)
             msgs += self._cond_check(who, x)
         for n, x in enumerate(self.objnames, 1):
             who = '이름표 %d' % n
@@ -1813,7 +1820,8 @@ class Build:
     def apply_npcpos(self, mod):
         """[[npc_pos]] 기존 NPC 자리·방향을 장면에 들어올 때 바꿈 (when 이 있으면 그때만).
         초기화 스크립트 앞에 [01 <조건> 60 <건너뜀>] 2f <obj> <x> <y> <z> [16 <obj> <방향>] — 2f = 오브젝트 x,y(+0,+1)·z(+2) 설정 (cs:cb28),
-        초기화는 오브젝트표를 구조체에 올린 뒤에 돌므로 그대로 덮임 (숨김 1d 와 같은 자리)."""
+        초기화는 오브젝트표를 구조체에 올린 뒤에 돌므로 그대로 덮임 (숨김 1d 와 같은 자리).
+        thread 가 있으면 자동 행동(w12)도 바꿈: when 이 참인 동안 그 코드, 아니면 원래 행동 (0x8000 = 제자리걸음 70 00)."""
         ok = True
         own = self.__dict__.setdefault('npcpos_owner', {})
         for x in mod.npcpos:
@@ -1850,7 +1858,28 @@ class Build:
                     return body
                 head = bytes([0x01]) + cond + bytes([0x60])
                 return head + struct.pack('<H', start + len(head) + 2 + len(body)) + body
-            s.prepend_init(fn)
+            if any(k in x for k in ('pos', 'z', 'frame')):
+                s.prepend_init(fn)
+            if x.get('thread'):
+                slot = s.w(12) + 2 * (obj - 1)
+                orig = struct.unpack_from('<H', s.d, slot)[0]
+                run = hook_body(x['thread'], None, self.mod_labels(mod, key))
+                rest = (b'\x70\x00\x00' if orig == 0x8000 else b'\x02' + struct.pack('<H', orig)) if cond else b''
+
+                def beh(start, run=run, cond=cond, rest=rest):
+                    n = len(cond) + 4 if cond else 0
+                    b = run(start + n)
+                    head = b'\x01' + cond + b'\x60' + struct.pack('<H', start + n + len(b)) if cond else b''
+                    return head + b + rest
+                try:
+                    at = s.place(beh)
+                except ValueError as e:
+                    self.note('오류', mod, '%s thread: %s' % (where, e))
+                    ok = False
+                    continue
+                self.export_labels(mod, key, run.labels)
+                slot = s.w(12) + 2 * (obj - 1)
+                s.d[slot:slot + 2] = struct.pack('<H', at)
             own[(key, obj)] = mod.name
             self.mark(key, mod, 'NPC 자리 %d번' % obj)
             self.note('정보', mod, '%s: (%d,%d) z%d → (%d,%d) z%d%s%s' % (where, cx, cy, cz, nx, ny, nz,

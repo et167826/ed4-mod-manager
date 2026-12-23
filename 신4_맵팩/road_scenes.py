@@ -249,7 +249,10 @@ TREE = {(x - 20, y - 23): t for y, x0, ts in (
     (23, 20, range(0x19a, 0x19d))) for x, t in enumerate(ts, x0)}
 TREE_FOOT = [(0, -1), (1, -1), (2, -1), (0, 0), (1, 0), (2, 0)]
 ROCK = {(0, 0): 0x10b, (1, 0): 0x10c, (0, 1): 0x11b, (1, 1): 0x11c}
-STONE = {(0, 0): 0x12b}
+ROCKS = [{at: t + d for at, t in ROCK.items()} for d in (0, 0x9b, 0x9d)]     # 볕 든 바위, 이끼 낀 바위 둘
+STONES = (0x12b, 0x1c6, 0x1c8, 0x12c)
+TRIES = 400                 # 바위 배치를 고르는 횟수
+THINGS = {7: ((20, 6), (25, 10))}   # 화면 → 자리를 정해 세우는 나무(밑동 왼쪽 칸)
 FLOWERS = (0x113, 0x114, 0x123, 0x124)
 
 # 화면 6 왼쪽의 바다(화면 안 칸): 위는 절벽이 물에 잠기고, 물가 땅이 아래로 갈수록 두 번 물러나며 그 밑에 절벽 앞면이 드러난다.
@@ -278,7 +281,82 @@ def sea_cells():
     return out
 
 
-def paint(go, body, ground, rng, sea):
+def runs(a):
+    """a 에서 가로나 세로로 셋 넘게 이어진 줄의 가운데 칸들."""
+    m = np.zeros(a.shape, bool)
+    m[1:-1] |= a[:-2] & a[1:-1] & a[2:]
+    m[:, 1:-1] |= a[:, :-2] & a[:, 1:-1] & a[:, 2:]
+    return m
+
+
+def piled(todo, room, rest):
+    """막힌 칸 todo 를 왼쪽 위부터 차례로 채운 (큰 바위, 작은 바위) [(x, y, 종류)]."""
+    left, room, rocks = todo.copy(), room.copy(), []
+    h, w = todo.shape
+    for need in (4, 3, 2):
+        for y in range(8, h - 8):
+            for x in range(8, w - 9):
+                box = np.s_[y:y + 2, x:x + 2]
+                if room[box].all() and rest[y + 1, x:x + 2].all() and rest[box].sum() >= need:
+                    rocks.append((x, y, 0))
+                    room[box] = left[box] = False
+    return rocks, [(x, y, 0) for y, x in zip(*np.nonzero(left))]
+
+
+def lined(rocks, stones, shape):
+    """같은 바위가 셋 넘게 나란한 무리: (그 무리의 칸, 나머지 바위의 칸). 무리 = 서로 닿은 바위들."""
+    big, small = {r[:2] for r in rocks}, np.zeros(shape, bool)
+    for x, y, _ in stones:
+        small[y, x] = True
+    on, hit = small.copy(), runs(small)
+    for x, y in big:
+        on[y:y + 2, x:x + 2] = True
+        hit[y, x] |= any((x - dx, y - dy) in big and (x + dx, y + dy) in big for dx, dy in ((2, 0), (0, 2)))
+    lab, _ = nd.label(on, np.ones((3, 3), bool))
+    again = np.isin(lab, np.unique(lab[hit])) & on
+    return again, on & ~again
+
+
+def boulders(todo, room, rest, rng):
+    """막힌 칸 todo 를 채우는 (큰 바위 [(x, y, 종류)], 작은 바위 [(x, y, 종류)]). room = 큰 바위가 걸쳐도 되는 칸.
+    같은 줄에 셋이 나란히 서지 않게 여러 번 흩어 놓아 보고 고른다. 작은 바위가 셋 이어지면 가운데를 비운다: 양옆이 막힌
+    한 칸 틈이라 두 칸 너비의 인물이 들어갈 자리로 보이지 않는다."""
+    spots = [(x, y) for y, x in zip(*np.nonzero(room[:-1, :-1] & room[:-1, 1:] & rest[1:, :-1] & rest[1:, 1:] & todo[1:, :-1] & todo[1:, 1:]))]
+    best, low = ([], np.zeros(todo.shape, bool)), np.inf
+    for _ in range(TRIES):
+        left, used, rocks = todo.copy(), np.zeros(todo.shape, bool), {}
+        cost = 0.0
+        for i in rng.permutation(len(spots)):
+            x, y = spots[i]
+            box = np.s_[y:y + 2, x:x + 2]
+            if used[box].any() or rng.random() < 0.15:
+                continue
+            near = [rocks[p] for p in ((x - 2, y), (x + 2, y), (x, y - 2), (x, y + 2), (x - 2, y - 1), (x + 2, y - 1), (x - 2, y + 1), (x + 2, y + 1)) if p in rocks]
+            kinds = [k for k in range(len(ROCKS)) if k not in near] or list(range(len(ROCKS)))
+            rocks[x, y] = kinds[rng.integers(len(kinds))]
+            used[box], left[box] = True, False
+        for x, y in rocks:
+            for dx, dy in ((2, 0), (0, 2)):
+                if (x + dx, y + dy) in rocks:
+                    cost += 2 if (x + 2 * dx, y + 2 * dy) not in rocks else 30
+        while runs(left).any():
+            ys, xs = np.nonzero(runs(left))
+            i = rng.integers(len(ys))
+            left[ys[i], xs[i]] = False
+            cost += 1.5
+        cost += 0.4 * left.sum()
+        if cost < low:
+            best, low = ([(x, y, k) for (x, y), k in rocks.items()], left), cost
+    rocks, left = best
+    stones = {}
+    for y, x in zip(*np.nonzero(left)):
+        near = {stones.get(p) for p in ((x - 1, y), (x, y - 1), (x - 1, y - 1), (x + 1, y - 1))}
+        kinds = [k for k in range(len(STONES)) if k not in near] or [0]
+        stones[x, y] = kinds[rng.integers(len(kinds))]
+    return sorted(rocks, key=lambda r: r[1]), [(x, y, k) for (x, y), k in stones.items()]
+
+
+def paint(go, body, ground, rng, sea, things=(), seed=0):
     """한 화면(칸 배열 go = 갈 수 있는 칸, body = 인물이 겹치는 칸)의 (바닥, 칸, 위, 위 깊이). sea = sea_cells() 또는 빈 것."""
     # 화면 밖 8칸까지 이어진 것으로 보고 깐 뒤 화면만 남긴다: 위쪽 밖의 높은 땅에서 앞면이 화면 안으로 내려온다
     screen = np.pad(np.ones(go.shape, bool), 8)
@@ -368,6 +446,9 @@ def paint(go, body, ground, rng, sea):
     top_row = 8 - min(dy for _, dy in TREE)
     spots = [(x, y) for y in range(top_row, h - 8) for x in range(8, w - 10)]
     rng.shuffle(spots)
+    for x, y in things:
+        put(TREE, x + 8, y + 8, 0)
+        trees.append((x + 8, y + 8))
     for x, y in spots:
         if all(rest[y + dy, x + dx] for dx, dy in TREE_FOOT):
             tree(x, y)
@@ -375,20 +456,25 @@ def paint(go, body, ground, rng, sea):
     for x, y in spots:
         if up < h // 16 and all((inner & ~has2)[y + dy, x + dx] for dx, dy in TREE_FOOT):
             up += tree(x, y)
-    # 남은 막힌 칸은 하나도 비우지 않는다: 큰 바위는 아랫줄이 막힌 칸이면 되고(윗줄은 인물이 뒤로 지나감), 나머지는 작은 바위
-    for need in (4, 3, 2):
-        for y in range(8, h - 8):
-            for x in range(8, w - 9):
-                on = [(x + dx, y + dy) for dx, dy in ROCK]
-                if (all(free[j, i] and not wall[j, i] for i, j in on) and rest[y + 1, x] and rest[y + 1, x + 1]
-                        and sum(rest[j, i] for i, j in on) >= need):
-                    put(ROCK, x, y, 1)
+    # 남은 막힌 칸은 바위로: 큰 바위는 아랫줄이 막힌 칸이면 되고(윗줄은 인물이 뒤로 지나감), 나머지는 작은 바위
+    room = free & ~wall & screen
+    rocks, stones = piled(rest & free, room, rest)
+    bare = free.copy()                      # 꽃이 날 수 있는 칸
+    for x, y, _ in rocks:
+        bare[y:y + 2, x:x + 2] = False
+    again, taken = lined(rocks, stones, free.shape)
+    rocks, stones = ([r for r in some if not again[r[1], r[0]]] for some in (rocks, stones))
+    more = boulders(rest & free & again, room & ~taken, rest, np.random.default_rng(seed))
+    for x, y, k in sorted(rocks + more[0], key=lambda r: r[1]):
+        put(ROCKS[k], x, y, 1)
+    for x, y, k in stones + more[1]:
+        put({(0, 0): STONES[k]}, x, y)
     for y in range(8, h - 8):
         for x in range(8, w - 8):
-            if rest[y, x] and free[y, x]:
-                put(STONE, x, y)
-            elif free[y, x] and go[y, x] and main[y, x] == 0x19 and rng.random() < 0.02:
-                put({(0, 0): FLOWERS[rng.integers(4)]}, x, y)
+            if bare[y, x] and go[y, x] and main[y, x] == 0x19 and rng.random() < 0.02:
+                flower = {(0, 0): FLOWERS[rng.integers(4)]}
+                if free[y, x]:
+                    put(flower, x, y)
     return [a[8:-8, 8:-8] for a in (floor, main, top, depth)]
 
 
@@ -412,13 +498,14 @@ def build(M, O, N, out, scene_recs):
                         body[max(0, y - y0 - 3):y - y0 + 1, x + c - x0] = True
             z0 = np.bincount([p[2] for p in places]).argmax()
             rng = np.random.default_rng([ord(c) for c in name] + [x0, y0])
+            more = THINGS.get(x0 // 32 + y0 // 16 * 4, ()), [x0, y0]
             if sea:
                 dry = [a.copy() for a in cells]
                 state = rng.bit_generator.state
-                for a, b in zip(dry[1:], paint(go, body, int(z0) - 1, rng, {})):
+                for a, b in zip(dry[1:], paint(go, body, int(z0) - 1, rng, {}, *more)):
                     a[y0:y0 + h, x0:x0 + w] = b
                 rng.bit_generator.state = state
-            for a, b in zip(cells[1:], paint(go, body, int(z0) - 1, rng, sea)):
+            for a, b in zip(cells[1:], paint(go, body, int(z0) - 1, rng, sea, *more)):
                 a[y0:y0 + h, x0:x0 + w] = b
             for y, x in zip(*np.nonzero(body)):
                 v = int(o[y0 + y, x0 + x])

@@ -129,6 +129,7 @@ import pregon_scenes  # noqa: E402
 import road_scenes  # noqa: E402
 import sewer_scenes  # noqa: E402
 import ship_scenes  # noqa: E402
+import stone_rows  # noqa: E402
 import tolkas_scenes  # noqa: E402
 import ult_road  # noqa: E402
 
@@ -3939,6 +3940,7 @@ def build_part(k, old_root, lib, recs):
             l, p = part.build(M, O, N, tmp, r)
             lines += l
             report += p
+        stone_rows.clear(tmp)
         files = {}
         for root, _, names in os.walk(tmp):
             for name in names:

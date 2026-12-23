@@ -50,6 +50,11 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
                     그 칸들에서 떠오르는 빛 구슬(배치 효과표 종류 3, 엔진 map_pack.h), motes/그림.png = 칩 한 줄
   maps.tsv          spray <구4 장면> <프레임 수> <가로 칩> <세로 칩> <왼쪽> <위> <그림> <x,y;…>:
                     그 칸들의 분수에서 퍼지는 물(배치 효과표 종류 17, 엔진 map_pack.h), spray/그림.png = 한 줄에 한 프레임
+  maps.tsv          dark <구4 장면> <색 rrggbb> <어둠> <주인공 빛 세기> <반지름> <다른 인물 빛 세기> <반지름>:
+                    화면을 덮는 어둠과 인물 둘레의 빛(배치 효과표 종류 7, 엔진 map_pack.h)
+  maps.tsv          glow <구4 장면> <세기> <반지름> <깜박임 폭> <주기> <x,y;…>: 어둠 속 등불 칸의 빛(종류 8)
+  maps.tsv          torch <구4 장면> <그림> <x,y,위상;…>: 벽 등불(배치 효과표 종류 4 의 그림 1). 칸은 그림 3×3 칸의 왼쪽 아래,
+                    torch/그림.png = 칩 한 줄(프레임 2 × 위에서 아래 × 왼쪽에서 오른쪽)
   water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
   water/sea.png, water/sea_pal.png  효과 종류 24(이계 공간)의 빛 그림 256×256(값은 빨강)과 색 512×64(알파 = 불투명도)
   tiles/tNNN.png    타일셋, 16타일씩 한 줄, RGBA
@@ -3454,6 +3459,45 @@ def rain_line(N, out, scene, flag, cells):
     return 'rain\t%s\t%x\tring\t%s' % (scene, flag, ';'.join('%d,%d' % c for c in cells))
 
 
+# 신4 의 어둠(효과표 종류 7)이 걸린 장면 → 그 값을 가져올 신4 배치. 동굴은 구4 자리에 맞춰 새로 깐 맵이라 어느 곳에 해당하는지로 짝짓는다:
+# 사건이 있는 본 동굴 = 신4 의 사건이 있는 배치, 산길과 본 동굴 사이의 굴 = 신4 의 나머지 배치. 입구 산길은 신4 도 어둡지 않다.
+DARK = {'F#30': 256, 'J#53': 287, 'J#60': 404, 'J#77': 290, 'J#103': 403, 'J#178': 307, 'J#193': 400,
+        'J#179': 305, 'J#194': 397, 'J#82': 291, 'J#110': 401, 'A#60': 251, 'D#83': 251, 'E#51': 251, 'G#74': 251}
+
+# 새로 깐 동굴의 벽 등불 자리(그림 3×3 칸의 왼쪽 아래): 신4 처럼 벽 앞면이 세 칸 이어진 곳의 맨 아랫줄 바로 위. 깜박임의 위상은 차례로 0, 1.
+# 골다 동굴(배치 291·401·402)과 J#194(배치 397)는 신4 에도 벽 등불이 없다.
+TORCHES = {'J#53': [(59, 35), (82, 21), (116, 53)], 'J#60': [(9, 39), (21, 71)],
+           'J#77': [(23, 35), (48, 9), (85, 8), (45, 55), (77, 70)], 'J#103': [(19, 39), (6, 68)],
+           'J#178': [(27, 4), (20, 38), (43, 22), (48, 73), (82, 21)], 'J#193': [(9, 39), (21, 71)],
+           'J#179': [(23, 35), (51, 19), (60, 51), (82, 21), (116, 53)]}
+
+
+def dark_lines(N, scene):
+    """maps.tsv dark·glow 줄: 배치 DARK[scene] 의 어둠(종류 7, 값 그대로)과 등불 타일의 빛(종류 8)."""
+    lay = DARK[scene]
+    (r, g, b, *val), = (e[1:9] for e in layout_effects(N, lay, 7))
+    lines = ['dark\t%s\t%02x%02x%02x\t%s' % (scene, r, g, b, '\t'.join(map(str, val)))]
+    if scene.startswith('J#'):                   # 새로 깐 동굴에는 배치 287 의 의자 방(종류 8 의 빛)이 없다
+        return lines
+    a = N.layout(lay)
+    val, comp = a[..., 4] | a[..., 5] << 8, (a[..., 2] & 2) > 0
+    for e in layout_effects(N, lay, 8):
+        ys, xs = np.nonzero((val == e[2]) & (comp == bool(e[1])))
+        if len(xs):
+            lines.append('glow\t%s\t%d\t%d\t%d\t%d\t%s' % (scene, *e[3:7], ';'.join('%d,%d' % c for c in zip(xs.tolist(), ys.tolist()))))
+    return lines
+
+
+def torch_lines(N, out):
+    """maps.tsv torch 줄과 torch/wall.png(EFFECT.DAT 0f 의 칩을 10 의 프레임 순서로 이은 것)."""
+    frames, chips = np.frombuffer(N.entry('EFFECT.DAT', 0x10), '<i2').reshape(-1, 4, 4), effect_chips(N, 0x0f)
+    os.makedirs(os.path.join(out, 'torch'), exist_ok=True)
+    strip = [chips[frames[k, c, r]] for k in (0, 1) for r in (2, 1, 0) for c in (1, 2, 3)]
+    Image.fromarray(np.concatenate(strip, 1), 'RGBA').save(os.path.join(out, 'torch', 'wall.png'))
+    return ['torch\t%s\twall\t%s' % (scene, ';'.join('%d,%d,%d' % (x, y, i % 2) for i, (x, y) in enumerate(cells)))
+            for scene, cells in TORCHES.items()]
+
+
 # 분수 꼭지 칸(ED4_XP.exe 4da7c0, 효과표 종류 17 의 e[1] 로 고름): 0 = 필딘, 1 = 마법학교. 표의 픽셀 좌표는 칸의 가운데 위.
 FOUNTAINS = {0: [(64, 50), (107, 25)], 1: [(88, 66)]}
 SPRAY_FRAMES, SPRAY_COLS, SPRAY_ROWS, SPRAY_LEFT, SPRAY_UP = 64, 7, 8, 3, 3
@@ -4915,6 +4959,9 @@ def main(argv):
     bridge_lines, bridge_report = bridge_scenes.build(sys.modules[__name__], O, N, out, bridges)
     lines += bridge_lines
     report += bridge_report
+    for scene in DARK:
+        lines += dark_lines(N, scene)
+    lines += torch_lines(N, out)
 
     # 신4 가 다시 만든 맵: 구4 타일셋마다 색 파일 하나(palette_swap.choose), 장면마다 palette 줄
     palette_report = []
@@ -4979,6 +5026,9 @@ def main(argv):
         f.write('#   spray <구4 장면> <프레임 수> <가로> <세로> <왼쪽> <위> <spray/ 의 그림> <x,y;…>  (분수 물, 효과 종류 17)\n')
         f.write('#   steps <구4 장면> <steps/ 의 그림> <x,y;…>  (주인공이 지나간 칸의 발자국, 효과 종류 14)\n')
         f.write('#   rain <구4 장면> <그치는 플래그> <rain/ 의 그림> <x,y;…>  (비와 빗방울 고리가 생기는 칸, 효과 종류 15)\n')
+        f.write('#   dark <구4 장면> <색> <어둠> <주인공 빛 세기> <반지름> <다른 인물 빛 세기> <반지름>  (동굴의 어둠, 효과 종류 7)\n')
+        f.write('#   glow <구4 장면> <세기> <반지름> <깜박임 폭> <주기> <x,y;…>  (어둠 속 등불 타일의 빛, 효과 종류 8)\n')
+        f.write('#   torch <구4 장면> <torch/ 의 그림> <x,y,위상;…>  (벽 등불, 효과 종류 4)\n')
         f.write('#   sea <구4 장면> <water/ 의 그림>  (엔진이 그리는 효과 종류 24)\n')
         f.write('\n'.join(lines) + '\n')
     with open(os.path.join(out, 'report.tsv'), 'w', encoding='utf-8-sig') as f:

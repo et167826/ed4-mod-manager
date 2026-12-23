@@ -80,12 +80,15 @@ class Tiles:
         return getattr(self.N, name)
 
 
-def route(ok, ends, gate, rng):
-    """나드는 곳들을 잇는 모랫길: ok 안에서 굽이치며 끊어졌다 이어진다. gate = 끊지 않는 자리."""
+def route(ok, bare, ends, gate, rng):
+    """나드는 곳들을 잇는 모랫길: ok 안에서 굽이치며 끊어졌다 이어진다. gate = 끊지 않는 자리.
+    ok 가 끊긴 데서는 벽이나 턱에 붙은 맨땅 bare 로도 지나간다.
+
+    위아래로 나드는 길은 벽 사이로 좁아져 눈에 안 띄므로 그런 방의 길은 끊지 않는다."""
     h, w = ok.shape
     out = np.zeros((h, w), bool)
     room = nd.distance_transform_cdt(ok, 'chessboard')
-    price = np.where(room > 0, 1 + 6.0 / np.maximum(room, 1) ** 2 + np.maximum(R.noise(rng, h, w, 1.5), 0) * 2.5, 60)
+    price = np.where(room > 0, 1 + 6.0 / np.maximum(room, 1) ** 2 + np.maximum(R.noise(rng, h, w, 1.5), 0) * 2.5, np.where(bare, 12, 60))
     cells = list(zip(*np.nonzero(ok)))
     ends = [min(cells, key=lambda p: abs(p[0] - y) + abs(p[1] - x)) for y, x in ends]
     if len(ends) == 1:
@@ -93,6 +96,7 @@ def route(ok, ends, gate, rng):
     ys, xs = np.nonzero(room >= max(room.max() - 1, 1))
     k = rng.integers(len(ys))
     hub = ends[1] if len(ends) == 2 else (ys[k], xs[k])
+    updown = [p for p in ends if p[0] in (8, h - 9)]
     for a in ends:
         far, back, heap = {a: 0.0}, {}, [(0.0, a)]
         while heap:
@@ -111,7 +115,13 @@ def route(ok, ends, gate, rng):
             out[p] = True
             p = back[p]
     wide = nd.binary_dilation(out, np.ones((2, 2), bool)) | nd.binary_dilation(out, np.ones((3, 3), bool)) & (R.noise(rng, h, w, 1.2) > 0.4)
-    return wide & (gate | (R.noise(rng, h, w, 2.0) < 1.2)) & ok
+    firm = nd.binary_dilation(out, np.ones((2, 2), bool)) & bool(updown)
+    for y, x in ends:           # 옆방과 만나는 변에서는 늘 세 칸 너비
+        if (y, x) in updown:
+            firm[y - 4:y + 5, x - 1:x + 2] = True
+        elif x in (8, w - 9):
+            firm[y - 1:y + 2, x - 3:x + 4] = True
+    return wide & (gate | (R.noise(rng, h, w, 2.0) < 1.2)) & ok | firm & bare
 
 
 def upright(t):
@@ -146,10 +156,6 @@ def levels(go, v):
         near = [v[y + k, x] for k in (1, -1, 2, -2) if 0 <= y + k < h and go[y + k, x] and v[y + k, x] >= 4]
         near += [v[y, x + k] for k in (1, -1, 2, -2) if go[y, x + k] and v[y, x + k] >= 4]
         v[y, x] = near[0] if near else 6
-    # 위아래가 같은 높이인 한 칸짜리 홈은 옆 땅에 맞춘다
-    dent = go & shift(go, 0, 1) & shift(go, 0, -1) & (shift(v, 0, 1) == shift(v, 0, -1)) & (shift(v, 0, 1) != v)
-    dent &= (shift(v, 1, 0) == shift(v, 0, 1)) | (shift(v, -1, 0) == shift(v, 0, 1))
-    v[dent] = shift(v, 0, 1)[dent]
     kind, lvl = np.full((h, w), -1), np.zeros((h, w), int)
     d, n = np.zeros((h, w), int), np.zeros((h, w), int)
     for x in range(w):
@@ -171,7 +177,7 @@ def levels(go, v):
                 y = e
             kind[y, x], lvl[y, x] = TOP, v[y, x]
             y += 1
-    # 옆으로 이어지지 않는 한 칸 너비의 앞면은 아래 땅으로 돌린다
+    # 절벽 바로 밑에서 시작하는 한 칸 너비의 앞면은 윗변이 안 보이므로 아래 땅으로 돌린다
     face = kind == FACE
     side = np.zeros((h, w), bool)
     for dx in (-1, 1):
@@ -182,7 +188,12 @@ def levels(go, v):
         for i in range(1, k + 1):
             ys = np.nonzero(lab == i)[0]
             if not side[ys, x].any() and ys[-1] + 1 < h and kind[ys[-1] + 1, x] == TOP:
-                kind[ys, x], lvl[ys, x], d[ys, x], n[ys, x] = TOP, lvl[ys[-1] + 1, x], 0, 0
+                if not go[ys[0] - 1, x]:
+                    kind[ys, x], lvl[ys, x], d[ys, x], n[ys, x] = TOP, lvl[ys[-1] + 1, x], 0, 0
+    # 같은 높이의 두 앞면 사이에 한 줄만 낀 낮은 땅은 그 앞면의 윗땅으로 이어 턱이 한 번만 꺾이게 한다
+    for y, x in zip(*np.nonzero((kind == TOP) & (shift(kind, 0, -1) == FACE) & (shift(kind, 0, 1) == FACE) & (shift(lvl, 0, -1) == shift(lvl, 0, 1)) & (lvl < shift(lvl, 0, 1)))):
+        a = y - n[y - 1, x]
+        kind[a:y + 1, x], lvl[a:y + 1, x], d[a:y + 1, x], n[a:y + 1, x] = TOP, lvl[y + 1, x], 0, 0
     # 양옆보다 아래로 튀어나온 한 칸 너비의 앞면은 옆에 맞춘다(신4 턱은 두 칸부터 튀어나온다)
     spans = []
     for x in range(w):
@@ -432,8 +443,10 @@ def paint(go, body, high, sides, rng, joins={}):
         seam |= abs(yy - y) < 3 if y in (8, h - 9) else abs(xx - x) < 4
         gate |= abs(yy - y) + abs(xx - x) < 5
     dirt = same_outside(R.opened(wall | seam | crest | (far + R.noise(rng, h, w, 1.6) * 1.3 >= 0.9), 2, 2))
-    plain = nd.binary_erosion(dirt & ~wall & go & (step == 0), np.ones((3, 3), bool), border_value=1)
-    track = same_outside(R.drop_small(R.opened(route(plain, ends, gate, rng), 2, 2), 6)) & plain
+    bare = ~wall & go & (step == 0)
+    plain = nd.binary_erosion(bare, np.ones((3, 3), bool), border_value=1)
+    track = same_outside(R.drop_small(R.opened(route(plain, bare, ends, gate, rng), 2, 2), 6)) & bare
+    dirt = same_outside(dirt | nd.binary_dilation(track, np.ones((3, 3), bool)))     # 모랫길 둘레는 풀이 아니라 흙
     floor = np.where(track, TRACK, np.where(dirt, DIRT, TURF)) + phase
     main = np.where(track, ring(track, TRACK_RING, 1), np.where(dirt, ring(dirt, TURF_RING, 1), 1))
     main = np.where((step > 0) & ~wall, step, main)
@@ -565,7 +578,7 @@ def paint(go, body, high, sides, rng, joins={}):
     bushes = []
     for x, y in spots:
         on = [(x + dx, y + dy) for dx, dy in B.BUSH]
-        if len(bushes) < 2 and all(8 <= i < w - 8 and 8 <= j < h - 8 and go[j, i] and free[j, i] and not track[j, i] and not wall[j, i] and not steps[j, i]
+        if len(bushes) < 2 and all(8 <= i < w - 8 and 8 <= j < h - 8 and go[j, i] and free[j, i] and not track[j, i] and not gate[j, i] and not wall[j, i] and not steps[j, i]
                                    and top[j, i] == NONE for i, j in on) and all(abs(x - a) + abs(y - b) > 9 for a, b in bushes):
             put(B.BUSH, x, y)
             depth[y + 1, x:x + 3] = lvl[y + 1, x] + 1      # 안에 선 인물은 발만 묻힌다

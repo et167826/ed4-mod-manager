@@ -55,6 +55,8 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   maps.tsv          glow <구4 장면> <세기> <반지름> <깜박임 폭> <주기> <x,y;…>: 어둠 속 등불 칸의 빛(종류 8)
   maps.tsv          torch <구4 장면> <그림> <x,y,위상;…>: 벽 등불(배치 효과표 종류 4 의 그림 1). 칸은 그림 3×3 칸의 왼쪽 아래,
                     torch/그림.png = 칩 한 줄(프레임 2 × 위에서 아래 × 왼쪽에서 오른쪽)
+  maps.tsv          fog <구4 장면> <걷히는 플래그 또는 -> <값 8개> <그림>: 맵과 인물 위를 흐르는 안개(배치 효과표 종류 9, 엔진 map_pack.h),
+                    fog/그림.png = 256×256 RGBA
   water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
   water/sea.png, water/sea_pal.png  효과 종류 24(이계 공간)의 빛 그림 256×256(값은 빨강)과 색 512×64(알파 = 불투명도)
   tiles/tNNN.png    타일셋, 16타일씩 한 줄, RGBA
@@ -3459,6 +3461,25 @@ def rain_line(N, out, scene, flag, cells):
     return 'rain\t%s\t%x\tring\t%s' % (scene, flag, ';'.join('%d,%d' % c for c in cells))
 
 
+# 신4 에서 안개(효과표 종류 9)가 켜지는 장면 → (신4 배치, 안개가 걷히는 구4 이야기 플래그 또는 None).
+# 효과표에 있어도 시나리오가 메시지 0x101 을 보내야 켜진다. 묘지(TN56005)는 신4 플래그 0x110(구4 0x7a)이 서기 전에만 보내고, 묘지 이벤트 D#71 과
+# 엔딩 G#124 의 시나리오는 보내지 않는다. 가든힐(TN20005)은 구4 에 없는 사건 동안에만 켜진다. 얼음의 신전 C#13 은 맵이 안 보이는 흰 환영 장면이라 뺀다.
+FOG = {'B#39': (243, None), 'B#40': (243, None), 'B#41': (243, None), 'B#42': (243, None), 'F#18': (255, 0x7a),
+       'C#11': (464, None), 'C#12': (464, None)}
+
+
+def fog_line(N, out, scene):
+    """maps.tsv fog 줄(배치 효과표 종류 9, 값 그대로)과 fog/그림.png(EFFECT.DAT 5 + e[9], ARGB4444)."""
+    lay, flag = FOG[scene]
+    (*val, pic), = (e[1:10] for e in layout_effects(N, lay, 9))
+    path = os.path.join(out, 'fog', '%d.png' % pic)
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        px = np.frombuffer(N.entry('EFFECT.DAT', 5 + pic), '<u2', 256 * 256, 8).reshape(256, 256)
+        Image.fromarray(np.stack([(px >> s & 15) * 17 for s in (8, 4, 0, 12)], -1).astype(np.uint8), 'RGBA').save(path)
+    return 'fog\t%s\t%s\t%s\t%d' % (scene, '-' if flag is None else '%x' % flag, '\t'.join(map(str, val)), pic)
+
+
 # 신4 의 어둠(효과표 종류 7)이 걸린 장면 → 그 값을 가져올 신4 배치. 동굴은 구4 자리에 맞춰 새로 깐 맵이라 어느 곳에 해당하는지로 짝짓는다:
 # 사건이 있는 본 동굴 = 신4 의 사건이 있는 배치, 산길과 본 동굴 사이의 굴 = 신4 의 나머지 배치. 입구 산길은 신4 도 어둡지 않다.
 DARK = {'F#30': 256, 'J#53': 287, 'J#60': 404, 'J#77': 290, 'J#103': 403, 'J#178': 307, 'J#193': 400,
@@ -4962,6 +4983,7 @@ def main(argv):
     for scene in DARK:
         lines += dark_lines(N, scene)
     lines += torch_lines(N, out)
+    lines += [fog_line(N, out, scene) for scene in FOG]
 
     # 신4 가 다시 만든 맵: 구4 타일셋마다 색 파일 하나(palette_swap.choose), 장면마다 palette 줄
     palette_report = []
@@ -5029,6 +5051,7 @@ def main(argv):
         f.write('#   dark <구4 장면> <색> <어둠> <주인공 빛 세기> <반지름> <다른 인물 빛 세기> <반지름>  (동굴의 어둠, 효과 종류 7)\n')
         f.write('#   glow <구4 장면> <세기> <반지름> <깜박임 폭> <주기> <x,y;…>  (어둠 속 등불 타일의 빛, 효과 종류 8)\n')
         f.write('#   torch <구4 장면> <torch/ 의 그림> <x,y,위상;…>  (벽 등불, 효과 종류 4)\n')
+        f.write('#   fog <구4 장면> <걷히는 플래그 또는 -> <값 8개> <fog/ 의 그림>  (흐르는 안개, 효과 종류 9)\n')
         f.write('#   sea <구4 장면> <water/ 의 그림>  (엔진이 그리는 효과 종류 24)\n')
         f.write('\n'.join(lines) + '\n')
     with open(os.path.join(out, 'report.tsv'), 'w', encoding='utf-8-sig') as f:

@@ -4,7 +4,7 @@
 이웃 방과는 절벽·수관·흙길이 그대로 이어진다.
   - 갈 수 있는 칸: 이끼 낀 땅. 벽 밑에는 밝은 풀, 가운데로 흙길, 군데군데 키 큰 풀
   - 길 가장자리: 구4 처럼 수관이 갈 수 있는 땅 위까지 덮고, 그 밑으로 들어간 인물은 가려진다
-  - 막힌 칸: 바위벽으로 둘러싸인 고원과 그 위를 덮는 수관. 수관은 군데군데 물러나 흙과 테두리 돌, 나무 밑동이 드러나고 벽 앞으로 늘어지기도 한다
+  - 막힌 칸: 바위벽으로 둘러싸인 고원과 그 위를 덮는 수관. 수관은 군데군데 물러나 흙과 테두리 돌이 드러나고 벽 앞으로 늘어지기도 한다
   - 고원이 안 들어가는 막힌 칸: 길가는 늘어진 수관, 길 가운데는 나무나 작은 바위 언덕
   - 바닥 높이가 바뀌는 자리: 벽과 같은 돌 테두리와 앞면으로 구4 의 단 수만큼 턱을 그린다(이 타일셋에는 턱이 없어 벽 테두리에서 흙을 비워 쓴다)
 걷는 판정·높이는 구4 그대로다.
@@ -29,15 +29,13 @@ SEED = 45
 WAVE = 45         # 큰 물결의 난수
 # 바닥 4×4 무늬의 첫 타일
 MOSS, TRACK, GRASS = 0x84, 0xc0, 0xc4
-MOSS_RING, TRACK_RING, SOIL = 0xd8, 0x08, 0x8015
+MOSS_RING, TRACK_RING = 0xd8, 0x08
 MOSS_EDGE = (0xd8, 0xda, 0xe8, 0xea, 0xf8, 0xfa)
 C = 0x8000
 SH, SW, PAD = 16, 32, 16
 BOX3 = np.ones((3, 3), bool)
 # 수관: 바깥 테두리 한 겹, 그 안쪽 한 겹, 가운데 3×3 무늬
 LEAF, LEAF_IN, LEAF_CORE = 0xa8, {(0, 0): 0xab, (0, 1): 0xac, (0, 2): 0xad, (1, 0): 0xbb, (1, 2): 0xbd, (2, 0): 0xcb, (2, 1): 0xcc, (2, 2): 0xcd}, 0xdb
-# 수관 그늘에 선 나무 밑동(합성 번호). 첫 줄은 수관에 덮인다. 기준은 첫 줄 왼쪽 칸
-STUMP = {(0, 0): 0x3a, (1, 0): 0x3b, (2, 0): 0x3c, (-1, 1): 0x49, (0, 1): 0x4a, (1, 1): 0x4b, (2, 1): 0x4c, (-1, 2): 0x59, (0, 2): 0x5a, (1, 2): 0x5b}
 # 키 큰 풀의 윗줄·가운뎃줄·아랫줄(합성 번호의 왼쪽 칸)
 TUFT = (0x70, 0x60, 0x80)
 SPROUTS, FLOWERS = (2, 3, 4), (0x81, 0x82, 0x83)
@@ -47,13 +45,13 @@ def block(rows, x0, y0):
     return {(x + x0, y + y0): t for y, r in enumerate(rows) for x, t in enumerate(r) if t}
 
 
-# 나무: 기준은 뿌리 아랫줄의 줄기 왼쪽 칸(뒤집은 _m 은 오른쪽 칸). 줄기는 두 칸 너비이고, 한 줄 위(뿌리 윗줄)가 막힌 칸에 놓인다. TRUNK = 큰 나무 밑동의 두 장이 겹치는 칸(빈 번호에 만든다)
+# 나무: 기준은 뿌리 아랫줄의 줄기 왼쪽 칸. 줄기는 두 칸 너비이고, 한 줄 위(뿌리 윗줄)가 막힌 칸에 놓인다. TRUNK = 큰 나무 밑동의 두 장이 겹치는 칸(빈 번호에 만든다)
 TRUNK = 0x1c4
 ROOT = [[0x4c, 0x4d, 0x4e, 0x4f], [0x5c, 0x5d, 0x5e]]
 TREES = dict(
     big={**block([[0, 0, 0x102, 0x103, 0x104], *([0x110 + 16 * j + i if 0x110 + 16 * j + i not in (0x110, 0x116, 0x126, 0x140) else 0 for i in range(7)] for j in range(4))], -2, -6),
          **block([ROOT[0] + [0x155], ROOT[1]], -1, -1), (2, -1): TRUNK},
-    small={**block([[0x107 + 16 * j + i if 0x107 + 16 * j + i not in (0x107, 0x137) else 0 for i in range(5)] for j in range(4)], -2, -5), **block(ROOT, -1, -1)},
+    small={**block([[0x107 + 16 * j + i if 0x107 + 16 * j + i not in (0x107, 0x137) else 0 for i in range(5)] for j in range(4)], -1, -5), **block(ROOT, -1, -1)},
     dead={**block([[0, 0xd, 0xe, 0xf], [0x1c, 0x1d, 0x1e, 0x1f], [0x2c, 0x2d, 0x2e, 0x2f], [0, 0x3d, 0x3e, 0x3f]], -1, -5), **block(ROOT, -1, -1)})
 FOOT = ((-1, 0), (0, 0), (1, 0), (0, -1))
 # 길 위 턱의 테두리(벽 테두리 번호 → 빈 번호)
@@ -64,12 +62,11 @@ K_RIM |= {a: RIM[b] for a, b in zip((K.BACK_W, K.BACK_N, K.BACK_E, K.BACK_IN_W, 
 SPARE = (0x33c, 0x33d, 0x33e, 0x33f, 0x34c, 0x34d, 0x34e, 0x34f, 0x35c, 0x35d, 0x35e, 0x35f, 0x36c, 0x36d, 0x36e, 0x36f, 0x37c, 0x37d, 0x37e, 0x37f, 0x38c, 0x38d, 0x38e, 0x38f, 0x39c, 0x39d,
          0x39e, 0x39f, 0x3ac, 0x3ad, 0x3ae, 0x3af, 0x3bc, 0x3bd, 0x3be, 0x3bf, 0x3cc, 0x3dc, 0x3ec, 0x3fc, 0x147, 0x148, 0x149, 0x14a, 0x14b, 0x157, 0x158, 0x159, 0x15a, 0x15b, 0x162, 0x163,
          0x16a, 0x16b, 0x16c, 0x173, 0x183, 0x193, 0x194, 0x195, 0x196, 0x1a2, 0x1a3, 0x1a4, 0x1a6, 0x1b2, 0x1b3, 0x1b4, 0x1b6, 0x1c0, 0x1c1, 0x1c2, 0x1c3)
-MIRROR = dict(zip(sorted({k for n in ('small', 'dead') for k in TREES[n].values()}), SPARE))     # 좌우로 뒤집은 나무
-TREES |= {n + '_m': {(-x, y): MIRROR[t] for (x, y), t in TREES[n].items()} for n in ('small', 'dead')}
 # 한 칸짜리 막힌 자리에 서는 나무: 줄기 가운데가 그 칸 가운데에 오게 왼쪽으로 반 칸 민다. (왼쪽 타일, 오른쪽 타일) → 빈 번호
 HALVES = {n: {(x, y): (TREES[n].get((x, y), 0), TREES[n].get((x + 1, y), 0)) for a, y in TREES[n] for x in (a - 1, a)} for n in ('small', 'dead')}
-HALF = dict(zip(sorted({p for t in HALVES.values() for p in t.values()}), SPARE[len(MIRROR):] + (
-    0x10c, 0x13c, 0x150, 0x15f, 0x1e9, 0x1f9, 0x219, 0x27b, 0x27f, 0x283, 0x288, 0x28a, 0x28b, 0x28f, 0x290, 0x292, 0x298, 0x29a, 0x29b, 0x29f, 0x2a0, 0x2aa, 0x2ab)))
+SPARE += (0x10c, 0x13c, 0x150, 0x15f, 0x1e9, 0x1f9, 0x219, 0x27b, 0x27f, 0x283, 0x288, 0x28a, 0x28b, 0x28f, 0x290, 0x292, 0x298, 0x29a, 0x29b, 0x29f, 0x2a0, 0x2aa, 0x2ab)
+HALF = dict(zip(sorted({p for t in HALVES.values() for p in t.values()}), SPARE))
+STACK = SPARE[len(HALF):]       # 나무를 잎이나 다른 나무 위에 겹친 그림을 만드는 빈 번호
 TREES |= {n + '_h': {at: HALF[p] for at, p in t.items()} for n, t in HALVES.items()}
 # 한 칸 너비로 내민 수관(위로, 아래로, 왼쪽으로, 오른쪽으로): 모서리 두 장을 반씩 붙인다
 TIP = {(0, -1): 0x1cd, (0, 1): 0x1ce, (-1, 0): 0x1cf, (1, 0): 0x1d9}
@@ -80,13 +77,13 @@ KNOLL = {(10, 1): (15, 23, 19, 23), (9, 4): (15, 23, 0, 0), (10, 8): (15, 23, 15
 # 길 가운데의 막힌 자리에 선 나무: 방 → (x, y, 종류). 줄기가 막힌 칸을 벗어나지 않게 막힌 줄의 한 줄 밑을 기준으로 놓는다. 뒤에 선 나무부터 적는다
 THINGS = {
     (10, 0): ((16, 7, 'small'), (17, 10, 'dead'), (13, 11, 'dead_h')),
-    (9, 3): ((15, 10, 'small'), (4, 13, 'dead_h')), (8, 6): ((16, 10, 'dead_m'), (4, 13, 'small_h')), (7, 8): ((16, 10, 'small_m'), (4, 13, 'dead_h')), (5, 9): ((15, 10, 'dead'), (4, 13, 'small_h')),
+    (9, 3): ((15, 10, 'small'), (4, 13, 'dead_h')), (8, 6): ((15, 10, 'dead'), (4, 13, 'small_h')), (7, 8): ((15, 10, 'small'), (4, 13, 'dead_h')), (5, 9): ((15, 10, 'dead'), (4, 13, 'small_h')),
     (9, 4): ((21, 5, 'small'),), (5, 11): ((21, 5, 'dead'),),
-    (10, 1): ((22, 5, 'dead_m'),), (10, 8): ((22, 5, 'small_m'),), (5, 13): ((21, 5, 'small'),),
+    (10, 1): ((21, 5, 'dead'),), (10, 8): ((21, 5, 'small'),), (5, 13): ((21, 5, 'small'),),
     (9, 6): ((16, 8, 'dead_h'), (19, 10, 'small_h')), (7, 9): ((15, 9, 'small_h'),),
     (6, 9): ((26, 6, 'small_h'), (19, 7, 'dead_h'), (14, 11, 'small_h')), (6, 12): ((26, 6, 'dead_h'), (19, 7, 'small_h'), (14, 11, 'dead_h')),
-    (9, 10): ((18, 8, 'dead_m'), (12, 11, 'big'), (23, 11, 'small_h')), (7, 12): ((17, 8, 'small'), (12, 11, 'big'), (23, 11, 'dead_h')),
-    (8, 10): ((21, 9, 'small'), (16, 10, 'small_m'), (18, 12, 'dead'))}
+    (9, 10): ((17, 8, 'dead'), (12, 11, 'big'), (23, 11, 'small_h')), (7, 12): ((17, 8, 'small'), (12, 11, 'big'), (23, 11, 'dead_h')),
+    (8, 10): ((21, 9, 'small'), (15, 10, 'small'), (18, 12, 'dead'))}
 
 
 # 곧게 이어지는 턱 테두리를 끊는 키 큰 풀: 방 → 왼쪽 위 칸들. 테두리 위에 얹는다
@@ -108,29 +105,30 @@ STONE_END = {0x30: ((0, 0), (2, 3), (4, 9), (8, 11), (11, 12), (15, 16)), 0x31: 
 
 
 class Tiles:
-    """N 과 같되 타일셋 TILES 의 빈 번호에 턱 테두리와 뒤집은 나무를 넣어 준다."""
-    def __init__(self, N):
+    """N 과 같되 타일셋 TILES 의 빈 번호에 턱 테두리와 반 칸 민 나무, 겹친 나무를 넣어 준다."""
+    def __init__(self, N, stacks=()):
         self.N, self.sheet = N, N.tiles(TILES).copy()
         t = self.sheet
         assert len(HALF) == len({p for t in HALVES.values() for p in t.values()})
-        assert not any(t[k][..., 3].any() for k in (*RIM.values(), *MIRROR.values(), *HALF.values(), *TIP.values()))
+        assert not any(t[k][..., 3].any() for k in (*RIM.values(), *STACK, *HALF.values(), *TIP.values()))
         assert not t[TRUNK][..., 3].any()
         t[TRUNK] = np.where(t[0x154][..., 3:] > 127, t[0x154], t[0x4f])
         for i, k in RIM.items():
             t[k] = J.bare_rim(t[i], i)
-        for i, k in MIRROR.items():
-            t[k] = t[i][:, ::-1]
         for (a, b), k in HALF.items():
             t[k] = np.concatenate([t[i][:, c] if i else np.zeros((16, 8, 4), t.dtype) for i, c in ((a, np.s_[8:]), (b, np.s_[:8]))], 1)
         yy, xx = np.mgrid[:16, :16]
         for i, k in SHORT.items():
-            assert not t[k][..., 3].any() and k not in (*RIM.values(), *MIRROR.values(), *TIP.values())
+            assert not t[k][..., 3].any() and k not in (*RIM.values(), *STACK, *TIP.values())
             t[k] = t[RIM[i]]
             at = np.interp(np.arange(16), *zip(*STONE_END[i]))
             t[k][..., 3] = t[k][..., 3] * np.clip((yy - at) / 2 if i in (0x20, 0x22) else 1 - (yy - at) / 3, 0, 1)
         tl, tr, bl, br = (t[LEAF + i] for i in (0, 2, 32, 34))
         for d, (a, b) in {(0, -1): (tl, tr), (0, 1): (bl, br), (-1, 0): (tl, bl), (1, 0): (tr, br)}.items():
             t[TIP[d]] = np.concatenate([a[:, :8], b[:, 8:]], 1) if d[1] else np.concatenate([a[:8], b[8:]])
+
+        for (a, b), k in dict(stacks).items():
+            t[k] = np.where(t[a][..., 3:] > 127, t[a], t[b])
 
     def tiles(self, s):
         return self.sheet if s == TILES else self.N.tiles(s)
@@ -608,15 +606,6 @@ class Forest:
         rng = self.rng
         spots = list(zip(*np.nonzero(self.screen)))
         rng.shuffle(spots)
-        # 수관 밑으로 드러난 나무 밑동
-        soil = (self.rim == 0x21) & (self.main == SOIL)
-        got = []
-        for y, x in spots:
-            if all(soil[y + j, x + i] for i, j in STUMP) and self.leaf[y, x:x + 3].all() and not self.leaf[y + 2, x - 1:x + 2].any() and all(abs(x - a) + abs(y - b) > 6 for a, b in got):
-                for (i, j), k in STUMP.items():
-                    self.main[y + j, x + i] = C | k
-                got.append((x, y))
-        self.stumps = got
         for r, at in TUSSOCK.items():
             ox, oy = self.at(r)
             for x, y in at:
@@ -624,12 +613,24 @@ class Forest:
                     if self.top[oy + y + j, ox + x + i] == NONE:
                         self.top[oy + y + j, ox + x + i] = k
         # 길 가운데의 나무
-        self.trees = []
+        self.trees, self.stacks = [], {}
         for r in sorted(self.rooms):
             ox, oy = self.at(r)
             for x, y, sort in THINGS.get(r, ()):
                 self.plant(ox + x, oy + y, sort)
         self.grow(spots)
+        self.check()
+
+    def check(self):
+        """나무마다 모든 칸이 그려져 있어야 한다(앞 나무에 가린 칸은 그 밑에). 잎이나 풀에 잘린 나무, 방 밖으로 나간 나무가 있으면 멈춘다."""
+        parts = {v: k for k, v in self.stacks.items()}
+        for x, y, sort in self.trees:
+            for (dx, dy), k in TREES[sort].items():
+                at = y + dy, x + dx
+                top = int(self.top[at])
+                assert self.screen[at] and k in (*parts.get(top, (top,)), int(self.main[at])), ('끊긴 나무', x, y, sort, dx, dy)
+            stem = [x] if sort.endswith('_h') else [x, x + 1]
+            assert not self.go[y - 1, stem].any(), ('줄기가 걷는 칸에 있다', x, y, sort)
 
     def plant(self, x, y, sort):
         base = self.lvl[y, x]
@@ -638,16 +639,14 @@ class Forest:
             if dy == 0 and self.main[j, i] < C and self.top[j, i] == NONE:        # 막힌 줄 앞의 뿌리 끝은 인물이 밟고 선다
                 self.main[j, i] = k
                 continue
-            old = self.top[j, i]
-            if old != NONE:
-                if self.main[j, i] != 1 or old >= 0x3000:
-                    if self.leaf[j, i]:
-                        if self.main[j, i] == 1:        # 잎 사이로 비쳐 보이게 밑에 둔다
-                            self.main[j, i] = k
-                        continue
-                else:
-                    self.main[j, i] = old       # 뒤 나무의 겹친 데는 칸 층으로 내린다
-            self.top[j, i], self.depth[j, i] = k, base + min(1 - dy, 5)
+            old, deep = int(self.top[j, i]), base + min(1 - dy, 5)
+            if old != NONE and self.main[j, i] == 1 and not self.leaf[j, i]:
+                self.main[j, i] = old       # 뒤 나무의 겹친 데는 칸 층으로 내린다
+            elif old != NONE:       # 잎이나 물건이 있는 데는 그 위에 나무를 겹친 한 장으로 그린다
+                k = self.stacks.setdefault((k, old), STACK[len(self.stacks)] if len(self.stacks) < len(STACK) else None)
+                assert k, '겹친 나무를 넣을 빈 번호가 모자란다'
+                deep = max(deep, self.depth[j, i])
+            self.top[j, i], self.depth[j, i] = k, deep
         self.trees.append((x, y, sort))
 
     def grow(self, spots):
@@ -765,5 +764,5 @@ def build(M, O, N, out, wd, keep=None):
         v = int(walk.v[y, x])
         if v >= C:
             lines += ['uncover\t%s\t%d\t%d\t%d' % (SCENE, x, y, k) for k in np.nonzero(layers[(v >> 6) & 511][:14])[0]]
-    ship_scenes.write_new4_set(M, Tiles(N), out, TILES, COMP)
+    ship_scenes.write_new4_set(M, Tiles(N, f.stacks), out, TILES, COMP)
     return lines + ['made\t' + SCENE], [(SCENE, M.tag(wd[0]), '275', '-', '-', '-', '프레아우드(freawood.py): t%d c%d %s' % (TILES, COMP, deco))]

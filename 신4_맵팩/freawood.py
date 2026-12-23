@@ -47,7 +47,7 @@ def block(rows, x0, y0):
     return {(x + x0, y + y0): t for y, r in enumerate(rows) for x, t in enumerate(r) if t}
 
 
-# 나무: 기준은 밑동 가운데 아래 칸. TRUNK = 큰 나무 밑동의 두 장이 겹치는 칸(빈 번호에 만든다)
+# 나무: 기준은 뿌리 아랫줄의 줄기 왼쪽 칸(뒤집은 _m 은 오른쪽 칸). 줄기는 두 칸 너비이고, 한 줄 위(뿌리 윗줄)가 막힌 칸에 놓인다. TRUNK = 큰 나무 밑동의 두 장이 겹치는 칸(빈 번호에 만든다)
 TRUNK = 0x1c4
 ROOT = [[0x4c, 0x4d, 0x4e, 0x4f], [0x5c, 0x5d, 0x5e]]
 TREES = dict(
@@ -64,24 +64,29 @@ K_RIM |= {a: RIM[b] for a, b in zip((K.BACK_W, K.BACK_N, K.BACK_E, K.BACK_IN_W, 
 SPARE = (0x33c, 0x33d, 0x33e, 0x33f, 0x34c, 0x34d, 0x34e, 0x34f, 0x35c, 0x35d, 0x35e, 0x35f, 0x36c, 0x36d, 0x36e, 0x36f, 0x37c, 0x37d, 0x37e, 0x37f, 0x38c, 0x38d, 0x38e, 0x38f, 0x39c, 0x39d,
          0x39e, 0x39f, 0x3ac, 0x3ad, 0x3ae, 0x3af, 0x3bc, 0x3bd, 0x3be, 0x3bf, 0x3cc, 0x3dc, 0x3ec, 0x3fc, 0x147, 0x148, 0x149, 0x14a, 0x14b, 0x157, 0x158, 0x159, 0x15a, 0x15b, 0x162, 0x163,
          0x16a, 0x16b, 0x16c, 0x173, 0x183, 0x193, 0x194, 0x195, 0x196, 0x1a2, 0x1a3, 0x1a4, 0x1a6, 0x1b2, 0x1b3, 0x1b4, 0x1b6, 0x1c0, 0x1c1, 0x1c2, 0x1c3)
-MIRROR = dict(zip(sorted({k for t in TREES.values() for k in t.values()}), SPARE))     # 좌우로 뒤집은 나무
-TREES |= {k + '_m': {(-x, y): MIRROR[t] for (x, y), t in v.items()} for k, v in list(TREES.items())}
+MIRROR = dict(zip(sorted({k for n in ('small', 'dead') for k in TREES[n].values()}), SPARE))     # 좌우로 뒤집은 나무
+TREES |= {n + '_m': {(-x, y): MIRROR[t] for (x, y), t in TREES[n].items()} for n in ('small', 'dead')}
+# 한 칸짜리 막힌 자리에 서는 나무: 줄기 가운데가 그 칸 가운데에 오게 왼쪽으로 반 칸 민다. (왼쪽 타일, 오른쪽 타일) → 빈 번호
+HALVES = {n: {(x, y): (TREES[n].get((x, y), 0), TREES[n].get((x + 1, y), 0)) for a, y in TREES[n] for x in (a - 1, a)} for n in ('small', 'dead')}
+HALF = dict(zip(sorted({p for t in HALVES.values() for p in t.values()}), SPARE[len(MIRROR):] + (
+    0x10c, 0x13c, 0x150, 0x15f, 0x1e9, 0x1f9, 0x219, 0x27b, 0x27f, 0x283, 0x288, 0x28a, 0x28b, 0x28f, 0x290, 0x292, 0x298, 0x29a, 0x29b, 0x29f, 0x2a0, 0x2aa, 0x2ab)))
+TREES |= {n + '_h': {at: HALF[p] for at, p in t.items()} for n, t in HALVES.items()}
 # 한 칸 너비로 내민 수관(위로, 아래로, 왼쪽으로, 오른쪽으로): 모서리 두 장을 반씩 붙인다
 TIP = {(0, -1): 0x1cd, (0, 1): 0x1ce, (-1, 0): 0x1cf, (1, 0): 0x1d9}
 EXIT = dict(L=(0, 7), R=(31, 7), U=(16, 0), D=(16, 15))         # 흙길이 변과 만나는 칸
 
 # 길 가운데의 바위 언덕: 방 → (첫 칸 x, 끝 칸 x, 수관이 덮는 칸 x0, x1). 앞면은 두 줄이라 뒤로 지나는 인물은 다리만 가린다
-KNOLL = {(10, 1): (15, 23, 19, 23), (9, 4): (15, 20, 0, 0), (10, 8): (15, 23, 15, 20), (5, 11): (18, 23, 0, 0), (5, 13): (15, 23, 21, 23)}
-# 길 가운데의 막힌 자리에 선 나무: 방 → (밑동 x, y, 종류). 같은 화면을 쓰는 방마다 다르게 한다
+KNOLL = {(10, 1): (15, 23, 19, 23), (9, 4): (15, 23, 0, 0), (10, 8): (15, 23, 15, 20), (5, 11): (15, 23, 17, 21), (5, 13): (15, 23, 21, 23)}
+# 길 가운데의 막힌 자리에 선 나무: 방 → (x, y, 종류). 줄기가 막힌 칸을 벗어나지 않게 막힌 줄의 한 줄 밑을 기준으로 놓는다. 뒤에 선 나무부터 적는다
 THINGS = {
-    (10, 0): ((15, 6, 'small'), (18, 9, 'dead'), (12, 10, 'dead_m')),
-    (9, 3): ((16, 9, 'small'), (4, 12, 'big')), (8, 6): ((15, 9, 'dead_m'), (4, 12, 'small_m')), (7, 8): ((15, 9, 'big_m'), (4, 12, 'dead')), (5, 9): ((16, 9, 'small_m'), (4, 12, 'dead_m')),
-    (9, 4): ((20, 4, 'small'), (22, 9, 'dead')), (5, 11): ((16, 9, 'small'), (22, 4, 'dead')),
-    (10, 1): ((22, 4, 'dead_m'),), (10, 8): ((22, 4, 'small_m'),), (5, 13): ((21, 4, 'small'),),
-    (9, 6): ((15, 7, 'dead_m'), (19, 9, 'small')), (7, 9): ((15, 8, 'big'),),
-    (6, 9): ((26, 5, 'small_m'), (19, 6, 'dead'), (14, 10, 'big')), (6, 12): ((26, 5, 'dead_m'), (19, 6, 'small'), (14, 10, 'dead')),
-    (9, 10): ((19, 8, 'dead_m'), (14, 11, 'big_m'), (24, 10, 'small')), (7, 12): ((18, 8, 'small_m'), (12, 11, 'big'), (22, 10, 'dead')),
-    (8, 10): ((22, 8, 'small'), (15, 9, 'small_m'), (18, 11, 'dead'))}
+    (10, 0): ((16, 7, 'small'), (17, 10, 'dead'), (13, 11, 'dead_h')),
+    (9, 3): ((15, 10, 'small'), (4, 13, 'dead_h')), (8, 6): ((16, 10, 'dead_m'), (4, 13, 'small_h')), (7, 8): ((16, 10, 'small_m'), (4, 13, 'dead_h')), (5, 9): ((15, 10, 'dead'), (4, 13, 'small_h')),
+    (9, 4): ((21, 5, 'small'),), (5, 11): ((21, 5, 'dead'),),
+    (10, 1): ((22, 5, 'dead_m'),), (10, 8): ((22, 5, 'small_m'),), (5, 13): ((21, 5, 'small'),),
+    (9, 6): ((16, 8, 'dead_h'), (19, 10, 'small_h')), (7, 9): ((15, 9, 'small_h'),),
+    (6, 9): ((26, 6, 'small_h'), (19, 7, 'dead_h'), (14, 11, 'small_h')), (6, 12): ((26, 6, 'dead_h'), (19, 7, 'small_h'), (14, 11, 'dead_h')),
+    (9, 10): ((18, 8, 'dead_m'), (12, 11, 'big'), (23, 11, 'small_h')), (7, 12): ((17, 8, 'small'), (12, 11, 'big'), (23, 11, 'dead_h')),
+    (8, 10): ((21, 9, 'small'), (16, 10, 'small_m'), (18, 12, 'dead'))}
 
 
 # 곧게 이어지는 턱 테두리를 끊는 키 큰 풀: 방 → 왼쪽 위 칸들. 테두리 위에 얹는다
@@ -107,14 +112,16 @@ class Tiles:
     def __init__(self, N):
         self.N, self.sheet = N, N.tiles(TILES).copy()
         t = self.sheet
-        assert len(MIRROR) == len({k for n in ('big', 'small', 'dead') for k in TREES[n].values()})
-        assert not any(t[k][..., 3].any() for k in (*RIM.values(), *MIRROR.values(), *TIP.values()))
+        assert len(HALF) == len({p for t in HALVES.values() for p in t.values()})
+        assert not any(t[k][..., 3].any() for k in (*RIM.values(), *MIRROR.values(), *HALF.values(), *TIP.values()))
         assert not t[TRUNK][..., 3].any()
         t[TRUNK] = np.where(t[0x154][..., 3:] > 127, t[0x154], t[0x4f])
         for i, k in RIM.items():
             t[k] = J.bare_rim(t[i], i)
         for i, k in MIRROR.items():
             t[k] = t[i][:, ::-1]
+        for (a, b), k in HALF.items():
+            t[k] = np.concatenate([t[i][:, c] if i else np.zeros((16, 8, 4), t.dtype) for i, c in ((a, np.s_[8:]), (b, np.s_[:8]))], 1)
         yy, xx = np.mgrid[:16, :16]
         for i, k in SHORT.items():
             assert not t[k][..., 3].any() and k not in (*RIM.values(), *MIRROR.values(), *TIP.values())
@@ -276,6 +283,17 @@ class Forest:
                 x0, y0, x1, y1 = OPEN[r]
                 clear[oy + y0:oy + y1 + 1, ox + x0:ox + x1 + 1] = True
         return tree, clear
+
+    def roots(self):
+        """나무뿌리 두 줄이 놓이는 칸."""
+        out = np.zeros(self.go.shape, bool)
+        for r in self.rooms:
+            ox, oy = self.at(r)
+            for x, y, sort in THINGS.get(r, ()):
+                for dx, dy in TREES[sort]:
+                    if dy > -2:
+                        out[oy + y + dy, ox + x + dx] = True
+        return out
 
     def waves(self, big):
         """큰 물결. swell = 길 쪽으로 서너 칸 나온 큰 수관, bay = 수관이 깊이 물러나는 정도(0~1), notch = 절벽 선을 한두 칸씩 물려 꺾는 칸.
@@ -449,6 +467,10 @@ class Forest:
         leaf = R.opened(leaf, 2, 2)
         lab, _ = nd.label(leaf)
         leaf &= (np.bincount(lab.ravel())[lab] > 40) | np.isin(lab, np.unique(lab[rest]))
+        for _ in range(3):          # 잎 사이로 홀로 드러난 바위 조각은 덮는다
+            lab, _ = nd.label(self.wall & ~self.hill & ~self.bank & ~leaf, BOX3)
+            bit = (lab > 0) & (np.bincount(lab.ravel())[lab] < 14) & inside
+            leaf |= R.opened(leaf | nd.binary_dilation(bit, BOX3) & room, 2, 2)
         # 남은 막힌 칸은 두 칸 너비로 잇고, 그럴 자리가 없으면 반씩 붙인 한 장을 쓴다
         self.tips = {}
         for y, x in zip(*np.nonzero(rest & inside)):
@@ -478,7 +500,7 @@ class Forest:
     def paths(self):
         """턱과 흙길."""
         go, wall = self.go, self.wall
-        solid = wall | self.rest | self.cliff | self.swell
+        solid = wall | self.rest | self.cliff | self.swell | self.roots()
         step, dark = K.ledges(self.kind, self.lvl, self.d, self.n, wall)
         step = np.where(wall | ~nd.binary_dilation(self.screen, np.ones((9, 9), bool)), 0, step)
         self.step = step
@@ -512,7 +534,7 @@ class Forest:
                         if all(track[p[0] - k * dy, p[1] - k * dx] for p in cut for k in (1, 2)):
                             for p in cut:
                                 track[p] = False
-        track = R.opened(track, 2, 2) & bare
+        track = R.drop_small(R.opened(track, 2, 2) & bare, 40)        # 토막 난 흙길은 지운다
         self.track = track
 
     def floors(self):
@@ -613,6 +635,9 @@ class Forest:
         base = self.lvl[y, x]
         for (dx, dy), k in TREES[sort].items():
             i, j = x + dx, y + dy
+            if dy == 0 and self.main[j, i] < C and self.top[j, i] == NONE:        # 막힌 줄 앞의 뿌리 끝은 인물이 밟고 선다
+                self.main[j, i] = k
+                continue
             old = self.top[j, i]
             if old != NONE:
                 if self.main[j, i] != 1 or old >= 0x3000:

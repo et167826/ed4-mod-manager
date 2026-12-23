@@ -66,7 +66,7 @@ SPARE = (0x33c, 0x33d, 0x33e, 0x33f, 0x34c, 0x34d, 0x34e, 0x34f, 0x35c, 0x35d, 0
 HALVES = {n: {(x, y): (TREES[n].get((x, y), 0), TREES[n].get((x + 1, y), 0)) for a, y in TREES[n] for x in (a - 1, a)} for n in ('small', 'dead')}
 SPARE += (0x10c, 0x13c, 0x150, 0x15f, 0x1e9, 0x1f9, 0x219, 0x27b, 0x27f, 0x283, 0x288, 0x28a, 0x28b, 0x28f, 0x290, 0x292, 0x298, 0x29a, 0x29b, 0x29f, 0x2a0, 0x2aa, 0x2ab)
 HALF = dict(zip(sorted({p for t in HALVES.values() for p in t.values()}), SPARE))
-STACK = SPARE[len(HALF):-2]       # 나무를 잎이나 다른 나무 위에 겹친 그림을 만드는 빈 번호
+STACK = SPARE[len(HALF):-8]       # 나무를 잎이나 다른 나무 위에 겹친 그림을 만드는 빈 번호
 TREES |= {n + '_h': {at: HALF[p] for at, p in t.items()} for n, t in HALVES.items()}
 # 한 칸 너비로 내민 수관(위로, 아래로, 왼쪽으로, 오른쪽으로): 모서리 두 장을 반씩 붙인다
 TIP = {(0, -1): 0x1cd, (0, 1): 0x1ce, (-1, 0): 0x1cf, (1, 0): 0x1d9}
@@ -82,10 +82,10 @@ THINGS = {
     (6, 9): ((26, 6, 'small_h'), (19, 7, 'dead_h'), (14, 11, 'small_h')), (6, 12): ((26, 6, 'dead_h'), (19, 7, 'small_h'), (14, 11, 'dead_h')),
     (9, 10): ((14, 11, 'dead'), (23, 11, 'small_h')), (7, 12): ((14, 11, 'small'), (23, 11, 'dead_h')),
     (8, 10): ((21, 9, 'small'), (18, 12, 'dead'))}
-# 구4 에서 밟고 올라서는 그루터기 자리의 낮은 바위: 화면 번호 → 막힌 두 칸의 왼쪽 칸. 윗면 한 줄과 앞면 한 줄이라 뒤에 서면 다리만 가린다
-ROCKS = {2: ((17, 7), (11, 10)), 4: ((16, 6), (17, 9)), 6: ((21, 4),), 13: ((15, 9),)}
-FLAT_TOP = {(0x10, 0x30): SPARE[-2], (0x12, 0x32): SPARE[-1]}        # 테두리의 위아래 두 장을 한 줄로 줄인 윗면
-ROCK = {(0, -1): FLAT_TOP[0x10, 0x30], (1, -1): FLAT_TOP[0x12, 0x32], (0, 0): 0x60, (1, 0): 0x62}
+# 구4 에서 밟고 올라서는 그루터기 자리의 한 단 높은 땅: 화면 번호 → 막힌 두 칸의 왼쪽 칸
+MOUNDS = {2: ((17, 7), (11, 10)), 4: ((16, 6), (17, 9)), 6: ((21, 4),), 13: ((15, 9),)}
+MOUND_ROWS = ((0x10, 0x12), (0x30, 0x32), (0x60, 0x62))        # 윗면 두 줄과 앞면 한 줄. 통째로 반 칸 내려 네 줄에 담는다
+MOUND = {(i, j - 2): SPARE[-8 + 2 * j + i] for j in range(4) for i in range(2)}
 
 
 # 곧게 이어지는 턱 테두리를 끊는 키 큰 풀: 방 → 왼쪽 위 칸들. 테두리 위에 얹는다
@@ -129,8 +129,10 @@ class Tiles:
         for d, (a, b) in {(0, -1): (tl, tr), (0, 1): (bl, br), (-1, 0): (tl, bl), (1, 0): (tr, br)}.items():
             t[TIP[d]] = np.concatenate([a[:, :8], b[:, 8:]], 1) if d[1] else np.concatenate([a[:8], b[8:]])
 
-        for (a, b), k in FLAT_TOP.items():
-            t[k] = np.concatenate([t[a][2:9], t[b][7:]])
+        assert not any(t[k][..., 3].any() for k in MOUND.values())
+        for (i, j), k in MOUND.items():
+            whole = np.pad(np.concatenate([t[row[i]] for row in MOUND_ROWS]), ((8, 8), (0, 0), (0, 0)))
+            t[k] = whole[16 * (j + 2):16 * (j + 3)]
         for (a, b), k in dict(stacks).items():
             t[k] = np.where(t[a][..., 3:] > 127, t[a], t[b])
 
@@ -283,8 +285,8 @@ class Forest:
             for x, y, sort in THINGS.get(r, ()):
                 for dx, dy in TREES[sort]:
                     tree[oy + y + dy, ox + x + dx] = True
-            for x, y in ROCKS.get(self.rooms[r], ()):
-                tree[oy + y - 1:oy + y + 1, ox + x:ox + x + 2] = True
+            for x, y in MOUNDS.get(self.rooms[r], ()):
+                tree[oy + y - 2:oy + y + 2, ox + x:ox + x + 2] = True
                 clear[oy + max(y - 4, 0):oy + y + 3, ox + x - 2:ox + x + 4] = True
             if r in OPEN:
                 x0, y0, x1, y1 = OPEN[r]
@@ -292,7 +294,7 @@ class Forest:
         return tree, clear
 
     def roots(self):
-        """나무뿌리 두 줄과 밟는 바위가 놓이는 칸."""
+        """나무뿌리 두 줄과 높은 땅이 놓이는 칸."""
         out = np.zeros(self.go.shape, bool)
         for r in self.rooms:
             ox, oy = self.at(r)
@@ -300,8 +302,8 @@ class Forest:
                 for dx, dy in TREES[sort]:
                     if dy > -2:
                         out[oy + y + dy, ox + x + dx] = True
-            for x, y in ROCKS.get(self.rooms[r], ()):
-                out[oy + y - 1:oy + y + 1, ox + x:ox + x + 2] = True
+            for x, y in MOUNDS.get(self.rooms[r], ()):
+                out[oy + y - 1:oy + y + 2, ox + x - 1:ox + x + 3] = True       # 둘레 한 칸은 풀밭
         return out
 
     def waves(self, big):
@@ -480,11 +482,11 @@ class Forest:
             lab, _ = nd.label(self.wall & ~self.hill & ~self.bank & ~leaf, BOX3)
             bit = (lab > 0) & (np.bincount(lab.ravel())[lab] < 14) & inside
             leaf |= R.opened(leaf | nd.binary_dilation(bit, BOX3) & room, 2, 2)
-        # 밟는 바위에 올라선 인물의 머리가 묻히지 않게 바위 뒤의 숲은 물러난다
+        # 높은 땅에 올라선 인물의 머리가 묻히지 않게 그 뒤의 숲은 물러난다
         nook = np.zeros(go.shape, bool)
         for r, q in self.rooms.items():
             ox, oy = self.at(r)
-            for x, y in ROCKS.get(q, ()):
+            for x, y in MOUNDS.get(q, ()):
                 nook[oy + y - 4:oy + y + 1, ox + x - 1:ox + x + 3] = True
         leaf = R.opened(leaf & ~nook, 2, 2)
         self.notch |= nook & rest
@@ -564,6 +566,12 @@ class Forest:
         grass |= ~wall & (self.noise(2.5) > 1.7)
         grass &= ~nd.binary_dilation(track, BOX3) & ~crest
         grass = R.drop_small(R.opened(J.rough(grass & ~wall, self.rng) & ~crest & ~nd.binary_dilation(track, BOX3) | wall, 2, 2) & ~wall, 5)
+        for r, q in self.rooms.items():         # 앞면 밑동에 풀이 그려져 있어 둘레도 풀밭으로 잇는다
+            ox, oy = self.at(r)
+            for x, y in MOUNDS.get(q, ()):
+                for dy, a, b in ((-2, 0, 2), (-1, -1, 3), (0, -2, 4), (1, -2, 4), (2, -1, 3)):
+                    s = np.s_[oy + y + dy, ox + x + a:ox + x + b]
+                    grass[s] |= ~(wall | track | crest)[s]
         moss = ~grass & ~wall
         moss = R.opened(moss | wall, 2, 2) & ~wall
         for _ in range(30):         # 풀밭의 곧은 가장자리는 이끼로 물려 끊는다
@@ -634,11 +642,11 @@ class Forest:
         self.trees, self.stacks = [], {}
         for r in sorted(self.rooms):
             ox, oy = self.at(r)
-            for x, y in ROCKS.get(self.rooms[r], ()):
-                for (dx, dy), k in ROCK.items():
+            for x, y in MOUNDS.get(self.rooms[r], ()):
+                for (dx, dy), k in MOUND.items():
                     at = oy + y + dy, ox + x + dx
-                    if dy:      # 뒤에 선 인물은 가리고 위에 올라선 인물은 가리지 않는다
-                        self.top[at], self.depth[at] = k, self.lvl[oy + y + 1, ox + x] + 1
+                    if dy < 0:      # 뒤에 선 인물은 가리고 위에 올라선 인물은 가리지 않는다
+                        self.top[at], self.depth[at] = k, self.lvl[oy + y + 1, ox + x] - dy
                     else:
                         self.main[at] = k
             for x, y, sort in THINGS.get(r, ()):
@@ -657,12 +665,12 @@ class Forest:
             stem = [x] if sort.endswith('_h') else [x, x + 1]
             assert not self.go[y - 1, stem].any(), ('줄기가 걷는 칸에 있다', x, y, sort)
             assert not self.perch[y - 1, stem].any(), ('올라설 수 있는 자리에 나무가 있다', x, y, sort)
-        rock = np.zeros(self.go.shape, bool)
+        stand = np.zeros(self.go.shape, bool)
         for r, q in self.rooms.items():
             ox, oy = self.at(r)
-            for x, y in ROCKS.get(q, ()):
-                rock[oy + y, ox + x:ox + x + 2] = True
-        assert (rock == self.perch).all(), '올라설 수 있는 자리와 바위가 어긋난다'
+            for x, y in MOUNDS.get(q, ()):
+                stand[oy + y, ox + x:ox + x + 2] = True
+        assert (stand == self.perch).all(), '올라설 수 있는 자리와 높은 땅이 어긋난다'
 
     def plant(self, x, y, sort):
         base = self.lvl[y, x]

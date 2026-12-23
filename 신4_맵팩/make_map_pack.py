@@ -63,6 +63,8 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
   maps.tsv          glow <구4 장면> <세기> <반지름> <깜박임 폭> <주기> <x,y;…>: 어둠 속 등불 칸의 빛(종류 8)
   maps.tsv          torch <구4 장면> <그림> <x,y,위상;…>: 벽 등불(배치 효과표 종류 4 의 그림 1). 칸은 그림 3×3 칸의 왼쪽 아래,
                     torch/그림.png = 칩 한 줄(프레임 2 × 위에서 아래 × 왼쪽에서 오른쪽)
+  maps.tsv          wisps <구4 장면> <개수> <세기> <반지름> <그림>: 숲을 떠다니는 빛(배치 효과표 종류 22)과 그 빛이 어둠에서 빼는 세기,
+                    wisps/그림.png = 32×32 RGBA
   maps.tsv          fog <구4 장면> <걷히는 플래그 또는 -> <값 8개> <그림>: 맵과 인물 위를 흐르는 안개(배치 효과표 종류 9, 엔진 map_pack.h),
                     fog/그림.png = 256×256 RGBA
   water/NAME.png    물 텍스처 원본 64×64 RGB(신4 배치 80..83 줄의 4×4 칸)
@@ -3637,7 +3639,13 @@ def gate_line(N, out, scene):
 # 신4 의 어둠(효과표 종류 7)이 걸린 장면 → 그 값을 가져올 신4 배치. 동굴은 구4 자리에 맞춰 새로 깐 맵이라 어느 곳에 해당하는지로 짝짓는다:
 # 사건이 있는 본 동굴 = 신4 의 사건이 있는 배치, 산길과 본 동굴 사이의 굴 = 신4 의 나머지 배치. 입구 산길은 신4 도 어둡지 않다.
 DARK = {'F#30': 256, 'J#53': 287, 'J#60': 404, 'J#77': 290, 'J#103': 403, 'J#178': 307, 'J#193': 400,
-        'J#179': 305, 'J#194': 397, 'J#82': 291, 'J#110': 401, 'A#60': 251, 'D#83': 251, 'E#51': 251, 'G#74': 251}
+        'J#179': 305, 'J#194': 397, 'J#82': 291, 'J#110': 401, 'A#60': 251, 'D#83': 251, 'E#51': 251, 'G#74': 251,
+        'J#69': 270}
+
+# 떠다니는 빛(효과표 종류 22)이 걸린 장면 → 신4 배치. 산포도숲 J#69 = 신4 나무 정령의 숲(270~273). 맵 팩에 그 장면이 없으면 엔진이
+# dark·wisps 줄을 쓰지 않으므로, 숲을 새로 그린 장면이 들어가면 함께 나온다.
+WISPS = {'J#69': 270}
+WISP_COUNT, WISP_LIGHT, WISP_RADIUS = 6, 128, 48             # ED4_XP.exe 4269f1, 426a92
 
 # 새로 깐 동굴의 벽 등불 자리(그림 3×3 칸의 왼쪽 아래): 신4 처럼 벽 앞면이 세 칸 이어진 곳의 맨 아랫줄 바로 위. 깜박임의 위상은 차례로 0, 1.
 # 골다 동굴(배치 291·401·402)과 J#194(배치 397)는 신4 에도 벽 등불이 없다.
@@ -3652,7 +3660,7 @@ def dark_lines(N, scene):
     lay = DARK[scene]
     (r, g, b, *val), = (e[1:9] for e in layout_effects(N, lay, 7))
     lines = ['dark\t%s\t%02x%02x%02x\t%s' % (scene, r, g, b, '\t'.join(map(str, val)))]
-    if scene.startswith('J#'):                   # 새로 깐 동굴에는 배치 287 의 의자 방(종류 8 의 빛)이 없다
+    if scene.startswith('J#'):                   # 새로 깐 동굴과 숲에는 배치 287 의 의자 방(종류 8 의 빛)이 없다
         return lines
     a = N.layout(lay)
     val, comp = a[..., 4] | a[..., 5] << 8, (a[..., 2] & 2) > 0
@@ -3661,6 +3669,16 @@ def dark_lines(N, scene):
         if len(xs):
             lines.append('glow\t%s\t%d\t%d\t%d\t%d\t%s' % (scene, *e[3:7], ';'.join('%d,%d' % c for c in zip(xs.tolist(), ys.tolist()))))
     return lines
+
+
+def wisp_lines(N, out):
+    """maps.tsv wisps 줄과 wisps/wood.png(EFFECT.DAT 36 의 칩을 37 의 첫 프레임 순서로 이은 것)."""
+    frame, chips = np.frombuffer(N.entry('EFFECT.DAT', 0x37), '<i2')[:16].reshape(4, 4), effect_chips(N, 0x36)
+    os.makedirs(os.path.join(out, 'wisps'), exist_ok=True)
+    pic = np.block([[[chips[frame[c, r]]] for c in (0, 1)] for r in (1, 0)])
+    Image.fromarray(pic, 'RGBA').save(os.path.join(out, 'wisps', 'wood.png'))
+    return ['wisps\t%s\t%d\t%d\t%d\twood' % (scene, WISP_COUNT, WISP_LIGHT, WISP_RADIUS)
+            for scene, lay in WISPS.items() if layout_effects(N, lay, 22)]
 
 
 def torch_lines(N, out):
@@ -5192,6 +5210,7 @@ def main(argv):
     for scene in DARK:
         lines += dark_lines(N, scene)
     lines += torch_lines(N, out)
+    lines += wisp_lines(N, out)
     lines += [fog_line(N, out, scene) for scene in FOG]
     lines += [gate_line(N, out, scene) for scene in GATES]
     lines += [pool_line(N, scene) for scene in POOLS]

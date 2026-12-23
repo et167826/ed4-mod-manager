@@ -3608,10 +3608,11 @@ def sea_line(N, out, scene):
     return 'spellsea\t%s\t%s' % (scene, '\t'.join(map(str, SEAS[scene])))
 
 
-# 배를 묶은 사슬(효과표 종류 28)이 걸린 장면 → (풀기 시작하는 진행 바이트 0x435 의 값, 사슬 사이의 틱, 푸는 차례의 (x, 고리 수, 잔교 위인지)).
+# 배를 묶은 사슬(효과표 종류 28)이 걸린 장면 → (풀기 시작하는 진행 바이트 0x435 의 값, 사슬 사이의 틱, (x, 고리 수, 풀 때 배가 떨어진 줄 수, 잔교 끝 y)).
 # 신4 는 키트 출항(배치 423, 잔교는 배치 426)에 있고 x 는 ED4_XP.exe 4c6b50 의 표에서 256 을 뺀 구4 맵 자리. 푸는 간격은 신4 에서는
-# 선원이 걸어가는 시간이라 정해진 값이 없다.
-MOORS = {'E#8': (25, 20, ((1200, 10, 1), (1344, 10, 1), (1456, 15, 0), (1088, 15, 0)))}
+# 선원이 걸어가는 시간이라 정해진 값이 없다. 줄 수가 0 인 바깥 둘은 차례대로 풀려 바다로 떨어지고, 가운데 둘은 배가 그만큼 떨어질 때까지
+# 매여 있다가 풀려 끝이 잔교 밖 물로 떨어진다(신4 는 잔교 위에 떨어지기만 함).
+MOORS = {'E#8': (25, 20, ((1456, 15, 0, 0), (1088, 15, 0, 0), (1200, 10, 4, 112), (1344, 10, 4, 112)))}
 
 
 def moor_line(N, out, scene):
@@ -3629,7 +3630,7 @@ def moor_line(N, out, scene):
     strip = [chips[f[c, r]] if f[c, r] < len(chips) else none for f in frames for r in (3, 2, 1, 0) for c in range(4)]
     Image.fromarray(np.concatenate(strip, 1), 'RGBA').save(os.path.join(folder, 'splash.png'))
     untie, gap, chains = MOORS[scene]
-    return 'moor\t%s\t%d\t%d\t%s' % (scene, untie, gap, ';'.join('%d,%d,%d' % c for c in chains))
+    return 'moor\t%s\t%d\t%d\t%s' % (scene, untie, gap, ';'.join('%d,%d,%d,%d' % c for c in chains))
 
 
 def gate_line(N, out, scene):

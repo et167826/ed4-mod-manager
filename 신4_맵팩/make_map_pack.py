@@ -3546,6 +3546,18 @@ def fog_line(N, out, scene):
 GATES = {'A#60': 251, 'D#83': 251, 'E#51': 251, 'G#74': 251}
 
 
+# 신4 가 바닥에 물을 둥글게 번지게 하는(효과표 종류 31) 장면 → (신4 배치, 구4 시트, 첫 오브젝트, 끝 오브젝트, 색, 물 슬롯). 구4 는 같은 자리에서 시트 D#129 의
+# 파란 타원(팔레트 색 14)을 번지게 하므로, 크기와 시간은 구4 대로 두고 그 파랑만 신4 물로 그린다.
+POOLS = {'D#23': (219, 'D#129', 18, 33, 14, 0)}
+
+
+def pool_line(N, scene):
+    """maps.tsv pool 줄. 물은 그 배치의 종류 2 가 채우는 슬롯이어야 한다."""
+    lay, *val = POOLS[scene]
+    assert layout_effects(N, lay, 31) and engine_slots(N, lay) >> val[-1] & 1
+    return '\t'.join(['pool', scene, *map(str, val)])
+
+
 def gate_line(N, out, scene):
     """maps.tsv gate 줄과 gate/ 그림: 빛나는 바닥 무늬 둘(배치 80~83줄, 종류 29 의 e[10] 째 4칸), 빛 왕관·기둥·기둥 밑동
     (EFFECT.DAT 47·45·46). 바닥 칸 = 칸 비트 0x20, 인물 그림자가 없는 칸 = 0x80."""
@@ -5102,6 +5114,7 @@ def main(argv):
     lines += torch_lines(N, out)
     lines += [fog_line(N, out, scene) for scene in FOG]
     lines += [gate_line(N, out, scene) for scene in GATES]
+    lines += [pool_line(N, scene) for scene in POOLS]
 
     # 신4 가 다시 만든 맵: 구4 타일셋마다 색 파일 하나(palette_swap.choose), 장면마다 palette 줄
     palette_report = []

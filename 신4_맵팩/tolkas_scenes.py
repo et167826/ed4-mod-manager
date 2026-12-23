@@ -9,6 +9,7 @@
 import os
 
 import numpy as np
+from scipy import ndimage as nd
 
 import cave_scenes as CS
 from road_scenes import FLAT, H, NONE, W, shift
@@ -71,18 +72,18 @@ SCENES = {
         pits=[{42: (26, 27), 43: (26, 27), 44: (26, 27), 45: (25, 27), 46: (23, 27), 47: (23, 27), 48: (23, 27)}], fences=[(24, 49, 4)],
         open=box(25, 40, 27, 41), glow={(15, 78): C | 0x87, (16, 78): C | 0x13c, (15, 79): C | 0x97, (16, 79): C | 0x14c})}, {}),
     'J#77': (CAVE, None, {
-        (0, 0): Plan([(BARREL, 30, 5)]),
+        (0, 0): Plan([(BARREL, 28, 5)], open=box(26, 1, 29, 5)),
         (0, 32): Plan([(CRATE, 6, 36)]),
         (0, 64): Plan(),
         (32, 0): Plan(pits=[{7: (40, 41), 8: (39, 41), 9: (39, 41), 10: (39, 42)}], fences=[(38, 11, 5)]),
         (32, 32): Plan([(CRATE, 55, 39)]),
-        (32, 48): Plan([(STEP, 58, 52)]),
+        (32, 48): Plan([(STEP, 58, 52)], open=box(56, 48, 60, 52)),
         (64, 0): Plan([(BARREL, 82, 6)]),
         (64, 16): Plan([(CRATE, 80, 25)], pits=[PIT_NE], fences=[(87, 27, 3)], open=box(87, 28, 88, 28)),
         (64, 32): Plan(),
         (64, 48): Plan(),
         (64, 64): Plan(pits=[{73: (84, 85), 74: (83, 85), 75: (84, 88), 76: (84, 88), 77: (85, 87)}], open=box(84, 77, 88, 77)),
-        (96, 0): Plan([(BARREL, 115, 4), (CRATE, 124, 4)]),
+        (96, 0): Plan([(BARREL, 115, 4)], open=box(115, 0, 116, 4) + box(101, 15, 102, 15) + box(116, 15, 117, 15)),
         (96, 16): Plan([(BARREL, 115, 28)]),
         (96, 32): Plan([(BARREL, 120, 36)], pits=[{39: (102, 103), 40: (100, 103), 41: (100, 103)},
                                                   {40: (118, 119), 41: (118, 121), 42: (118, 120), 43: (118, 120)}], fences=[(118, 44, 3)]),
@@ -91,7 +92,7 @@ SCENES = {
         (4, 9): ((32, 0), Plan()),
         (6, 5): ((32, 32), Plan([(BARREL, 55, 39)])),
         (8, 5): ((32, 32), Plan(open=box(37, 45, 38, 45))),
-        (3, 9): ((32, 32), Plan([(CRATE, 55, 39)], open=box(61, 44, 62, 45))),
+        (3, 9): ((32, 32), Plan([(CRATE, 55, 39)], open=box(41, 46, 42, 46) + box(59, 46, 60, 46))),
         (8, 4): ((64, 16), Plan([(BARREL, 80, 25)])),
         (7, 7): ((64, 16), Plan([(BARREL, 80, 25)], pits=[PIT_NE], open=box(87, 27, 89, 28))),
         (7, 10): ((64, 16), Plan([(CRATE, 80, 25)], open=box(71, 29, 73, 29))),
@@ -204,8 +205,59 @@ def dress(d, look, go, plan, x0, y0, w, h):
             main[y, x], top[y, x] = 0x107 if main[y, x] == 1 else main[y, x], 0x106
 
 
+def raise_deck(deck, must, still):
+    """높은 바닥으로만 설 수 있는 칸(must)이 낮게 그려지지 않게 높은 바닥을 넓힌다. 높은 바닥은 두 칸, 낮은 바닥은 한 칸에 두 칸보다
+    가늘면 그릴 타일이 없어 그런 자리는 그대로 둔다. still = 물건이 앉아 있어 바꾸지 않는 칸."""
+    def drawable(a):
+        return (CS.opened(a, 2, 2) == a).all() and (CS.opened(~a, 1, 2) | CS.opened(~a, 2, 1) == ~a).all()
+    while True:
+        best = None
+        for y, x in zip(*np.nonzero(must & ~deck)):
+            for h in range(1, 5):
+                for w in range(1, 5):
+                    for j in range(y - h + 1, y + 1):
+                        for i in range(x - w + 1, x + 1):
+                            new = deck.copy()
+                            new[j:j + h, i:i + w] = True
+                            n = int((new & ~deck).sum())
+                            if (best is None or n < best[0]) and not (new & ~deck & still).any() and drawable(new):
+                                best = n, new
+        if best is None:
+            return deck
+        deck = best[1]
+
+
 def build(M, O, N, out, recs):
-    lines, report = CS.build(M, O, N, out, recs, SCENES, '톨카스동굴(tolkas_scenes.py)')
+    paint, ragged, terrace = CS.paint, CS.ragged, CS.terrace
+    seat = {}
+
+    def closed_sides(t, solid, look, rng, fixed):
+        """길이 없는 옆변과 아랫변은 바깥 어둠이 끝까지 닫는다. 벽 앞면이나 바닥이 변에 닿으면 그 너머로 굴이 이어지는 것처럼 보인다."""
+        if look.cave:
+            go = ~solid[8:-8, 8:-8]
+            fixed = fixed.copy()
+            for band, on, n in ((fixed[:9], go[0], 3), (fixed[-9:], go[-1], 3), (fixed.T[:9], go[:, 0], 5), (fixed.T[-9:], go[:, -1], 5)):
+                band[:, nd.binary_dilation(np.pad(on, 8), iterations=n)] = True
+            fixed[:, :9] = fixed[:, -9:] = True
+            fixed[-9:, 8:-8] |= ~go[-2]
+        return ragged(t, solid, look, rng, fixed)
+
+    def deck(go, low, high, wall):
+        must = np.zeros(go.shape, bool)
+        must[8:-8, 8:-8] = (go & ~low)[8:-8, 8:-8]
+        return raise_deck(terrace(go, low, high, wall), must, seat['still'])
+
+    def draw(look, go, low, high, plan, x0, y0, rng, pool):
+        still = seat['still'] = np.zeros([n + 16 for n in go.shape], bool)
+        for cells, x, y in plan.things:
+            for dx in {dx for (dx, dy), k in cells.items() if dy == 0 and k not in (0x12d, (0x12d,))}:
+                still[y - y0 + 7:y - y0 + 10, x - x0 + 8 + dx] = True
+        return paint(look, go, low, high, plan, x0, y0, rng, pool)
+    CS.paint, CS.ragged, CS.terrace = draw, closed_sides, deck
+    try:
+        lines, report = CS.build(M, O, N, out, recs, SCENES, '톨카스동굴(tolkas_scenes.py)')
+    finally:
+        CS.paint, CS.ragged, CS.terrace = paint, ragged, terrace
     report = [tuple('·'.join(dict.fromkeys(v.split('·'))) if i == 2 else v for i, v in enumerate(r)) for r in report]
     for name, wd in recs:
         look, area, plans, rooms = SCENES[name]

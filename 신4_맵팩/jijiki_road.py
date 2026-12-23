@@ -120,7 +120,7 @@ def ledge_tiles(step, d, n):
     return out
 
 
-def paint(go, body, low, high, cell, sides, ends, rng, joins={}, things=(), low_road=99, fade=(), terrace=None):
+def paint(go, body, low, high, cell, sides, ends, rng, joins={}, things=(), low_road=99, fade=(), terrace=None, q=None):
     """한 화면의 (바닥, 칸, 위, 위 깊이)와 검사용 값. high = 보이는 땅의 높이, cell = 구4 칸 높이, low = 칸에 겹치는 인물의 가장 낮은 높이.
     ends = 흙길이 나드는 칸 (y, x), low_road = 흙길이 다니는 가장 높은 땅, fade = 화면 끝에 닿기 전에 흙길이 풀밭으로 사라지는 변."""
     screen = np.pad(np.ones(go.shape, bool), 8)
@@ -159,7 +159,9 @@ def paint(go, body, low, high, cell, sides, ends, rng, joins={}, things=(), low_
     rim, face = R.rims(t), B.faces(t)
     wall = t | (face > 0)
     rest = no & ~wall & screen
+    K.trace(q, kind, lvl, d, n)
     step, dark = K.ledges(kind, lvl, d, n, wall | tall)
+    K.join(q, step)
     step = np.where(wall, 0, ledge_tiles(step, d, n))
     # 뒤쪽 낮은 땅에 선 인물을 가려야 하는 칸: 보이는 땅이 구4 칸 높이보다 높다
     front = np.where(kind == FACE, lvl - d + 1, lvl)
@@ -469,7 +471,7 @@ def build(M, O, N, out, scene_recs, infos=None):
                     ends = [K.EXIT[s][::-1] for s in R.SIDES[q] if go[K.EXIT[s][1], K.EXIT[s][0]]]
                     fill(cells, x0, y0, (rx, ry), paint(go, body, low, tops[box], v[box], R.SIDES[q], ends, np.random.default_rng([50, rx, ry]), joins,
                                                        things=ROOM_THINGS.get((rx, ry), ()), fade='U' if (rx, ry) == CAVE_ROOM else '',
-                                                       terrace=TERRACE.get((rx, ry))))
+                                                       terrace=TERRACE.get((rx, ry)), q=q))
                     if n:
                         save('_%d_%d' % (rx, ry), cells)
                         lines.append('room\t%s\t%d\t%d\t%s_%d_%d' % (name, rx, ry, deco, rx, ry))

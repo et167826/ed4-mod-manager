@@ -316,6 +316,7 @@ def paint(g, t2, t3):
     wall = t | (face > 0)
     rest = no & ~wall & screen
     step, dark = K.ledges(kind, lvl, d, n, wall | tall)
+    K.join(g['q'], step)
     crest = nd.binary_dilation(step > 0, np.ones((3, 3), bool))
     far = nd.distance_transform_cdt(~wall, 'chessboard')
     ends = [(8 + K.EXIT[s][1], 8 + K.EXIT[s][0]) for s in sides if go[8 + K.EXIT[s][1], 8 + K.EXIT[s][0]]]
@@ -608,6 +609,8 @@ def build(M, O, N, out, wd, infos=None):
             joins = {s: 1 + int(np.random.default_rng([x, ry, k]).integers(0, 2)) for s, x, k in (('L', rx - 1, 0), ('R', rx, 1))
                      if s in R.SIDES[q] and (x + (s == 'R'), ry) in where}
             lands[room] = land(go, body, tops[y0:y0 + SH, x0:x0 + SW], R.SIDES[q], np.random.default_rng([43, rx, ry, SEEDS[room]] if room in SEEDS else [43, rx, ry]), joins, THINGS.get(room, ()), TONGUE.get(room), TURNS.get(room, ()))
+            K.trace(q, *(lands[room][k] for k in ('kind', 'lvl', 'd', 'n')))
+            lands[room]['q'] = q
             lands[room]['things'] = [(x + 8, y + 8, sort) for x, y, sort in THINGS.get(room, ())]
             border = np.zeros((SH + 16, SW + 16), bool)     # 옆방과 맞닿는 변: 풀밭이 잘려 보이지 않게 그 앞에서 맺는다
             for dx, dy, at in ((-1, 0, np.s_[:, :9]), (1, 0, np.s_[:, -9:]), (0, -1, np.s_[:9]), (0, 1, np.s_[-9:])):

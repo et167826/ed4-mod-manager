@@ -269,6 +269,25 @@ def fill_levels(kind, lvl, d, n):
                 kind[y:e, x], lvl[y:e, x], d[y:e, x], n[y:e, x] = TOP, low, 0, 0
 
 
+# 구4 의 턱 선을 그대로 따라 놓는 칸. 구4 맵이 같은 길(성자의 길, 울트마을 밖, 대계곡, 지지키산길, 골다산길)이 함께 쓴다.
+# 화면 번호 → (칸, 줄, 앞면인가, 높이, 앞면의 몇째 줄, 앞면의 줄 수). 앞 땅과 뒤 땅이 겹치는 칸은 어느 쪽으로도 그릴 수 있는데, 뒤로 그리면 앞 땅이 인물을 가릴 때 맨바닥이 가리는 것처럼 보인다
+TRACED = {9: ((10, 9, 0, 5, 0, 0), (18, 9, 0, 6, 0, 0), (19, 8, 0, 6, 0, 0), (20, 8, 0, 6, 0, 0), (21, 9, 0, 6, 0, 0), (22, 8, 0, 6, 0, 0), (18, 10, 0, 6, 0, 0),
+              (18, 11, 1, 6, 1, 2), (18, 12, 1, 6, 2, 2), (18, 13, 0, 5, 0, 0), (19, 11, 0, 6, 0, 0), (19, 12, 0, 6, 0, 0)),
+          6: ((21, 11, 0, 6, 0, 0), (22, 11, 0, 6, 0, 0))}
+JOINS = {6: ((22, 11),)}                 # 앞면의 밑동 바로 밑에서 높은 땅이 시작하는 칸: 테두리를 밑동까지 이어 준다
+
+
+def trace(q, kind, lvl, d, n):
+    for x, y, face, high, row, rows in TRACED.get(q, ()):
+        at = y + 8, x + 8
+        kind[at], lvl[at], d[at], n[at] = face, high, row, rows
+
+
+def join(q, step):
+    for x, y in JOINS.get(q, ()):
+        step[y + 8, x + 8] = BACK_N
+
+
 def ledges(kind, lvl, d, n, wall):
     """길 위 턱의 (칸, 그늘) 타일, 0 = 턱이 아님. 신4 배치 225 의 흙 턱과 같은 번호이고 앞면은 구4 의 단 수만큼.
 
@@ -447,7 +466,7 @@ def joint(no, go, joins):
     return same_outside(out)
 
 
-def paint(go, body, high, sides, rng, joins={}):
+def paint(go, body, high, sides, rng, joins={}, q=None):
     """한 화면의 (바닥, 칸, 위, 위 깊이)."""
     screen = np.pad(np.ones(go.shape, bool), 8)
     go, body = pad(go), pad(body)
@@ -485,7 +504,9 @@ def paint(go, body, high, sides, rng, joins={}):
     rim, face = R.rims(t), B.faces(t)
     wall = t | (face > 0)
     rest = no & ~wall & screen
+    trace(q, kind, lvl, d, n)
     step, dark = ledges(kind, lvl, d, n, wall | tall)
+    join(q, step)
     crest = nd.binary_dilation(step > 0, np.ones((3, 3), bool))
     # 바닥: 흙, 절벽 밑 군데군데 풀, 가운데로 모랫길
     far = nd.distance_transform_cdt(~wall, 'chessboard')
@@ -693,7 +714,7 @@ def build(M, O, N, out, wd):
             cells = blank() if n else base
             joins = {s: 1 + int(np.random.default_rng([x, ry, k]).integers(0, 3)) for s, x, k in (('L', rx - 1, 0), ('R', rx, 1))
                      if s in R.SIDES[q] and (x + (s == 'R'), ry) in places_of}
-            got = paint(go, body, tops[y0:y0 + 16, x0:x0 + 32], R.SIDES[q], np.random.default_rng([175, rx, ry]), joins)
+            got = paint(go, body, tops[y0:y0 + 16, x0:x0 + 32], R.SIDES[q], np.random.default_rng([175, rx, ry]), joins, q)
             for a, b in zip(cells[1:], got):
                 a[y0:y0 + 16, x0:x0 + 32] = b
             if n:

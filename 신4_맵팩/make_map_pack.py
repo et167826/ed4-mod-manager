@@ -15,6 +15,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 신4 가 그 자리에 그린 물건의 높이 마스크(합성표 15번째 u16)가 구4 칸과 다른 칸은 장식 대신 구4 칸 값과 같은 번호의
 신4 합성으로 그려, 그림이 구4 의 걷는 판정과 맞게 한다(collision.tsv).
 배 장면(프라네토스호·정기선)은 배치가 달라도 구4 배치에 신4 타일을 번호대로 깔아 따로 만든다(ship_scenes.py).
+새로 짠 길과 동굴은 마지막에 앞의 높은 땅이 뒤의 낮은 땅에 선 인물을 가리게 한다(front_land.py).
 석별의 길은 구4 의 갈 수 있는 자리에 맞춰 신4 석별의 길 타일로 길과 절벽을 새로 깐다(road_scenes.py).
 발크드 서쪽 길도 같은 방법으로 신4 그 길의 타일로 깐다(baldk_west.py).
 카테드랄 앞길도 같은 방법으로 신4 디오스 참배길 타일로 깐다(cathedral_scenes.py).
@@ -131,6 +132,7 @@ import cathedral_scenes  # noqa: E402
 import cave_scenes  # noqa: E402
 import chiburi_road  # noqa: E402
 import freawood  # noqa: E402
+import front_land  # noqa: E402
 import golda_scenes  # noqa: E402
 import great_valley  # noqa: E402
 import jijiki_road  # noqa: E402
@@ -5355,6 +5357,7 @@ def main(argv):
             f.write('outline %s\n' % ' '.join('%x' % t for t in outline))
             for t, m in shapes.items():
                 f.write('%x %s\n' % (t, np.packbits(m.ravel()).tobytes().hex()))
+    print('앞 땅이 인물을 가리게 한 칸', front_land.apply(sys.modules[__name__], O, out))
     with open(os.path.join(out, 'keep.tsv'), 'w', encoding='utf-8-sig') as f:
         f.write('장면\t맵\t구4 타일셋\t신4 타일셋\t구4 간판 칸\t자리표시라 구4 로 그리는 칸\t그중 신4 가 아무것도 그리지 않는 칸(맵 바깥)'
                 '\t신4 문장을 옆 벽으로 덮은 칸\t신4 가 비운 구4 물건 칸(구4 번호로 그림)\t구4 배치에 맞춘 신4 바닥 무늬 칸\n')

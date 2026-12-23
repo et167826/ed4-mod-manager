@@ -356,6 +356,8 @@ def shape(q, go, body, high, room, where, seed):
     g['border'] = border | (near <= 3) & (near < 2.5 + R.noise(np.random.default_rng([7, rx, ry]), SH + 16, SW + 16, 1.4) * 1.5)
     g['via'] = VIA.get(room, ())
     refine(g, chasm(q), deepcopy(g['rng']))
+    g['q'] = q
+    U.K.trace(q, *(g[k] for k in ('kind', 'lvl', 'd', 'n')))
     return g
 
 

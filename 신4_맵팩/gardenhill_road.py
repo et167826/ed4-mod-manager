@@ -377,8 +377,12 @@ def drawn(kind, lvl, d, n, wall):
 
 
 class Own:
-    """cathedral_scenes 와 같되 ledges 만 이 길의 것."""
+    """cathedral_scenes 와 같되 ledges 와 테두리 이음(JOINS)은 이 길의 것."""
     ledges = staticmethod(drawn)
+
+    @staticmethod
+    def join(q, step):
+        pass
 
     def __getattr__(self, name):
         return getattr(G.K, name)

@@ -5,15 +5,18 @@ maps.tsv room 줄로 준다: 같은 화면을 쓰는 방도 그림이 다르고,
   - 갈 수 있는 칸: 풀밭과 돌길(돌길은 방의 출구에서 출구로 이어진다)
   - 갈 수 없는 칸: 흰 절벽의 높은 땅, 절벽이 안 들어가는 자리는 나무·바위기둥·바위
   - 남쪽이 트인 해안 구간: 갈색 턱 아래 모래밭과 바다(배치 236·237 의 남쪽 해안)
+  - 가운데 남쪽 세 방: 턱 없이 모래밭과 얕은 물까지 걸어간다(king_bay.py)
 타일은 신4 배치가 이웃 칸에 따라 쓰는 번호 그대로이고, 걷는 판정은 구4 그대로다.
 """
 import os
 import struct
+import sys
 
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
 
+import king_bay
 import road_scenes as R
 import ship_scenes
 
@@ -115,6 +118,7 @@ class Painter:
         self.main = np.full(go.shape, 1)
         self.top = np.full(go.shape, NONE)
         self.depth = np.full(go.shape, FLAT)
+        self.sand = np.zeros(go.shape, bool)        # 걸어 다니는 모래밭(king_bay.py): 나무는 서지 않는다
 
     def at(self, room):
         return PAD + room[0] * SW, PAD + room[1] * SH
@@ -452,6 +456,8 @@ class Painter:
             if not all((rest if on is None else on)[j, i] and not (on is None and covered[j, i]) for i, j in feet):
                 return False
             if name == 'tree':
+                if any(self.sand[j, i] for i, j in feet):
+                    return False
                 if any(n == 'tree' and abs(x - a) < 5 and abs(y - b) < 4 for n, a, b in placed):
                     return False
                 # 잎에 꽉 가려 막힌 줄 모를 칸은 밑동 둘레 밖에 하나까지만(성긴 잎 밑은 돌이 비쳐 보인다)
@@ -544,6 +550,8 @@ class Tiles:
         for k, (s, i) in EXTRA.items():
             assert not ts[k][..., 3].any()
             ts[k] = N.tiles(s)[i]
+        ts[king_bay.FRINGE] = ts[0x09]
+        ts[king_bay.FRINGE][6:12, 8:13] = 0
         self.sheet = ts
 
     def tiles(self, s):
@@ -567,6 +575,8 @@ def make(M, O, N, out, wd, seed=47):
             break
         close |= np.isin(p.bites, list(ids))
     world = np.stack([p.floor, p.main, p.top, p.depth], -1)
+    bay, here = king_bay.bay_painter(sys.modules[__name__], p, king_bay.SEED)
+    world[here] = np.stack([bay.floor, bay.main, bay.top, bay.depth], -1)[here]
     base = np.stack([walk.v.copy(), np.full((H, W), NONE), np.full((H, W), KEEP_OLD), np.full((H, W), NONE), np.full((H, W), NONE)], -1)
     cut, lines = {}, []
     for room, q in screens.items():
@@ -587,6 +597,7 @@ def make(M, O, N, out, wd, seed=47):
         a.astype('<u2').tofile(os.path.join(out, 'deco', name + '.bin'))
         lines.append('room\t%s\t%d\t%d\t%s' % (SCENE, rx, ry, name))
     lines.append('made\t' + SCENE)
+    lines += king_bay.lines(sys.modules[__name__], N, out, screens)
     layers = np.frombuffer(O.rec(wd[3])[:8192], np.uint8).reshape(512, 16)
     seen = np.zeros((H, W), bool)
     for q, ps in places.items():

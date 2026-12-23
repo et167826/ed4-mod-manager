@@ -3433,6 +3433,27 @@ def effect_motes(N, lay):
     return out
 
 
+def ground_picture(N, out, kind, name, entry, first, count):
+    """땅에 찍는 그림(발자국·빗방울 고리)을 kind/name.png 로: EFFECT.DAT entry 번의 칩 first 부터 count 개."""
+    path = os.path.join(out, kind, name + '.png')
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        Image.fromarray(np.concatenate(list(effect_chips(N, entry)[first:first + count]), 1), 'RGBA').save(path)
+
+
+def steps_line(N, out, scene, first, cells):
+    """maps.tsv steps 줄. first = 방향별 발자국 8개의 첫 칩(EFFECT.DAT 13: 0 눈, 8 흙)."""
+    name = {0: 'snow', 8: 'dirt'}[first]
+    ground_picture(N, out, 'steps', name, 0x13, first, 8)
+    return 'steps\t%s\t%s\t%s' % (scene, name, ';'.join('%d,%d' % c for c in cells))
+
+
+def rain_line(N, out, scene, flag, cells):
+    """maps.tsv rain 줄. flag = 비가 그치는 구4 이야기 플래그, cells = 빗방울 고리가 생기는 칸."""
+    ground_picture(N, out, 'rain', 'ring', 0x0e, 3, 7)
+    return 'rain\t%s\t%x\tring\t%s' % (scene, flag, ';'.join('%d,%d' % c for c in cells))
+
+
 # 분수 꼭지 칸(ED4_XP.exe 4da7c0, 효과표 종류 17 의 e[1] 로 고름): 0 = 필딘, 1 = 마법학교. 표의 픽셀 좌표는 칸의 가운데 위.
 FOUNTAINS = {0: [(64, 50), (107, 25)], 1: [(88, 66)]}
 SPRAY_FRAMES, SPRAY_COLS, SPRAY_ROWS, SPRAY_LEFT, SPRAY_UP = 64, 7, 8, 3, 3
@@ -4815,6 +4836,11 @@ def main(argv):
                 Image.fromarray(fountain_sheet(N), 'RGBA').save(os.path.join(out, 'spray', 'fountain.png'))
             lines.append('spray\t%s\t%d\t%d\t%d\t%d\t%d\tfountain\t%s' % (
                 tag(rid), SPRAY_FRAMES, SPRAY_COLS, SPRAY_ROWS, SPRAY_LEFT, SPRAY_UP, ';'.join('%d,%d' % c for c in spouts)))
+        # 발자국(효과표 종류 14 의 방식 1): 배치 칸 바이트 2 의 0x20 인 칸
+        for e in layout_effects(N, bl[1], 14) if bl and deco != '-' else ():
+            if e[1] == 1:
+                ys_, xs_ = np.nonzero(N.layout(bl[1])[..., 2] & 0x20)
+                lines.append(steps_line(N, out, tag(rid), e[3], zip(xs_.tolist(), ys_.tolist())))
         if OLD_ANIM_OVER.get(mt):
             oi_ = old_tile_index(ts_old)
             for x, y in OLD_ANIM_OVER[mt]:
@@ -4951,6 +4977,8 @@ def main(argv):
         f.write('#   water <구4 장면> <슬롯> <xs> <ys> <xa> <ya> <xf> <yf> <xp> <yp> <water/ 의 원본>  (엔진이 그리는 신4 물)\n')
         f.write('#   motes <구4 장면> <값 9개> <motes/ 의 그림> <x,y;…>  (떠오르는 빛 구슬, 효과 종류 3)\n')
         f.write('#   spray <구4 장면> <프레임 수> <가로> <세로> <왼쪽> <위> <spray/ 의 그림> <x,y;…>  (분수 물, 효과 종류 17)\n')
+        f.write('#   steps <구4 장면> <steps/ 의 그림> <x,y;…>  (주인공이 지나간 칸의 발자국, 효과 종류 14)\n')
+        f.write('#   rain <구4 장면> <그치는 플래그> <rain/ 의 그림> <x,y;…>  (비와 빗방울 고리가 생기는 칸, 효과 종류 15)\n')
         f.write('#   sea <구4 장면> <water/ 의 그림>  (엔진이 그리는 효과 종류 24)\n')
         f.write('\n'.join(lines) + '\n')
     with open(os.path.join(out, 'report.tsv'), 'w', encoding='utf-8-sig') as f:

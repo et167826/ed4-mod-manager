@@ -8,6 +8,7 @@
     (덤불은 구4 에서 지나다니는 풀이라 막는 자리에 쓰지 않는다)
   - 화면 6 의 왼쪽: 배치 313 왼쪽처럼 바다(이 화면을 쓰는 두 방 가운데 위쪽 방만)
 로 신4 타일을 깐다. 타일 고르는 규칙은 신4 배치 312·313 이 이웃 칸에 따라 쓰는 번호 그대로다.
+신4 처럼 흙길에 발자국이 남고, 신검을 찾아 돌아오기 전까지 비가 온다(steps·rain 줄).
 걷는 판정·높이는 구4 그대로이고, 인물이 지나는 칸의 구4 가림(나뭇잎·바위 뒤)은 uncover 줄로 뺀다: 가리는 것은
 새로 놓은 나무·바위의 위 타일 깊이로 정한다.
 """
@@ -254,6 +255,10 @@ FLOWERS = (0x113, 0x114, 0x123, 0x124)
 # 화면 6 왼쪽의 바다(화면 안 칸): 위는 절벽이 물에 잠기고, 물가 땅이 아래로 갈수록 두 번 물러나며 그 밑에 절벽 앞면이 드러난다.
 # 배치 313 의 (0..6, 12..31) 과 같은 타일. 물결 = 물 4×4 무늬, 11 = 그 위에 아래 물가 테두리
 SEA_SCREEN, SEA_LAYOUT = 6, 313
+# 비가 그치는 구4 플래그: 신4 는 0x110(지하에서 신검을 얻음, 이 뒤에 카나피아의 토마스가 배를 내준다)이 서면 메시지 116 으로
+# 끈다. 구4 에서 토마스가 배를 내주는 조건은 잘에게 마지막 신보를 받은 7a.
+RAIN_END = 0x7a
+RING_RATE = 0.063           # 배치 312·313 은 땅 칸의 이만큼에 고르게 흩어 빗방울 고리 표시(칸 바이트 2 의 0x40)를 뒀다
 NO_SEA_ROOM = (9, 9)        # 같은 화면을 쓰는 두 방 (5, 5)·(9, 9) 가운데 바다가 없는 방(maps.tsv room 줄)
 SEA_TILE = ((0x1aa, 0x1ab, 0x18e, 0x18f), (0x1ba, 0x1bb, 0x19e, 0x19f), (0x1ac, 0x1ad, 0x1ae, 0x1af), (0x1bc, 0x1bd, 0x1be, 0x1bf))
 SEA_LAND = (0x13, 0x23, 0x110, 0x120, 0x121)  # 물가 땅의 테두리. 나머지는 물과 절벽 앞면
@@ -420,6 +425,14 @@ def build(M, O, N, out, scene_recs):
                 if v >= 0x8000:
                     lines_un += ['uncover\t%s\t%d\t%d\t%d' % (name, x0 + x, y0 + y, k)
                                  for k in np.nonzero(layers[(v >> 6) & 511][:14])[0]]
+        # 화면 6 은 바다 있는 방과 없는 방이 함께 쓰므로 두 그림에서 다 맞는 칸만
+        looks = [np.stack(c, -1) for c in (cells, dry)]
+        dirt, land = (np.all([f(a[..., 1], a[..., 2], a[..., 3]) for a in looks], 0) for f in (
+            lambda fl, mn, tp: (fl >= DIRT) & (fl < DIRT + 0x40) & ((fl & 0xc) == DIRT & 0xc),
+            lambda fl, mn, tp: (fl >= GRASS) & (fl < 0x100) & (mn < 0x100) & ((tp == NONE) | (tp < 0x100))))
+        lines.append(M.steps_line(N, out, name, 8, [(int(x), int(y)) for y, x in zip(*np.nonzero(dirt))]))
+        drops = land & (np.random.default_rng(RAIN_END).random((H, W)) < RING_RATE)
+        lines.append(M.rain_line(N, out, name, RAIN_END, [(int(x), int(y)) for y, x in zip(*np.nonzero(drops))]))
         deco = 'road_' + name.replace('#', '_')
         np.stack(cells, -1).astype('<u2').tofile(os.path.join(out, 'deco', deco + '.bin'))
         lines.append('scene\t%s\t%d\t%d\t%s\t-' % (name, TILES, COMP, deco))

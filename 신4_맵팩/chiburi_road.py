@@ -28,7 +28,7 @@ RIVER = {(6, 1): ('R', 9, 16), (6, 2): ('R', 0, 16), (6, 3): ('RB', 0, 16), (5, 
          (6, 8): ('R', 5, 16), (6, 9): ('R', 0, 16), (6, 10): ('R', 0, 16), (6, 11): ('T', 0, 16), (7, 11): ('T', 0, 16), (8, 11): ('T', 0, 16), (8, 10): ('L', 0, 16),
          (9, 10): ('T', 0, 16), (10, 10): ('TR', 0, 16), (10, 11): ('R', 0, 16), (10, 12): ('R', 0, 16), (10, 13): ('R', 0, 16), (10, 14): ('RB', 0, 16), (9, 15): ('RB', 0, 16)}
 CORNER = {(6, 11): (26, 32), (8, 11): (0, 6)}       # 변 T 가 이 열에서만
-EVENTS = {(5, 3): (10, 0, 16, 5), (5, 6): (18, 8, 23, 12), (10, 10): (12, 1, 16, 5)}      # 사건 인물이 서는 자리(x0, y0, x1, y1): 물건으로 가리지 않는다
+EVENTS = {(5, 3): (10, 0, 16, 7), (5, 6): (18, 8, 23, 13), (10, 10): (12, 1, 16, 6)}      # 사건 인물이 서는 자리(x0, y0, x1, y1): 물건으로 가리지 않는다
 
 # 물: 4×4 무늬, 물에 뜬 풀잎, 물풀, 갈대
 WATER = np.array(((0x1aa, 0x1ab, 0x18e, 0x18f), (0x1ba, 0x1bb, 0x19e, 0x19f), (0x1ac, 0x1ad, 0x1ae, 0x1af), (0x1bc, 0x1bd, 0x1be, 0x1bf)))
@@ -115,8 +115,10 @@ class Painter(K.Painter):
     def zone(self):
         """강이 들어갈 수 있는 칸: 정한 변에서 막힌 칸을 따라 안으로, 그리고 그 바깥."""
         z = np.zeros(self.go.shape, bool)
+        dry = self.inside.copy()
         for room, (sides, y0, y1) in RIVER.items():
             x, y = self.at(room)
+            dry[y + y0:y + y1, x:x + SW] = False
             no = ~self.go[y:y + SH, x:x + SW]
             a, b = CORNER.get(room, (0, SW))
             for s in sides:
@@ -134,7 +136,7 @@ class Painter(K.Painter):
         for dx, dy in ((1, 0), (-1, 0), (0, -1), (0, 1)):       # 길이 없는 쪽 화면 밖으로 이어진다
             for _ in range(12):
                 z |= shift(z, dx, dy) & ~self.inside
-        return z
+        return z & ~nd.binary_dilation(dry, np.ones((5, 5), bool))      # 강이 없는 줄에는 화면 끝에 물가만 남지 않게 한다
 
     def shape(self):
         self.inside = np.zeros(self.go.shape, bool)
@@ -147,19 +149,20 @@ class Painter(K.Painter):
         while short_gaps(low).any():
             low = R.drop_small(R.opened(low & ~short_gaps(low), 2, 3), 14)
         self.low = self.wind(low)
+        beside = nd.binary_dilation(self.low, np.ones((5, 5), bool))      # 고원은 물가에서 떨어뜨려 두 테두리가 나란히 서지 않게 한다
         # 길 한가운데의 작은 막힌 자리에는 고원 대신 나무와 바위
         lab, _ = nd.label(no)
         size = np.bincount(lab.ravel())
         self.island = no & (size[lab] < 90)
         high = [k for k in range(1, len(size)) if 45 <= size[k] < 90 and self.rng.random() < 0.4]
-        t = B.high_ground(no & (~self.island | np.isin(lab, high)) & ~nd.binary_dilation(self.low, np.ones((3, 3), bool)), 6)
+        t = B.high_ground(no & (~self.island | np.isin(lab, high)) & ~beside, 6)
         lab, _ = nd.label(t)            # 기둥처럼 가는 고원은 두지 않는다
         for i, box in enumerate(nd.find_objects(lab), 1):
             if (lab[box] == i).sum() < 40:
                 t[box] &= (lab[box] != i) | R.opened(np.pad(lab[box] == i, 2), 2, 4)[2:-2, 2:-2]
         t = R.opened(t, 2, 3)
         self.plan = []
-        self.t = t = self.notch(t, no & ~nd.binary_dilation(self.low, np.ones((3, 3), bool)))
+        self.t = t = self.notch(t, no & ~beside)
         self.rim, self.face = R.rims(t), B.faces(t)
         self.wall = t | (self.face > 0)
         self.bank = bank_tiles(self.low)
@@ -257,8 +260,9 @@ class Painter(K.Painter):
         least = nd.binary_dilation(nd.binary_dilation(low, np.ones((3, 3), bool)), np.ones((3, 3), bool))
         sand = J.rough(least | nd.binary_dilation(low, np.ones((7, 7), bool)) & (R.noise(rng, h, w, 1.3) > 0.4), rng)
         sand = R.opened(sand | least | wall, 2, 2) & ~wall & ~low
-        dirt = self.stone & ((R.noise(rng, h, w, 1.7) < 0.95) | self.gates()) & ~nd.binary_dilation(sand | wall, np.ones((3, 3), bool))
-        dirt = R.drop_small(R.opened(J.rough(dirt, rng) & self.stone, 2, 2), 6)
+        dirt = self.stone & ((R.noise(rng, h, w, 1.7) < 0.95) | self.gates() | self.narrow()) & ~nd.binary_dilation(sand | wall, np.ones((3, 3), bool))
+        whole = dirt & self.narrow()
+        dirt = R.drop_small(R.opened(J.rough(dirt, rng) & self.stone | whole, 2, 2), 6)
         grass = R.opened(~solid & ((far >= 2) & (far + R.noise(rng, h, w, 1.5) * 1.4 >= 2.6)), 2, 2)
         grass |= nd.binary_dilation(dirt | sand, np.ones((3, 3), bool))
         grass = J.rough(J.bitten(grass, rng), rng)
@@ -273,6 +277,14 @@ class Painter(K.Painter):
         self.top = np.where((top > 0) & ~solid & ~dirt & ~bank, top, self.top)
         main = np.where(bank, self.bank, main)
         self.main = np.where(low, water_tiles(low, ph), main)
+
+    def narrow(self):
+        """막힌 칸 사이로 좁게 지나는 자리: 흙길을 끊지 않는다."""
+        no = ~self.go
+        l, r, u, d = (np.zeros(no.shape, bool) for _ in range(4))
+        for k in range(1, 5):
+            l, r, u, d = l | shift(no, -k, 0), r | shift(no, k, 0), u | shift(no, 0, -k), d | shift(no, 0, k)
+        return nd.binary_dilation(l & r | u & d, np.ones((5, 5), bool))
 
     def gates(self):
         """방과 방이 만나는 변 둘레: 흙길을 끊지 않는다."""
@@ -367,6 +379,12 @@ class Painter(K.Painter):
             placed.append(('tree', x, y))
             return True
 
+        path = self.dirt & self.narrow()
+
+        def hides(x, y):
+            """그 자리의 나무가 좁은 길목의 흙길을 가리는 칸 수."""
+            return sum(bool(path[y + dy, x + dx]) for dx, dy in TREE)
+
         def rock(x, y, least, planned=False):
             """왼쪽 위 칸 (x, y) 의 바위."""
             on = [(x + dx, y + dy) for dx, dy in ROCK]
@@ -391,11 +409,12 @@ class Painter(K.Painter):
         lab, n = nd.label(rest & ~nd.binary_dilation(wall | low | bank | ~self.inside, np.ones((3, 3), bool)))
         middle = [[(int(x), int(y)) for y, x in np.argwhere(lab == i)] for i in range(1, n + 1)]
         for cells in sorted(middle, key=len, reverse=True):
-            any(tree(x - dx, y + dy, six, least) for least in (6, 5, 4, 3, 2) for x, y in cells for dx in (1, 2) for dy in (1,))
+            at = sorted(((x - dx, y + 1) for x, y in cells for dx in (1, 2)), key=lambda p: hides(*p))
+            any(tree(x, y, six, least) for least in (6, 5, 4, 3, 2) for x, y in at)
         for least, share in ((6, 1), (5, 1), (4, 1), (3, 0.6), (2, 0.3)):
             for x, y in spots:
                 if lab[y, x] or rng.random() < share:
-                    any(tree(x - dx, y + 1, six, least) for dx in (1, 2))
+                    any(hides(x - dx, y + 1) < 3 and tree(x - dx, y + 1, six, least) for dx in (1, 2))
         self.middle = lab
         for least in (4, 3, 2, 2, 1):
             for x, y in sorted(spots, key=lambda p: (p[1], p[0])):
@@ -505,7 +524,7 @@ class Tiles:
         return getattr(self.N, name)
 
 
-def make(M, O, N, out, wd, seed=71):
+def make(M, O, N, out, wd, seed=53):
     """(maps.tsv 줄, 그린 결과)."""
     walk, places, screens, rooms, go, body, ground = K.layout(O, wd)
     # 다른 장면으로 나가는 변에서는 길이 화면 밖으로도 이어진 것으로 보고 그린다

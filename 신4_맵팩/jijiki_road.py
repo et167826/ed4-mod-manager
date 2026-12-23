@@ -296,7 +296,7 @@ def paint(go, body, low, high, cell, sides, ends, rng, joins={}, things=(), low_
                 if (all(free[j, i] and (not wall[j, i] or face[j, i] > 0 and j == y and need == 2) for i, j in on) and rest[y + 1, x] and rest[y + 1, x + 1]
                         and sum(rest[j, i] for i, j in on) >= need):
                     put(ROCK, x, y, 1)
-    # 물릴 두께가 없는 곧은 테두리에는 바위를 걸쳐 끊는다. 옆방과 이어지는 변에서는 바위가 잘리지 않게 한다
+    # 물릴 두께가 없는 곧은 테두리에는 바위를 걸쳐 끊는다. 밑이 벽면인 앞쪽 테두리(0x30~0x32)에는 바위가 공중에 뜨므로 두지 않는다. 옆방과 이어지는 변에서는 바위가 잘리지 않게 한다
     inside = np.zeros((h, w), bool)
     inside[0 if 'U' not in sides else 8:h if 'D' not in sides else h - 8, 0 if 'L' not in sides else 8:w if 'R' not in sides else w - 8] = True
     for ks, side in (((0x10, 0x11, 0x12), 0), ((0x30, 0x31, 0x32), 0), ((0x20,), 1), ((0x22,), 1)):
@@ -308,7 +308,7 @@ def paint(go, body, low, high, cell, sides, ends, rng, joins={}, things=(), low_
                     m = min(p + int(rng.integers(2, 5)), q - 3)
                     for x, y in ((i, m), (i - 1, m)) if side else ((m, i), (m, i - 1)):
                         on = [(x + dx, y + dy) for dx, dy in ROCK]
-                        if all(inside[v, u] and (wall[v, u] and top[v, u] == NONE or not screen[v, u]) for u, v in on):
+                        if 0x30 not in ks and all(inside[v, u] and (wall[v, u] and top[v, u] == NONE or not screen[v, u]) for u, v in on):
                             put(ROCK, x, y, 1)
                             break
                     p = m + 2

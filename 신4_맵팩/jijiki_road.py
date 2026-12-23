@@ -321,7 +321,7 @@ def paint(go, body, low, high, cell, sides, ends, rng, joins={}, things=(), low_
         if len(bushes) < h // 16 and all(8 <= i < w - 8 and 8 <= j < h - 8 and go[j, i] and free[j, i] and not track[j, i] and not gate[j, i] and not wall[j, i] and not steps[j, i]
                                          and top[j, i] == NONE for i, j in on) and all(abs(x - a) + abs(y - b) > 9 for a, b in bushes):
             put(B.BUSH, x, y)
-            depth[y + 1, x:x + 3] = lvl[y + 1, x] + 1      # 안에 선 인물은 발만 묻힌다
+            depth[y, x:x + 3], depth[y + 1, x:x + 3] = lvl[y + 1, x] + 2, lvl[y + 1, x] + 1      # 두 줄 모두 선 풀: 안에 선 인물은 허리까지 묻힌다
             bushes.append((x, y))
     for x, y in spots:
         if free[y, x] and go[y, x] and main[y, x] == 1 and rng.random() < 0.02:
@@ -363,7 +363,7 @@ def paint(go, body, low, high, cell, sides, ends, rng, joins={}, things=(), low_
                     on = [(x + dx, y + dy) for dx, dy in B.BUSH]
                     if all(screen[v, u] and go[v, u] and not wall[v, u] and not cover[v, u] and top[v, u] == NONE for u, v in on):
                         put(B.BUSH, x, y)
-                        depth[y + 1, x:x + 3] = lvl[y + 1, x:x + 3] + 1
+                        depth[y, x:x + 3], depth[y + 1, x:x + 3] = lvl[y + 1, x:x + 3] + 2, lvl[y + 1, x:x + 3] + 1
                         break
     # 절벽 옆면에서 시작하는 턱은 비스듬한 절벽 밑동 아래까지 이어 붙인다
     for dx, ks in ((-1, (0x11, 0x12, 0x14, 0x31, 0x32, 0x24)), (1, (0x10, 0x11, 0x13, 0x30, 0x31, 0x23))):

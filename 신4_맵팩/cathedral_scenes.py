@@ -634,7 +634,7 @@ def paint(go, body, high, sides, rng, joins={}):
         if len(bushes) < 2 and all(8 <= i < w - 8 and 8 <= j < h - 8 and go[j, i] and free[j, i] and not track[j, i] and not gate[j, i] and not wall[j, i] and not steps[j, i]
                                    and top[j, i] == NONE for i, j in on) and all(abs(x - a) + abs(y - b) > 9 for a, b in bushes):
             put(B.BUSH, x, y)
-            depth[y + 1, x:x + 3] = lvl[y + 1, x] + 1      # 안에 선 인물은 발만 묻힌다
+            depth[y, x:x + 3], depth[y + 1, x:x + 3] = lvl[y + 1, x] + 2, lvl[y + 1, x] + 1      # 두 줄 모두 선 풀: 안에 선 인물은 허리까지 묻힌다
             bushes.append((x, y))
     for x, y in spots:
         if free[y, x] and go[y, x] and main[y, x] == 1 and rng.random() < 0.02:

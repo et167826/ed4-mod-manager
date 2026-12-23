@@ -531,9 +531,8 @@ def paint(g, t2, t3):
                     main[y + dy, x + dx] = k
             put(b, x, y)
             foot = max(dy for _, dy in b)
-            for (dx, dy) in b:      # 안에 선 인물은 발만 묻힌다
-                if dy:
-                    depth[y + dy, x + dx] = lvl[y + foot, x] + 1 + foot - dy
+            for (dx, dy) in b:      # 모든 줄이 선 풀: 안에 선 인물은 허리까지 묻힌다
+                depth[y + dy, x + dx] = lvl[y + foot, x] + 1 + foot - dy
             bushes.append((x, y))
     for x, y in spots:
         if free[y, x] and go[y, x] and main[y, x] == 1 and rng.random() < mood['pebbles']:
@@ -565,7 +564,7 @@ def paint(g, t2, t3):
                     on = [(x + dx, y + dy) for dx, dy in B.BUSH]
                     if all(screen[v, u] and go[v, u] and not wall[v, u] and top[v, u] == NONE for u, v in on):
                         put(B.BUSH, x, y)
-                        depth[y + 1, x:x + 3] = lvl[y + 1, x:x + 3] + 1
+                        depth[y, x:x + 3], depth[y + 1, x:x + 3] = lvl[y + 1, x:x + 3] + 2, lvl[y + 1, x:x + 3] + 1
                         break
     # 이어질 테두리가 없는 안쪽 모서리 조각은 뺀다
     for k, dx, dy in ((BACK_IN_W, -1, -1), (BACK_IN_E, 1, -1), (RIM[0x6e], -1, 1), (RIM[0x6f], 1, 1)):

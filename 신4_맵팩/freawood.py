@@ -72,8 +72,9 @@ TREES |= {n + '_h': {at: HALF[p] for at, p in t.items()} for n, t in HALVES.item
 TIP = {(0, -1): 0x1cd, (0, 1): 0x1ce, (-1, 0): 0x1cf, (1, 0): 0x1d9}
 EXIT = dict(L=(0, 7), R=(31, 7), U=(16, 0), D=(16, 15))         # 흙길이 변과 만나는 칸
 
-# 길 가운데의 바위 언덕: 방 → (첫 칸 x, 끝 칸 x, 수관이 덮는 칸 x0, x1). 앞면은 두 줄이라 뒤로 지나는 인물은 다리만 가린다
-KNOLL = {(10, 1): (15, 23, 19, 23), (9, 4): (15, 23, 0, 0), (10, 8): (15, 23, 15, 20), (5, 11): (15, 23, 17, 21), (5, 13): (15, 23, 21, 23)}
+# 길 가운데의 바위 언덕이 있는 화면. 왼쪽은 앞면 세 줄로 높여 올라설 수 있는 낮은 땅과 구별하고, 그 낮은 땅 앞의 오른쪽 끝(HUMP_LOW 부터)은 두 줄로 두어 덤불로 덮는다
+HUMP, HUMP_X, HUMP_LOW = 6, (15, 22), 21
+BUSH = (20, 6, 3, 3)      # 덤불의 왼쪽 위 칸과 너비, 높이
 # 길 가운데의 막힌 자리에 선 나무: 방 → (x, y, 종류). 줄기가 막힌 칸을 벗어나지 않게 막힌 줄의 한 줄 밑을 기준으로 놓는다. 뒤에 선 나무부터 적는다
 THINGS = {
     (10, 0): ((13, 11, 'dead_h'),),
@@ -86,11 +87,6 @@ THINGS = {
 MOUNDS = {2: ((17, 7), (11, 10)), 4: ((16, 6), (17, 9)), 6: ((21, 4),), 13: ((15, 9),)}
 MOUND_ROWS = ((0x10, 0x12), (0x30, 0x32), (0x60, 0x62))        # 윗면 두 줄과 앞면 한 줄. 통째로 반 칸 내려 네 줄에 담는다
 MOUND = {(i, j - 2): SPARE[-8 + 2 * j + i] for j in range(4) for i in range(2)}
-
-
-# 곧게 이어지는 턱 테두리를 끊는 키 큰 풀: 방 → 왼쪽 위 칸들. 테두리 위에 얹는다
-TUSSOCK = {(4, 15): ((19, 3),), (10, 6): ((11, 5), (15, 5)), (10, 3): ((13, 4),), (8, 8): ((14, 4),), (10, 10): ((12, 4),), (8, 10): ((11, 7),), (8, 12): ((13, 5),), (5, 15): ((14, 5),)}
-TUSSOCK_TILES = {(i, j): 5 + i + 16 * j for i in range(3) for j in range(2)}
 
 
 # 수관을 내밀지 않는 자리(이벤트 인물이 서는 곳): 방 → (x0, y0, x1, y1)
@@ -247,29 +243,30 @@ class Forest:
         self.waves(big)
         t = B.high_ground(big & ~self.notch, 8)
         knoll = np.zeros(self.go.shape, bool)
-        for r, (x0, x1, l0, l1) in KNOLL.items():
+        bank = np.full(self.go.shape, 9)          # 앞면에서 몇째 줄인가(1 = 첫 줄, 2 = 가운데, 3 = 밑동), 0 = 윗면
+        for r, q in self.rooms.items():
+            if q != HUMP:
+                continue
             ox, oy = self.at(r)
-            ends = {x: max(np.nonzero(self.middle[oy + 5:oy + 11, ox + x])[0], default=-1) + 5 for x in range(x0, x1 + 1)}
-            top = max(ends.values()) - 3
-            for x, e in ends.items():
-                if e < 5:
-                    continue
-                box = np.s_[oy + top - (x0 == 15 and x < 17):oy + e - 1, ox + x]     # 왼쪽 귀는 구4 에서 막힌 칸까지 올린다
-                knoll[box] = True
-                self.shade_leaf[box] = l0 <= x <= l1
-                self.foot[box] = oy + e
-                self.base[box[0].start:oy + e + 1, ox + x] = oy + e
+            for x in range(HUMP_X[0], HUMP_X[1] + 1):
+                e = np.nonzero(self.middle[oy + 5:oy + 11, ox + x])[0].max() + 5
+                rows, top = ((2, 3), 6) if x >= HUMP_LOW else ((1, 2, 3), 4 if x < 17 else 5)
+                f = oy + e - len(rows) + 1
+                knoll[oy + top:f, ox + x] = True
+                bank[oy + top:f, ox + x], bank[f:oy + e + 1, ox + x] = 0, rows
+                self.foot[oy + top:f, ox + x] = oy + e
+                self.base[oy + top:oy + e + 1, ox + x] = oy + e
                 self.middle[oy + 4:oy + e + 1, ox + x] = False
+            x, y, w, h = BUSH
+            self.shade_leaf[oy + y:oy + y + h, ox + x:ox + x + w] = True
         self.middle |= self.perch
-        self.hill = self.foot > 0
-        for k in range(1, 3):       # 언덕과 그 앞면
-            self.hill |= shift(self.foot > 0, 0, -k)
+        self.hill = self.base > 0
         self.t = t
         self.rim, seam = Q.rims(t, self.rng)
         self.face = Q.faces(t, seam)
-        low = Q.faces(knoll, np.zeros(knoll.shape, bool))
-        third, second = low >= 0x60, (low >= 0x50) & (low < 0x60)
-        low = np.where(third, 0, np.where(second, np.where((low == 0x50) & ~shift(second, 1, 0), 0x66, low + 16), low))
+        left, right = shift(bank, -1, 0), shift(bank, 1, 0)
+        low = 16 * bank + np.where(right > bank, 0x32, np.where(left > bank, np.where((bank < 3) | (right == 3), 0x30, 0x36), np.where(right < bank, 0x33, 0x31)))
+        low = np.where((bank > 0) & (bank < 9), low, 0)
         self.t = t = t | knoll
         self.rim = np.where(knoll, R.rims(knoll), self.rim)
         self.face = np.where(low > 0, low, self.face)
@@ -292,6 +289,15 @@ class Forest:
                 x0, y0, x1, y1 = OPEN[r]
                 clear[oy + y0:oy + y1 + 1, ox + x0:ox + x1 + 1] = True
         return tree, clear
+
+    def nook(self):
+        """높은 땅에 올라선 인물이 차지하는 칸."""
+        out = np.zeros(self.go.shape, bool)
+        for r, q in self.rooms.items():
+            ox, oy = self.at(r)
+            for x, y in MOUNDS.get(q, ()):
+                out[oy + y - 4:oy + y + 1, ox + x - 1:ox + x + 3] = True
+        return out
 
     def roots(self):
         """나무뿌리 두 줄과 높은 땅이 놓이는 칸."""
@@ -367,6 +373,7 @@ class Forest:
                 bays.append((y, x))
                 self.bay = np.maximum(self.bay, np.exp(-((self.yy - y) ** 2 + (self.xx - x) ** 2) / 2 / rng.uniform(2.5, 3.6) ** 2))
         self.tops, self.bays = tops, bays
+        nook = self.nook()
         for dy, dx in ((0, 1), (0, -1), (-1, 0), (1, 0)):
             a = big & shift(go, dx, dy)
             for i, b, e in list(runs(a.T if dx else a)):
@@ -376,7 +383,7 @@ class Forest:
                     for m in range(c, min(c + n, e)):
                         for k in range(deep):
                             p = (m, i - dx * k) if dx else (i - dy * k, m)
-                            self.notch[p] = big[p]
+                            self.notch[p] = big[p] and not nook[p]
                     c += n
                     deep = 1 if deep != 1 else int(rng.choice((0, 2)))
 
@@ -397,7 +404,7 @@ class Forest:
     def canopy(self):
         """수관: 크기가 다른 둥근 덩이를 막힌 칸에 심어 합친다. 덩이는 고원 안에 머물기도 하고 벽과 길 위로 나오기도 하며, 길 위로 나온 데는 그 밑의 인물을 가린다.
         흙길, 턱, 나무, 바위 언덕, 이벤트 자리에 닿는 덩이는 자르지 않고 줄인다."""
-        go, rest, rng = self.go, self.rest, np.random.default_rng([SEED, 9])
+        go, rest, rng = self.go, self.rest | self.notch, np.random.default_rng([SEED, 9])
         side = self.no & ~self.middle & ~self.hill & ~self.bank & ~self.toe
         tree, clear = self.busy()
         hard = self.track | (self.step > 0) & go | self.hill | (self.base > 0) | self.bank | self.toe | self.cliff | self.middle | tree
@@ -436,6 +443,15 @@ class Forest:
             taken[y - gap:y + gap + 1, x - gap:x + gap + 1] = True
             out = 1 + 1.2 * mood[y, x] + rng.uniform(-.8, .8) + old[y, x] - 4.5 * self.bay[y, x]
             put(y, x, near[y, x] + min(out, 4))
+        # 길이 없는데 땅이 화면 끝까지 이어지는 변은 숲으로 두툼하게 막는다
+        for r, q in self.rooms.items():
+            ox, oy = self.at(r)
+            for way, x in (('L', 0), ('R', SW - 1)):
+                if way in R.SIDES[q]:
+                    continue
+                for y in range(1, SH - 1, 2):
+                    if go[oy + y, ox + min(x, SW - 4):ox + min(x, SW - 4) + 4].any():
+                        put(oy + y, ox + x, rng.uniform(2.4, 3.6))
         # 고원이 안 들어간 막힌 칸은 모두 덮는다
         for y, x in spots:
             if rest[y, x] and not leaf[y, x]:
@@ -478,16 +494,13 @@ class Forest:
         leaf = R.opened(leaf, 2, 2)
         lab, _ = nd.label(leaf)
         leaf &= (np.bincount(lab.ravel())[lab] > 40) | np.isin(lab, np.unique(lab[rest]))
-        for _ in range(3):          # 잎 사이로 홀로 드러난 바위 조각은 덮는다
+        for _ in range(3):          # 잎 사이로 홀로 드러난 바위 조각과, 앞면이 안 보여 걸을 수 있는 땅처럼 보이는 고원은 덮는다
             lab, _ = nd.label(self.wall & ~self.hill & ~self.bank & ~leaf, BOX3)
-            bit = (lab > 0) & (np.bincount(lab.ravel())[lab] < 14) & inside
+            front = np.bincount(lab.ravel(), (self.face > 0).ravel())[lab]
+            bit = (lab > 0) & ((np.bincount(lab.ravel())[lab] < 14) | (front < 4)) & inside
             leaf |= R.opened(leaf | nd.binary_dilation(bit, BOX3) & room, 2, 2)
         # 높은 땅에 올라선 인물의 머리가 묻히지 않게 그 뒤의 숲은 물러난다
-        nook = np.zeros(go.shape, bool)
-        for r, q in self.rooms.items():
-            ox, oy = self.at(r)
-            for x, y in MOUNDS.get(q, ()):
-                nook[oy + y - 4:oy + y + 1, ox + x - 1:ox + x + 3] = True
+        nook = self.nook()
         leaf = R.opened(leaf & ~nook, 2, 2)
         self.notch |= nook & rest
         rest = rest & ~nook
@@ -511,7 +524,7 @@ class Forest:
                 if leaf[y + dy, x + dx]:
                     self.tips[y, x] = TIP[-dx, -dy]
                     break
-        leaf |= self.shade_leaf & self.t & ~tree | self.below
+        leaf |= self.shade_leaf | self.below
         self.rest = rest & ~leaf
         for p in self.tips:
             self.rest[p] = False
@@ -591,7 +604,7 @@ class Forest:
         front = np.isin(step, [k for k in K_RIM if K_RIM[k] in (RIM[0x30], RIM[0x31], RIM[0x32])])
         beside = shift(front, 1, 0) | shift(front, -1, 0)       # 턱 테두리가 옆에서 와 닿는 앞면은 귀가 없는 그림
         shade = R.shadows(self.t)[0]
-        main = np.where((shade > 0) & ~wall & ~track, shade, main)
+        main = np.where((shade > 0) & ~wall & ~track & ~self.notch, shade, main)
         hill = self.kind == FACE
         for y, x in zip(*np.nonzero(step)):
             k = int(step[y, x])
@@ -623,7 +636,7 @@ class Forest:
         # 잎은 모두 같은 깊이로 앞에 둔다. 칸마다 다르면 그 밑에 선 인물이 반만 잘려 보인다
         height = nd.maximum_filter(np.where(self.go, self.lvl, 0), 9)
         self.depth[self.leaf] = height[self.leaf] + 5
-        for y, x in zip(*np.nonzero((self.foot > 0) | (self.base > 0) & go)):        # 바위 언덕 뒤로 지나는 인물은 윗면에 가린다
+        for y, x in zip(*np.nonzero((self.foot > 0) | (self.base > 0) & (go | self.leaf))):        # 바위 언덕 뒤로 지나는 인물은 윗면에 가린다
             if self.top[y, x] == NONE:
                 self.top[y, x] = self.rim[y, x] or self.face[y, x]
             self.depth[y, x] = self.lvl[self.base[y, x] + 1, x] + min(1 + self.base[y, x] - y, 5)
@@ -632,12 +645,6 @@ class Forest:
         rng = self.rng
         spots = list(zip(*np.nonzero(self.screen)))
         rng.shuffle(spots)
-        for r, at in TUSSOCK.items():
-            ox, oy = self.at(r)
-            for x, y in at:
-                for (i, j), k in TUSSOCK_TILES.items():
-                    if self.top[oy + y + j, ox + x + i] == NONE:
-                        self.top[oy + y + j, ox + x + i] = k
         # 길 가운데의 나무
         self.trees, self.stacks = [], {}
         for r in sorted(self.rooms):

@@ -340,6 +340,7 @@ def build(M, O, N, out, scene_recs):
         if kind == 'layout':
             for c, f, st, per, pa in M.layout_anims(N, lay):
                 lines.append('anim\t%s\t%d\t%d\t%d\t%d\t%d' % (name, c, f, st, per, pa))
+            lines += M.shade_lines(N, name, lay)
         lts, lcp = {384: (389, 129), 385: (390, 130), 391: (36, 131)}[lay]
         os.makedirs(os.path.join(out, 'water'), exist_ok=True)
         for k, e in M.water_effects(N, lay):

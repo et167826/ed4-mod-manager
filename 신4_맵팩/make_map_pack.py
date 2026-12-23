@@ -3558,6 +3558,26 @@ def pool_line(N, scene):
     return '\t'.join(['pool', scene, *map(str, val)])
 
 
+# 배치의 그늘 칸을 그대로 쓰는, 구4 맵과의 가장 낮은 일치율. 이보다 낮은 짝(시공간미궁 ↔ 479)은 다른 맵이라 그늘 자리가 어긋난다.
+SHADE_MIN = 0.7
+
+
+def shade_lines(N, scene, lay):
+    """maps.tsv shade 줄(효과표 종류 14 의 방식 2): 칸 바이트 2 의 비트 0x20·0x40·0x80 마다 하나. 인물은 두 칸을 딛고 서므로
+    오른쪽 칸에도 같은 비트가 있는 칸만 적는다. 높이 한계가 0 인 비트는 그늘이 아니다."""
+    out = []
+    bits = N.layout(lay)[..., 2]
+    for e in layout_effects(N, lay, 14):
+        if e[1] != 2:
+            continue
+        for bit, high in ((0x20, e[8]), (0x40, e[9]), (0x80, e[10])):
+            on = (bits & bit) != 0
+            cells = ';'.join('%d,%d' % (x, y) for y, x in np.argwhere(on[:, :-1] & on[:, 1:]))
+            if high > 0 and cells:
+                out.append('shade\t%s\t%02x%02x%02x\t%d\t%d\t%d\t%s' % (scene, *e[4:7], e[7] >> 3 & 63, e[2], high, cells))
+    return out
+
+
 def gate_line(N, out, scene):
     """maps.tsv gate 줄과 gate/ 그림: 빛나는 바닥 무늬 둘(배치 80~83줄, 종류 29 의 e[10] 째 4칸), 빛 왕관·기둥·기둥 밑동
     (EFFECT.DAT 47·45·46). 바닥 칸 = 칸 비트 0x20, 인물 그림자가 없는 칸 = 0x80."""
@@ -4116,6 +4136,7 @@ def main(argv):
     deco_done = {}
     lines = []
     swaps = defaultdict(list)
+    swap_shades = {}
     floor_need = set()
     by_number = defaultdict(dict)    # (타일셋, 합성표) → {(맵, 장식): (장면, 칸 번호, 바닥, 번호로 그리는 칸)}
     agree_cache = {}
@@ -4179,6 +4200,8 @@ def main(argv):
                            '%.4f' % bl[2] if bl else '-', '%.4f' % bl[3] if bl else '-',
                            '제외(신4 가 다시 만든 맵)'))
             swaps[w[2]].append((tag(rid), w, bl[1] if bl else None))
+            if bl and bl[0] >= SHADE_MIN:
+                swap_shades[tag(rid)] = shade_lines(N, tag(rid), bl[1])
             continue
         cands = set()
         use_deco = False
@@ -5023,6 +5046,8 @@ def main(argv):
             if e[1] == 1:
                 ys_, xs_ = np.nonzero(N.layout(bl[1])[..., 2] & 0x20)
                 lines.append(steps_line(N, out, tag(rid), e[3], zip(xs_.tolist(), ys_.tolist())))
+        if bl and bl[0] >= SHADE_MIN:
+            lines += shade_lines(N, tag(rid), bl[1])
         if OLD_ANIM_OVER.get(mt):
             oi_ = old_tile_index(ts_old)
             for x, y in OLD_ANIM_OVER[mt]:
@@ -5138,6 +5163,7 @@ def main(argv):
             os.makedirs(os.path.join(out, 'palette'), exist_ok=True)
             palette_swap.write(os.path.join(out, 'palette', name + '.txt'), base, per)
             lines += ['palette\t%s\t%s' % (t, name) for t, _, _ in use]
+            lines += [l for t, _, _ in use for l in swap_shades.get(t, ())]
             for t, w, lay in use:
                 if tag(w[0]) not in PAL_WATER or lay is None:
                     continue
@@ -5178,6 +5204,7 @@ def main(argv):
         f.write('#   motes <구4 장면> <값 9개> <motes/ 의 그림> <x,y;…>  (떠오르는 빛 구슬, 효과 종류 3)\n')
         f.write('#   spray <구4 장면> <프레임 수> <가로> <세로> <왼쪽> <위> <spray/ 의 그림> <x,y;…>  (분수 물, 효과 종류 17)\n')
         f.write('#   steps <구4 장면> <steps/ 의 그림> <x,y;…>  (주인공이 지나간 칸의 발자국, 효과 종류 14)\n')
+        f.write('#   shade <구4 장면> <색> <세기 0~32> <땅 높이> <높이 한계> <x,y;…>  (그늘 칸에 선 인물을 어둡게, 효과 종류 14)\n')
         f.write('#   rain <구4 장면> <그치는 플래그> <rain/ 의 그림> <x,y;…>  (비와 빗방울 고리가 생기는 칸, 효과 종류 15)\n')
         f.write('#   dark <구4 장면> <색> <어둠> <주인공 빛 세기> <반지름> <다른 인물 빛 세기> <반지름>  (동굴의 어둠, 효과 종류 7)\n')
         f.write('#   glow <구4 장면> <세기> <반지름> <깜박임 폭> <주기> <x,y;…>  (어둠 속 등불 타일의 빛, 효과 종류 8)\n')

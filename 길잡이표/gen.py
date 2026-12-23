@@ -81,6 +81,9 @@ def home(t,k):
 def has(t,k,j):
     """입구 k 의 구역에 입구 j 로 들어와 서는 자리가 있나"""
     return any(c.split(":",1)[1] in ST[t,j] for c in V[t,k][2])
+# 곁에 있을 뿐인 출구(두 칸 안)는, 그 출구를 실제로 밟는 구역이 따로 있으면 뺌: 벽 너머 옆 구역의 출구임
+for t,k in list(V):
+    V[t,k][1]-={r for r in V[t,k][1]-V[t,k][0] if any(u==t and r in v[0] and not v[2]&V[t,k][2] for (u,j),v in list(V.items()))}
 # 장면 안의 여닫는 문: 아래 칸(위로 밀기 1)과 두 칸 위(아래로 밀기 2)의 기록 한 쌍, 출구가 아닌 것
 EX=collections.defaultdict(set); RC=collections.defaultdict(list); XR=collections.defaultdict(dict)
 for l in open("recs.tsv",encoding="utf-8"):
@@ -151,8 +154,9 @@ for t in sorted({t for t,_ in ents},key=lambda t:(t[0],int(t[2:]))):
 # 표에 손으로 더하는 것: 서발크드 입구 0(동발크드에서)은 마을 쪽, 오오스동굴은 반지(0xc9)로 건넘
 T["E#12"][1][0]=0; MORE={"J#191":", join = { item = 0xc9, till = 0xc25 }"}
 assert T["E#12"][0][1][0]=={1,5} and len(T["J#191"][0])==2
-# F#47: 입구 6 쪽에서 기록 9 는 닿지 않음(기록 7 로 나가 입구 8 로 들어온 뒤). G#30: 처음 들어온 자리(입구 0)는 첫 구역
-ar,by,_=T["F#47"]; assert ar[by[6]][0]=={6,7,9}; ar[by[6]][0].discard(9)
+# A#21: 입구 1 쪽 걸음은 지붕 위로 새어 닫힌 작은 방(입구 0)의 출구 곁까지 감
+ar,by,_=T["A#21"]; assert ar[by[1]][0]=={0,1,12,13}; ar[by[1]][0]-={0,12}
+# G#30: 처음 들어온 자리(입구 0)는 첫 구역
 ar,by,_=T["G#30"]; assert 0 not in by and ar[0][0]=={0,2}; by[0]=0
 # 문 세 개를 잇달아 지나야 해서 입구에서 걸은 것으로는 이어지지 않지만 한 구역임
 assert [a[0] for a in T.pop("A#35")[0]]==[{0},{1}]

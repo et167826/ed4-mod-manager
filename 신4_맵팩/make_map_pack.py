@@ -22,6 +22,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 지지키 동굴도 같은 방법으로 신4 지지키산길·지지키 동굴 타일로 깐다(cave_scenes.py).
 지지키산길도 같은 방법으로 신4 지지키산길 타일로 깐다(jijiki_road.py).
 치브리산길도 같은 방법으로 신4 치브리가도 타일로 깔되 방마다 그림이 다르다(chiburi_road.py).
+울트마을 밖도 같은 방법으로 신4 울트 마을 밖 타일로 깔되 방마다 그림이 다르다(ult_road.py).
 아이톤 동굴도 같은 방법으로 신4 아이톤산길·아이톤 동굴 타일로 깐다(aiton_scenes.py).
 톨카스 동굴도 같은 방법으로 신4 톨카스 폐도·톨카스 동굴 타일로 깐다(tolkas_scenes.py).
 프레곤 동굴도 같은 방법으로 신4 프레곤산길·프레곤 동굴 타일로 깐다(pregon_scenes.py).
@@ -117,6 +118,7 @@ import pregon_scenes  # noqa: E402
 import road_scenes  # noqa: E402
 import ship_scenes  # noqa: E402
 import tolkas_scenes  # noqa: E402
+import ult_road  # noqa: E402
 
 FILES = ['DATA_%s' % c for c in 'ABCDEFGHIJ'] + ['DATA10', 'DATA11', 'DATA12', 'DATA13']
 # 엔진 기본 팔레트 16색 (B,R,G 4비트), 12~15 는 장면마다
@@ -4143,6 +4145,7 @@ def main(argv):
     keep_report, clash_report, change_report = [], [], []
     kings = []
     chiburi = []
+    ults = []
     golda = []
     jijiki = []
     ships, roads, baldk, cathedral, bridges, caves, aitons, tolkas, pregon = [], [], [], [], [], [], [], [], []
@@ -4164,6 +4167,9 @@ def main(argv):
             continue
         if tag(rid) == chiburi_road.SCENE:    # 치브리산길은 chiburi_road.py 가 따로 만든다
             chiburi.append(w)
+            continue
+        if tag(rid) == ult_road.SCENE:    # 울트마을 밖은 ult_road.py 가 따로 만든다
+            ults.append(w)
             continue
         if tag(rid) == baldk_west.SCENE:    # 발크드 서쪽 길은 baldk_west.py 가 따로 만든다
             baldk.append(w)
@@ -5112,6 +5118,10 @@ def main(argv):
         chiburi_lines, chiburi_report = chiburi_road.build(sys.modules[__name__], O, N, out, w)
         lines += chiburi_lines
         report += chiburi_report
+    for w in ults:
+        ult_lines, ult_report = ult_road.build(sys.modules[__name__], O, N, out, w)
+        lines += ult_lines
+        report += ult_report
     cave_lines, cave_report = cave_scenes.build(sys.modules[__name__], O, N, out, caves)
     lines += cave_lines
     report += cave_report

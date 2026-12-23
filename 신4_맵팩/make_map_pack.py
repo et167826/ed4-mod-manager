@@ -3535,6 +3535,14 @@ def steps_line(N, out, scene, first, cells):
     return 'steps\t%s\t%s\t%s' % (scene, name, ';'.join('%d,%d' % c for c in cells))
 
 
+# 배치 효과표에 발자국이 없지만 눈밭을 새로 깐 장면 → {줄 y: 눈 칸 x 의 (처음, 끝)들}. 코르나 C#2 의 북쪽 눈(custom/C_4)은 신4 설원길의 눈이고,
+# 신4 는 그 배치(492)의 눈에 발자국을 남긴다.
+STEPS = {'C#2': {0: [(70, 89)], 1: [(71, 88)], **{y: [(72, 86)] for y in range(2, 6)}, 6: [(73, 86)], 7: [(73, 88)], 8: [(73, 89)],
+                 9: [(73, 90)], 10: [(73, 90)], 11: [(73, 93)], 12: [(72, 94)], 13: [(72, 94)], 14: [(71, 94)], 15: [(71, 95)],
+                 16: [(72, 87), (89, 90), (92, 93), (95, 95)], 17: [(72, 74), (76, 77), (79, 80), (82, 95)], 18: [(73, 87), (89, 97)],
+                 19: [(73, 86), (90, 93), (95, 98)], 20: [(76, 85), (92, 97)]}}
+
+
 def rain_line(N, out, scene, flag, cells):
     """maps.tsv rain 줄. flag = 비가 그치는 구4 이야기 플래그, cells = 빗방울 고리가 생기는 칸."""
     ground_picture(N, out, 'rain', 'ring', 0x0e, 3, 7)
@@ -5153,6 +5161,8 @@ def main(argv):
             if e[1] == 1:
                 ys_, xs_ = np.nonzero(N.layout(bl[1])[..., 2] & 0x20)
                 lines.append(steps_line(N, out, tag(rid), e[3], zip(xs_.tolist(), ys_.tolist())))
+        if tag(rid) in STEPS:
+            lines.append(steps_line(N, out, tag(rid), 0, [(x, y) for y, r in STEPS[tag(rid)].items() for a, b in r for x in range(a, b + 1)]))
         if bl and bl[0] >= SHADE_MIN:
             lines += shade_lines(N, tag(rid), bl[1])
         if OLD_ANIM_OVER.get(mt):

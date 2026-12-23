@@ -301,6 +301,8 @@ def ledges(kind, lvl, d, n, wall):
             if east > 0:            # 동쪽 턱이 드리우는 그늘
                 foot = K[y, x + 1] == FACE and D[y, x + 1] == n[y - 1, min(x, w - 1)]
                 dark[at] = 0x58 if foot else 0x38 if side(y - 1, x + 1, L[y, x + 1]) < 0 else 0x48
+    # 바로 밑에서 턱 테두리에 막히는 그늘은 아래로 옅어지는 끝 조각으로 맺는다
+    dark[(dark == 0x48) & (shift(dark, 0, 1) == 0) & (shift(main, 0, 1) > 0)] = 0x58
     return main, dark
 
 
@@ -316,7 +318,10 @@ def under(step, rim, face):
         if not (0 < y < h - 1 and 0 < x < w - 1):
             continue
         near = [straight.get(step[y, x + dx]) for dx in (-1, 1)]
-        near.append(rising.get(step[y + 1, x]) if base[y, x] >= 0x60 else falling.get(step[y - 1, x]))
+        if base[y, x] >= 0x60:
+            near.append(rising.get(step[y + 1, x]))
+        else:                   # 고원 테두리로 내려온 옆 테두리가 있으면 앞면은 거기서 끝난다
+            near.insert(0, falling.get(step[y - 1, x]))
         out[y, x] = next((UNDER[base[y, x], k] for k in near if (base[y, x], k) in UNDER), 0)
     return out
 

@@ -57,6 +57,7 @@ DECK = (0x180, 0x181, 0x182, 0x183, 0x184, 0x185, 0x186, 0x190, 0x191, 0x1a0, 0x
 MOVED = dict(zip((*sum(WATER, ()), *DECK), (0x2d6, 0x7f, 0x80, 0x8b, 0xce, 0xcf, 0xde, 0xdf, 0xe9, 0x179, 0x17a, 0x17c, 0x184, 0x18d, 0x18e, 0x18f,
                                           0x193, 0x194, 0x1a3, 0x1a4, 0x1ae, 0x274, 0x275, 0x276, 0x277, 0x284, 0x285, 0x2d5)))
 SUNK = {0x60: 0x26c, 0x61: 0x26d, 0x62: 0x26e, 0x63: 0x26f}       # 물에 선 절벽 밑동: 붙은 풀을 지운 것. 그림 없이 번호표만 있던 자리에 넣는다
+EDGE = 6                                # 절벽 위 테두리가 비스듬히 끊긴 합성 칸
 WATER = np.array([[MOVED[k] for k in row] for row in WATER])
 
 
@@ -294,7 +295,7 @@ class Pass:
 J.K = Pass()
 
 
-def brook(pics, info):
+def brook(pics, info, height, comp):
     """개울 바닥에 신4 물을 깔고, 그 위에 다리와 통나무를 놓는다."""
     floor, main, top, depth = pics
     h, w = floor.shape
@@ -317,8 +318,16 @@ def brook(pics, info):
     reeds = wet & np.isin(top, list(U.B.BUSH.values()))
     top[reeds], depth[reeds] = R.NONE, R.FLAT
     for k, whole in J.FILLED.items():           # 테두리 돌 안쪽으로는 물이 비치지 않게 풀을 채운다
-        on = rim & (main == J.RIM[k]) & (top == R.NONE)
+        on = rim & (main == J.RIM[k]) & ((top == R.NONE) | (top == whole))
         top[on] = whole
+        main[on] = water[on]                    # 엔진은 본 그림이 물인 칸에만 흐르는 물을 비추므로 기슭의 돌은 그 위에 얹는다
+    for y, x in zip(*np.nonzero(foot & (top == R.NONE))):       # 비스듬한 절벽 밑동도 같다
+        k = int(main[y, x])
+        if k in SUNK.values():
+            main[y, x], top[y, x] = water[y, x], k
+        elif k == 0x8000 | EDGE:
+            (layer, tile), = [(i, int(t)) for i, t in enumerate(comp[EDGE][:14]) if t > 1]
+            main[y, x], top[y, x], depth[y, x] = water[y, x], tile, height[y, x] + layer
     info['wet'], info['bank'] = wet, rim
     box = np.s_[DECK_TOP:DECK_END, BRIDGE_COLS]
     main[box], top[box], depth[box] = [MOVED[k] for k in range(0x182, 0x187)], R.NONE, R.FLAT
@@ -348,7 +357,7 @@ def pass_(M, O, N, out, wd, infos=None):
     cells = J.blank(walk)
     pics, info = J.paint(go, body, low, high, v[box], '', ENDS, np.random.default_rng([94, SEED]), things=THINGS, low_road=9)
     top, depth = pics[2:]
-    brook(pics, info)
+    brook(pics, info, walk.v[box] & 63, N.comp(COMP))
     (_, ox, oy), _ = THINGS                     # 옆 나무의 잎과 겹쳐 빠진 뿌리는 그 밑 층에 그린다
     for (dx, dy), k in DEAD.items():
         at = oy + dy, ox + dx

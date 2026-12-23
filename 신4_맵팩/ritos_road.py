@@ -96,7 +96,7 @@ J.bare_rim = bare_rim
 # 앞면이 안 보이는 단차(남쪽이나 옆이 높은 턱)의 그늘과 테두리를 넣을 번호. 두 배치의 마을 물건 자리라 이 길에서는 안 쓴다
 DEEP = 118                                          # 가장 짙은 그늘
 FREE = iter([*range(0x204, 0x20f), *range(0x210, 0x21f), *range(0x226, 0x22f), *range(0x230, 0x23f), *range(0x240, 0x24f), *range(0x254, 0x26c),
-             *range(0x270, 0x27c), *range(0x280, 0x2b5), *range(0x2b7, 0x2c5), *range(0x2d0, 0x2dc), *range(0x2e0, 0x2ec)])
+             *range(0x270, 0x27c), *range(0x280, 0x2b5), *range(0x2b7, 0x2c5), *range(0x2d0, 0x2dc), *range(0x2e0, 0x2ec), *range(0x2f0, 0x30a), *range(0x30c, 0x31b), *range(0x31c, 0x32b)])
 # 그늘은 신4 절벽처럼 높은 땅의 왼쪽에만 진다. 두 칸에 걸쳐 오른쪽으로 갈수록 짙다
 SHADE = {c: next(FREE) for a, b in ((0, 2), (2, 0), (2, 2)) for c in ((a // 2, a, b // 2, b), (0, a // 2, 0, b // 2))}      # 네 귀(북서, 북동, 남서, 남동)의 짙기
 HIDDEN = (G.K.BACK_W, G.K.BACK_N, G.K.BACK_E, G.K.BACK_IN_W, G.K.BACK_IN_E, G.K.RIM[0x77], G.K.RIM[0x67])
@@ -104,6 +104,8 @@ CORNER = next(FREE)                                 # 비스듬한 밑동의 왼
 WEST = G.K.RIM[0x77]                                # 왼쪽이 낮은 옆 테두리
 BRINK = {(i, 16 * j + k): next(FREE) for i in HIDDEN for j in range(4) for k in range(4)}
 BRINK |= {(WEST, 16 * j + k, e): next(FREE) for e in ((0, 2), (2, 0), (2, 2)) for j in range(4) for k in range(4)}      # e = 위 끝과 아래 끝의 그늘
+RAISED = {}                                         # (칸, 앞 땅의 번호, 층) → 합성 번호. 위 층에 나무나 덤불이 얹힌 칸은 앞 땅을 합성의 층으로 올린다
+FRONT = {}                                          # (바닥, 칸, 위 층, 무엇) → 번호. 뒤의 낮은 땅에 선 인물을 가리는 앞 땅의 그림. climb 이 채운다
 
 
 class Bare:
@@ -119,6 +121,15 @@ class Bare:
 
     def __getattr__(self, name):
         return getattr(self.N, name)
+
+    def comp(self, c):
+        rows = self.N.comp(c)
+        if c == COMP and RAISED:
+            rows = rows.copy()
+            for (main, k, layer), i in RAISED.items():
+                rows[i] = 0
+                rows[i, 0], rows[i, layer] = 0 if main == 1 else main, k
+        return rows
 
 
 class Tiles(G.Tiles):
@@ -148,6 +159,7 @@ class Tiles(G.Tiles):
             t[k, ..., 3] = np.round(DEEP / 2 * ((nw * (1 - u) + ne * u) * (1 - v) + (sw * (1 - u) + se * u) * v))
         t[CORNER] = t[0x58]
         t[CORNER, ..., 3] = np.round(t[0x58][..., 3] * np.clip(yy / 8, 0, 1))
+        land = {}
         for (i, phase, *ends), k in BRINK.items():      # 앞면이 안 보이는 테두리: 돌 바깥은 낮은 쪽 풀밭, 안쪽은 비워 높은 쪽 바닥이 비친다
             stone = t[i][..., 3] > 0
             if i in (G.K.BACK_W, G.K.BACK_N, G.K.BACK_E):
@@ -159,12 +171,22 @@ class Tiles(G.Tiles):
                 out = (out if i == G.K.RIM[0x77] else out[:, ::-1]) & ~stone
             else:
                 out = np.zeros((16, 16), bool)
+            land[k] = ~out
             under = t[U.TURF + phase].astype(float)
             if ends:
                 up, down = ends[0]
                 under[..., :3] *= 1 - DEEP / 2 / 255 * (up * (1 - (yy[..., None] + 0.5) / 16) + down * (yy[..., None] + 0.5) / 16)
             a = t[i][..., 3:] / 255
             t[k] = np.where(out[..., None], np.dstack([under[..., :3] * (1 - a) + t[i][..., :3] * a, np.full((16, 16), 255)]), t[i])
+        for (*pics, what), k in FRONT.items():      # 칸의 그림을 한 장으로 겹친 것. 'land' 는 테두리 바깥의 낮은 땅을 비운다
+            c = np.zeros((16, 16, 3))
+            for i in pics:
+                for i in N.comp(COMP)[i & 0x7fff][:14] if C <= i < R.NONE else (i,):
+                    if 0 < i < R.NONE:
+                        a = t[i][..., 3:] / 255
+                        c = c * (1 - a) + t[i][..., :3] * a
+            on = land.get(pics[2], land.get(pics[1])) if what == 'land' else None
+            t[k] = np.dstack([np.round(c), np.full((16, 16), 255) if on is None else on * 255])
 
 
 # ---- 바닥 ----
@@ -305,20 +327,6 @@ def meadow(pics, info, border, rng):
     top[cap], top[end] = 0x38, 0x58
     top[(top == 0x58) & ~np.isin(R.shift(top, 0, -1), DUSK) & ~np.isin(R.shift(main, 1, 0), (FEET[0], 0x60)) & (yy > 0)] = R.NONE       # 옆에 절벽이 없는 그늘 토막
     foot |= ground & (np.isin(top, DUSK) | np.isin(main, DUSK)) & (yy > 0) & (yy < h - 1) & ~plain        # 그늘은 풀밭에 진다
-    # 모랫길은 밑동에서 두 칸 떨어진 데로
-    old = ground & ((floor & ~0x33) == U.TRACK)
-    free = ground & info['go'] & (main == 1)
-    low = nd.binary_dilation(foot, PLUS)
-    free &= ~low & ~nd.binary_dilation(wall | plateau, BOX3)
-    rows = np.minimum(np.minimum(yy, h - 1 - yy), np.minimum(xx, w - 1 - xx))
-    gate = old & free & (rows < 1)
-    # 모랫길의 테두리는 모랫길 칸 안에 그리므로 길이 아닌 데를 풀밭과 같은 규칙으로 자라게 한다
-    track = ~grow(np.where(old, -1.1, 1.1) + R.noise(rng, h, w, 1.2) * 0.8, ~free, gate, np.zeros((h, w), bool), np.ones((h, w), bool), rng) & free
-    lab, n = nd.label(track)
-    for i in range(1, n + 1):
-        part = lab == i
-        if part.sum() < 12 and not (part[0] | part[-1]).any() and not (part[:, 0] | part[:, -1]).any():
-            track &= ~part
     # 앞면이 안 보이는 단차: 낮은 쪽은 풀밭, 높은 쪽은 흙으로 두어 높이가 다른 땅으로 보이게 한다
     back = ground & np.isin(main, HIDDEN) & ('n' in info)
     hollow, brow = np.zeros((h, w), bool), np.zeros((h, w), bool)
@@ -332,7 +340,21 @@ def meadow(pics, info, border, rng):
         foot[y, x] = True
     brow &= ~foot & ~hollow
     foot |= hollow
-    track &= ~hollow & ~brow
+    # 모랫길은 풀밭이 되는 칸에서 두 칸 떨어진 데로. 풀 테두리와 모랫길 테두리가 한 칸에 겹치면 모랫길이 네모로 잘린다
+    old = ground & ((floor & ~0x33) == U.TRACK)
+    free = ground & info['go'] & (main == 1)
+    free &= ~brow & ~nd.binary_dilation(foot, BOX3) & ~nd.binary_dilation(wall | plateau, BOX3)
+    rows = np.minimum(np.minimum(yy, h - 1 - yy), np.minimum(xx, w - 1 - xx))
+    if 'n' in info:                         # 두 방의 모랫길이 같은 칸에서 만나게 한다
+        free &= (rows > 0) | ((yy < 1) | (yy > h - 2)) & np.isin(xx, (15, 16)) | ((xx < 1) | (xx > w - 2)) & np.isin(yy, (9, 10))
+    gate = old & free & (rows < 1)
+    # 모랫길의 테두리는 모랫길 칸 안에 그리므로 길이 아닌 데를 풀밭과 같은 규칙으로 자라게 한다
+    track = ~grow(np.where(old, -2.4, 1.1) + R.noise(rng, h, w, 1.2) * 0.8, ~free, gate, np.zeros((h, w), bool), np.ones((h, w), bool), rng) & free
+    lab, n = nd.label(track)
+    for i in range(1, n + 1):
+        part = lab == i
+        if part.sum() < 12 and not (part[0] | part[-1]).any() and not (part[:, 0] | part[:, -1]).any():
+            track &= ~part
     near = nd.distance_transform_edt(~foot)
     want = 2.6 - near + R.noise(rng, h, w, 1.3) * 1.3 + 2.2 * (R.noise(rng, h, w, 2.0) > 1.25)
     crest = nd.binary_dilation(wall & ~inner & np.isin(main, [C | (k - 0x0c) for k in (*range(0x10, 0x15), 0x20, 0x22, 0x23, 0x24, 0x30, 0x31, 0x32)]), PLUS)      # 테두리 돌 안쪽은 고원 흙 그림이다
@@ -340,7 +362,7 @@ def meadow(pics, info, border, rng):
     t2 = info['t2'] if 't2' in info else np.zeros((h, w), bool)
     upper = t2 & inner & ~np.isin(top, (*range(0x10, 0x15), 0x20, 0x22, *range(0x23, 0x25), *range(0x30, 0x33)))      # 위층의 안쪽
     brink = nd.binary_dilation(t2 & ~upper, PLUS)
-    for part, base, never in ((land & ~inner, U.DIRT, track | border & (rows < 1) | plain | brow), (land & inner & ~upper, U.SAND, border & (rows < 1) | crest), (land & upper, U.SAND, border & (rows < 1) | brink)):
+    for part, base, never in ((land & ~inner, U.DIRT, nd.binary_dilation(track, BOX3) | border & (rows < 1) | plain | brow), (land & inner & ~upper, U.SAND, border & (rows < 1) | crest), (land & upper, U.SAND, border & (rows < 1) | brink)):
         held = part & foot
         grass = grow(np.clip(want - (base == U.SAND), -3, 3), held, never & ~held, part & ~open_ & ~swap & ~foot, part, rng)
         soil = np.where(plateau & ~rim & ~ledge, U.SAND, base)
@@ -362,6 +384,9 @@ def meadow(pics, info, border, rng):
     main[track & (main == 1)] = trail[track & (main == 1)]
     if back.any():
         sink(floor, main, top, back, light, phase, info, ground)
+    for x, y in JOINS.get(HERE['room'], ()) if 'n' in info else ():
+        layer = main if top[y, x] in (BRINK[k, int(phase[y, x])] for k in HIDDEN[-2:]) else top        # 옆 테두리가 있으면 그 밑에
+        layer[y, x] = BRINK[G.K.BACK_N, int(phase[y, x])]
     # 비스듬한 밑동의 왼쪽에는 원본처럼 옅어지는 그늘을 잇는다
     if 'corner' in info:
         at = ground & R.shift(info['corner'], 1, 0) & (top == R.NONE) & (info['kind'] == 0) & (xx < w - 1) & ~back
@@ -410,7 +435,9 @@ HERE = {'room': None}                               # 지금 그리는 방
 TUFTS = {r: ((16, 11), (17, 11), (18, 11)) for r in ((8, 7), (7, 12))} | {(7, 4): ((17, 3),)}      # 두 단차 사이의 좁은 땅: 풀밭으로 잇는다
 # 구4 의 턱 선을 그대로 따라 놓는 칸: (칸, 줄, 앞면인가, 높이, 앞면의 몇째 줄, 앞면의 줄 수). 앞 땅과 뒤 땅이 겹치는 칸은 어느 쪽으로도 그릴 수 있어, 선이 구4 처럼 비스듬해지는 쪽을 고른다
 TRACED = {r: ((10, 9, 0, 5, 0, 0), (18, 9, 0, 6, 0, 0), (19, 8, 0, 6, 0, 0), (20, 8, 0, 6, 0, 0), (21, 9, 0, 6, 0, 0), (22, 8, 0, 6, 0, 0), (18, 10, 0, 6, 0, 0), (18, 11, 1, 6, 1, 2), (18, 12, 1, 6, 2, 2),
-              (18, 13, 0, 5, 0, 0), (19, 11, 0, 6, 0, 0), (19, 12, 0, 6, 0, 0)) for r in ((8, 7), (7, 12))}
+              (18, 13, 0, 5, 0, 0), (19, 11, 0, 6, 0, 0), (19, 12, 0, 6, 0, 0)) for r in ((8, 7), (7, 12))} | \
+         {r: ((14, 9, 0, 6, 0, 0), (21, 11, 0, 6, 0, 0), (22, 11, 0, 6, 0, 0)) for r in ((8, 6), (9, 8), (7, 10), (8, 14))}
+JOINS = {r: ((14, 9), (22, 11)) for r in ((8, 6), (9, 8), (7, 10), (8, 14))}         # 앞면의 밑동 바로 밑에서 높은 땅이 시작하는 칸: 돌 테두리를 이어 준다
 # 벽과 턱 사이에 한 칸 남은 높은 땅(왼쪽 끝 칸): 여기까지 턱을 이어 단차가 다 보이게 한다
 ROOTS = {r: ((13, 4),) for r in ((8, 4), (8, 12), (9, 7))}
 
@@ -576,7 +603,7 @@ def spared(picture):
                     pics[1][at] = int(pics[2][at])
                 elif pics[2][at] in (0x20, 0x22):
                     pics[1][at] = C | (int(pics[2][at]) - 0x0c)
-                pics[2][at], pics[3][at] = k, R.FLAT
+                pics[2][at], pics[3][at] = k, info['lvl'][y + 1, x + dx] + 2 - dy      # 선 풀
         return pics, info
     return f
 
@@ -584,8 +611,69 @@ def spared(picture):
 V.picture = spared(V.picture)
 
 
+SPARE_COMP = 1023                                   # 합성표의 빈 줄을 뒤에서부터 쓴다
+
+
+def stand_behind(O, N, out, wd, lines, infos):
+    """높은 땅으로 그린 칸이 그 뒤의 낮은 땅에 선 인물을 가리게 한다. 칸 층에만 그린 땅은 인물 밑에 깔리므로, 가려야 하는 칸은 땅 그림을 그 땅의 높이로 위 층에 한 번 더 얹는다. 보이는 그림은 그대로다."""
+    rec, table = O.rec(wd[0]), O.rec(wd[1])
+    walk = R.Walk(rec, O.rec(wd[3]))
+    comp = N.comp(COMP)
+    names = {tuple(map(int, l.split('\t')[2:4])): l.split('\t')[4] for l in lines if l.startswith('room\t')}
+    reach = R.room_reach(walk, rec, table)
+    decos = {}
+    for (scene, room), info in sorted((k, i) for k, i in infos.items() if k[0] == CLIMB):
+        x0, y0 = info['at']
+        name = names.get(room, 'road_' + CLIMB.replace('#', '_'))
+        path = os.path.join(out, 'deco', name + '.bin')
+        if name not in decos:
+            decos[name] = path, np.fromfile(path, '<u2').reshape(80, 128, 5)
+        cells = decos[name][1]
+        need = {}
+        for x, y, z in reach[y0 // 16 * 4 + x0 // 32]:
+            for k in range(4):                      # 인물은 두 칸 너비, 네 줄 높이
+                for u in (x - x0, x - x0 + 1):
+                    w = y - k - y0
+                    if not (0 <= u < 32 and 0 <= w < 16) or info['wall'][w, u] or info['kind'][w, u]:
+                        continue
+                    high = int(info['lvl'][w, u])
+                    _, _, main, _, deep = cells[y0 + w, x0 + u].tolist()
+                    ground = int(walk.v[y0 + w, x0 + u]) & 63
+                    now = ground            # 얹힌 나무나 덤불은 성겨서 땅을 대신해 가리지 못한다
+                    if deep != R.FLAT and C <= main < R.NONE:
+                        now = max(now, ground + max((j for j, i in enumerate(comp[main & 0x7fff][:14]) if i), default=0))
+                    if now < z + k <= high:
+                        need[w, u] = high
+        for (w, u), high in sorted(need.items()):
+            cell = cells[y0 + w, x0 + u]
+            _, floor, main, top, deep = cell.tolist()
+            if deep != R.FLAT:
+                assert main < C, (room, u, w)
+                key = main, tile_of((floor, main, R.NONE, 'land')), high - (int(walk.v[y0 + w, x0 + u]) & 63)
+                cell[2] = C | RAISED.setdefault(key, SPARE_COMP - len(RAISED))
+                continue
+            front = floor, main, top, 'land'
+            if top != R.NONE:                       # 위 층을 비우려고 있던 그림은 칸 층으로 내린다
+                if main == 1:
+                    cell[2] = top
+                else:
+                    cell[2] = tile_of((floor, main, top, 'all'))
+            cell[3], cell[4] = tile_of(front), high
+    for path, cells in decos.values():
+        cells.tofile(path)
+
+
+def tile_of(key):
+    if key not in FRONT:
+        FRONT[key] = next(FREE)
+    return FRONT[key]
+
+
 def climb(M, O, N, out, wd, infos=None):
+    infos = {} if infos is None else infos
     lines, _ = V.climb(M, O, N, out, wd, infos)
+    stand_behind(O, N, out, wd, lines, infos)
+    ship_scenes.write_new4_set(M, Tiles(N), out, TILES, COMP)
     return lines, [(CLIMB, M.tag(wd[0]), '288', '-', '-', '-', '리토스도로(ritos_road.py): t%d c%d road_J_51' % (TILES, COMP))]
 
 

@@ -23,6 +23,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 아이톤 동굴도 같은 방법으로 신4 아이톤산길·아이톤 동굴 타일로 깐다(aiton_scenes.py).
 톨카스 동굴도 같은 방법으로 신4 톨카스 폐도·톨카스 동굴 타일로 깐다(tolkas_scenes.py).
 프레곤 동굴도 같은 방법으로 신4 프레곤산길·프레곤 동굴 타일로 깐다(pregon_scenes.py).
+골다 동굴도 같은 방법으로 신4 골다산길·골다 동굴 타일로 깐다(golda_scenes.py).
 보레아스다리·티아다리는 신4 같은 다리의 그림을 구4 자리에 맞춰 옮긴다(bridge_scenes.py).
 신4 배치가 구4 와 많이 다른 맵(SAME_MIN, SAME_HEIGHT_MIN)과 신4 가 새로 지은 왕궁(REBUILT)은 팩에서 뺀다.
 
@@ -96,6 +97,7 @@ import baldk_west  # noqa: E402
 import bridge_scenes  # noqa: E402
 import cathedral_scenes  # noqa: E402
 import cave_scenes  # noqa: E402
+import golda_scenes  # noqa: E402
 import king_road  # noqa: E402
 import palette_swap  # noqa: E402
 import pregon_scenes  # noqa: E402
@@ -3924,6 +3926,7 @@ def main(argv):
     agree_cache = {}
     keep_report, clash_report, change_report = [], [], []
     kings = []
+    golda = []
     ships, roads, baldk, cathedral, bridges, caves, aitons, tolkas, pregon = [], [], [], [], [], [], [], [], []
     for rid, d in scenes:
         w = struct.unpack_from('<4H', d, 0)
@@ -3958,6 +3961,9 @@ def main(argv):
             continue
         if tag(rid) in pregon_scenes.SCENES:    # 프레곤 동굴은 pregon_scenes.py 가 따로 만든다
             pregon.append((tag(rid), w))
+            continue
+        if tag(rid) in golda_scenes.SCENES:    # 골다 동굴은 golda_scenes.py 가 따로 만든다
+            golda.append((tag(rid), w))
             continue
         if tag(rid) in bridge_scenes.SCENES:    # 보레아스다리·티아다리는 bridge_scenes.py 가 따로 만든다
             bridges.append((tag(rid), w))
@@ -4877,6 +4883,9 @@ def main(argv):
     pregon_lines, pregon_report = pregon_scenes.build(sys.modules[__name__], O, N, out, pregon)
     lines += pregon_lines
     report += pregon_report
+    golda_lines, golda_report = golda_scenes.build(sys.modules[__name__], O, N, out, golda)
+    lines += golda_lines
+    report += golda_report
     bridge_lines, bridge_report = bridge_scenes.build(sys.modules[__name__], O, N, out, bridges)
     lines += bridge_lines
     report += bridge_report

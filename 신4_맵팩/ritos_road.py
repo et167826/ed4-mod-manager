@@ -96,7 +96,7 @@ J.bare_rim = bare_rim
 # 앞면이 안 보이는 단차(남쪽이나 옆이 높은 턱)의 그늘과 테두리를 넣을 번호. 두 배치의 마을 물건 자리라 이 길에서는 안 쓴다
 DEEP = 118                                          # 가장 짙은 그늘
 FREE = iter([*range(0x204, 0x20f), *range(0x210, 0x21f), *range(0x226, 0x22f), *range(0x230, 0x23f), *range(0x240, 0x24f), *range(0x254, 0x26c),
-             *range(0x270, 0x27c), *range(0x280, 0x2b5), *range(0x2b7, 0x2c5), *range(0x2d0, 0x2dc), *range(0x2e0, 0x2ec), *range(0x2f0, 0x30a), *range(0x30c, 0x31b), *range(0x31c, 0x32b)])
+             *range(0x270, 0x27c), *range(0x280, 0x2b5), *range(0x2b7, 0x2c5), *range(0x2d0, 0x2dc), *range(0x2e0, 0x2ec), *range(0x2f0, 0x30a), *range(0x30c, 0x31b), *range(0x31c, 0x329)])
 # 그늘은 신4 절벽처럼 높은 땅의 왼쪽에만 진다. 두 칸에 걸쳐 오른쪽으로 갈수록 짙다
 SHADE = {c: next(FREE) for a, b in ((0, 2), (2, 0), (2, 2)) for c in ((a // 2, a, b // 2, b), (0, a // 2, 0, b // 2))}      # 네 귀(북서, 북동, 남서, 남동)의 짙기
 HIDDEN = (G.K.BACK_W, G.K.BACK_N, G.K.BACK_E, G.K.BACK_IN_W, G.K.BACK_IN_E, G.K.RIM[0x77], G.K.RIM[0x67])
@@ -104,6 +104,7 @@ CORNER = next(FREE)                                 # 비스듬한 밑동의 왼
 WEST = G.K.RIM[0x77]                                # 왼쪽이 낮은 옆 테두리
 BRINK = {(i, 16 * j + k): next(FREE) for i in HIDDEN for j in range(4) for k in range(4)}
 BRINK |= {(WEST, 16 * j + k, e): next(FREE) for e in ((0, 2), (2, 0), (2, 2)) for j in range(4) for k in range(4)}      # e = 위 끝과 아래 끝의 그늘
+TAIL = {G.K.RIM[0x77]: 0x329, G.K.RIM[0x67]: 0x32a}     # 옆 테두리의 맨 아래 돌이 칸 끝에서 잘리지 않게 아래 칸에 얹는 나머지
 RAISED = {}                                         # (칸, 앞 땅의 번호, 층) → 합성 번호. 위 층에 나무나 덤불이 얹힌 칸은 앞 땅을 합성의 층으로 올린다
 FRONT = {}                                          # (바닥, 칸, 위 층, 무엇) → 번호. 뒤의 낮은 땅에 선 인물을 가리는 앞 땅의 그림. climb 이 채운다
 
@@ -178,6 +179,9 @@ class Tiles(G.Tiles):
                 under[..., :3] *= 1 - DEEP / 2 / 255 * (up * (1 - (yy[..., None] + 0.5) / 16) + down * (yy[..., None] + 0.5) / 16)
             a = t[i][..., 3:] / 255
             t[k] = np.where(out[..., None], np.dstack([under[..., :3] * (1 - a) + t[i][..., :3] * a, np.full((16, 16), 255)]), t[i])
+        for i, k in TAIL.items():
+            t[k] = t[i]
+            t[k][4:] = 0
         for (*pics, what), k in FRONT.items():      # 칸의 그림을 한 장으로 겹친 것. 'land' 는 테두리 바깥의 낮은 땅을 비운다
             c = np.zeros((16, 16, 3))
             for i in pics:
@@ -600,6 +604,12 @@ def spared(picture):
         for x, y in SPARED.get(g['room'], ()):
             assert pics[2][y, x] in STONES, (g['room'], x, y)
             pics[2][y, x] = R.NONE
+        side = {k: key[0] for key, k in BRINK.items() if key[0] in TAIL}
+        for x, y in JOINS.get(g['room'], ()):       # 이어 준 테두리의 옆에서 끝나는 옆 테두리
+            for u in (x - 1, x + 1):
+                i = side.get(int(pics[2][y - 1, u]), side.get(int(pics[1][y - 1, u])))
+                if i and pics[2][y, u] == R.NONE:
+                    pics[2][y, u], pics[3][y, u] = TAIL[i], R.FLAT
         for x, y in SHRUBS.get(g['room'], ()):
             for (dx, dy), k in B.BUSH.items():
                 at = y + dy, x + dx

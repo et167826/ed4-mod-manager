@@ -3514,6 +3514,41 @@ def fog_line(N, out, scene):
     return 'fog\t%s\t%s\t%s\t%d' % (scene, '-' if flag is None else '%x' % flag, '\t'.join(map(str, val)), pic)
 
 
+# 전위문 장면 → 신4 배치. 바닥과 수정의 빛(효과표 종류 29·11, 엔진 gate.cpp).
+GATES = {'A#60': 251, 'D#83': 251, 'E#51': 251, 'G#74': 251}
+
+
+def gate_line(N, out, scene):
+    """maps.tsv gate 줄과 gate/ 그림: 빛나는 바닥 무늬 둘(배치 80~83줄, 종류 29 의 e[10] 째 4칸), 빛 왕관·기둥·기둥 밑동
+    (EFFECT.DAT 47·45·46). 바닥 칸 = 칸 비트 0x20, 인물 그림자가 없는 칸 = 0x80."""
+    lay = GATES[scene]
+    floors = layout_effects(N, lay, 29)
+    folder = os.path.join(out, 'gate')
+    if not os.path.exists(folder):
+        os.makedirs(folder)
+        a = np.frombuffer(N.map(lay)[4:4 + 128000], np.uint8).reshape(100, 128, 10).astype(np.int32)
+        tiles = N.tiles(next(s[3] for s in N.scenarios() if s[2] == lay))
+        def save(name, rgb, alpha):
+            Image.fromarray(np.dstack([rgb, alpha]).astype(np.uint8), 'RGBA').save(os.path.join(folder, name + '.png'))
+        def picture(i):
+            b = N.entry('EFFECT.DAT', i)
+            w, h = struct.unpack_from('<2I', b)
+            c = np.frombuffer(b, '<u2', w * h, 8).reshape(h, w).astype(np.int32)
+            return np.stack([(c >> s & 31) * 255 // 31 for s in (10, 5, 0)], -1), np.frombuffer(b, np.uint8, w * h, 8 + w * h * 2).reshape(h, w).astype(np.int32) * 255 // 32
+        val = a[80:84, :, 4] | a[80:84, :, 5] << 8
+        floor = np.concatenate([np.concatenate(list(tiles[val[:, e[10] * 4 + x]]), 0) for e in floors for x in range(4)], 1)
+        save('floor', floor[..., :3], np.full(floor.shape[:2], 255))
+        rgb, alpha = picture(0x47)
+        save('crown', rgb[:1], alpha[:1])
+        save('column', *picture(0x45))
+        foot = np.frombuffer(N.entry('EFFECT.DAT', 0x46), np.uint8)
+        foot = np.block([[foot[k * 0x304 + 0x204:k * 0x304 + 0x304].reshape(16, 16) for k in range(r, r + 4)] for r in range(0, 16, 4)])
+        save('foot', np.full((64, 64, 3), 255), foot)
+    flags = N.layout(lay)[..., 2]
+    cells = [';'.join('%d,%d' % (x, y) for y, x in np.argwhere(flags & bit)) for bit in (0x20, 0x80)]
+    return 'gate\t%s\t%d\t%s\t%s' % (scene, floors[0][11], *cells)
+
+
 # 신4 의 어둠(효과표 종류 7)이 걸린 장면 → 그 값을 가져올 신4 배치. 동굴은 구4 자리에 맞춰 새로 깐 맵이라 어느 곳에 해당하는지로 짝짓는다:
 # 사건이 있는 본 동굴 = 신4 의 사건이 있는 배치, 산길과 본 동굴 사이의 굴 = 신4 의 나머지 배치. 입구 산길은 신4 도 어둡지 않다.
 DARK = {'F#30': 256, 'J#53': 287, 'J#60': 404, 'J#77': 290, 'J#103': 403, 'J#178': 307, 'J#193': 400,
@@ -5038,6 +5073,7 @@ def main(argv):
         lines += dark_lines(N, scene)
     lines += torch_lines(N, out)
     lines += [fog_line(N, out, scene) for scene in FOG]
+    lines += [gate_line(N, out, scene) for scene in GATES]
 
     # 신4 가 다시 만든 맵: 구4 타일셋마다 색 파일 하나(palette_swap.choose), 장면마다 palette 줄
     palette_report = []

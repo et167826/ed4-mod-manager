@@ -30,7 +30,7 @@ PEBBLES = (2, 3, 4)
 TUFT = ((0x70, 0x71, 0x72), (0x60, 0x61, 0x62), (0x80, 0x81, 0x82))     # 키 큰 풀의 합성: 윗줄, 가운뎃줄, 아랫줄
 
 # 물건: 칸 (dx, dy) → 타일. dy 0 = 막힌 맨 아랫줄. 배치 276~279 에 선 것과 칸마다 같다
-TREE = {(0, -5): 0x6c, (1, -5): 0x6a, (2, -5): 0x6b,
+TREE = {(1, -5): 0x6c, (2, -5): 0x6a, (3, -5): 0x6b,
         **{(i, -4): 0xc + i for i in range(4)}, (4, -4): 0x7f, **{(i, -3): 0x1c + i for i in range(4)}, (4, -3): 0x1b,
         **{(i, -2): 0x2c + i for i in range(4)}, (4, -2): 0x2b, **{(i, -1): 0x3c + i for i in range(4)},
         **{(i, 0): 0x4c + i for i in range(4)}, **{(i, 1): 0x5c + i for i in range(4)}}

@@ -279,8 +279,44 @@ class Painter(I.Painter):
                     self.put(*ways[0])
                     break
 
+    def lined(self, name, x, y):
+        """(x, y)에 바위를 더 세우면 바위 셋이 사이에 한 칸도 두지 않고 가로로 늘어서는가."""
+        mid = lambda n, a: a - .5 * (n == 'crag_h')
+        rocks = [(mid(n, a), b) for n, a, b, up in self.placed if n[0] == 'c' and not up]
+        me = mid(name, x), y
+        near = sorted(p for p in rocks if abs(p[0] - me[0]) <= 7 and abs(p[1] - y) <= 2) + [me]
+        follow = lambda p, q: 1 < q[0] - p[0] < 3 and abs(q[1] - p[1]) <= 1
+        return any(me in (p, q, r) and follow(p, q) and follow(q, r) for p in near for q in near for r in near)
+
+    def pillars(self):
+        """구4 의 기둥처럼 벽에서 떨어져 두 칸만 막힌 자리에 바위를 세운다. bar 는 세 칸 넘게 이어진 자리만 채운다."""
+        go, solid = self.go, self.t | self.wall | self.sign
+        near = nd.binary_dilation(self.t | self.wall, BOX3)
+        for n, x, y, _ in self.placed:
+            for dx, dy in THINGS[n][0]:
+                if dy >= -1:
+                    solid[y + dy, x + dx] = True
+        shaded = self.clear_shade()
+        for y, x in np.argwhere(~go & ~solid & ~near & self.inside)[::-1]:
+            y, x = int(y), int(x)
+            room = (x - PAD) // SW, (y - PAD) // SH
+            two = np.s_[y, x:x + 2]
+            if go[two].any() or solid[two].any() or near[two].any() or not (go[y - 1, x:x + 2].all() or go[y + 1, x:x + 2].all()):
+                continue
+            for name, ox in (('crag', x), ('crag_h', x), ('crag_h', x + 1), ('tree', x - 1), ('tree_h', x - 1), ('tree_h', x)):
+                if self.free(name, ox, y, room) and not (self.clash(name, ox, y) if name[0] == 't' else self.rowed(ox, y) or self.lined(name, ox, y)):
+                    self.put(name, ox, y)
+                    for dx, dy in THINGS[name][0]:
+                        if dy >= -1:
+                            solid[y + dy, ox + dx] = True
+                    break
+        self.left &= ~self.shown
+        back = shaded & (self.top == NONE)
+        self.top[back] = self.shade[back]
+
     def sink_walls(self):
         self.lonely()
+        self.pillars()
         super().sink_walls()
 
     def fill(self):

@@ -125,6 +125,9 @@ class Painter(F.Painter):
             if j + min(dx) >= 0 and j + max(dx) < self.w:
                 super().put(name, j, y, on_turf)
 
+    def pillars(self):
+        """걸어 다니지 않는 길이라 막힌 칸을 채우지 않는다."""
+
     def grass(self):
         inside = self.inside
         self.inside = inside & (np.arange(self.w) >= MID) & (np.arange(self.w) < MID + P)

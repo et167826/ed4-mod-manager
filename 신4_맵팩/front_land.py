@@ -14,6 +14,7 @@ from PIL import Image
 
 import aiton_road
 import kite_road
+import silver_mine
 import silver_road
 import aiton_scenes
 import cave_scenes
@@ -30,7 +31,8 @@ C = 0x8000
 AREAS = {'J#58': ((0, 0, 32, 32), jijiki_road.SLOPE_DOORS), 'J#93': (great_valley.AREA, great_valley.DOORS),
          'J#94': (golda_road.AREA, golda_road.DOORS), 'J#121': (golda_road.AREA, golda_road.DOORS),
          'J#184': (golda_road.AREA, golda_road.DOORS), 'J#186': (aiton_road.AREA, aiton_road.DOORS),
-         'J#187': (kite_road.AREA, kite_road.DOORS), 'J#123': (silver_road.AREA, silver_road.DOORS)}
+         'J#187': (kite_road.AREA, kite_road.DOORS), 'J#123': (silver_road.AREA, silver_road.DOORS),
+         'J#124': (silver_mine.AREA, silver_mine.DOORS)}
 AREAS.update((s, e[1]) for m in (cave_scenes, tolkas_scenes, pregon_scenes, golda_scenes, aiton_scenes) for s, e in m.SCENES.items() if e[1])
 FLAT, NONE = R.FLAT, R.NONE
 PATH, CAVE = 'path', 'cave'

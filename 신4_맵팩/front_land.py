@@ -25,7 +25,8 @@ import tolkas_scenes
 C = 0x8000
 # 방 표가 없이 한 구역으로 이어진 장면 → (구역, 나드는 곳)
 AREAS = {'J#58': ((0, 0, 32, 32), jijiki_road.SLOPE_DOORS), 'J#93': (great_valley.AREA, great_valley.DOORS),
-         'J#94': (golda_road.AREA, golda_road.DOORS)}
+         'J#94': (golda_road.AREA, golda_road.DOORS),
+         'J#184': (golda_road.AREA, golda_road.DOORS)}
 AREAS.update((s, e[1]) for m in (cave_scenes, tolkas_scenes, pregon_scenes, golda_scenes, aiton_scenes) for s, e in m.SCENES.items() if e[1])
 FLAT, NONE = R.FLAT, R.NONE
 PATH, CAVE = 'path', 'cave'

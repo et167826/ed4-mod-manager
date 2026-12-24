@@ -26,7 +26,7 @@ SPAN = 0x1000                       # 구역마다 시트에서 차지하는 번
 BOX3, BOX5 = np.ones((3, 3), bool), np.ones((5, 5), bool)
 PLAIN, HILL, SNOW = 0, 1, 2
 SETS = ((268, 155), (489, 156), (490, 491))
-SEEDS = (11, 23, 14)
+SEEDS = (11, 46, 17)
 
 
 def own(name, tag):
@@ -164,6 +164,7 @@ I.A.KNOLL[200 + HILL] = {1: (9, 6)}
 J.A.MIDDLE[200 + SNOW] = [[[('crag', 18, 4)]]]
 P.A.MIDDLE[400 + PLAIN], P.A.KNOLL[400 + PLAIN] = P.A.MIDDLE[0], P.A.KNOLL.get(0, {})
 I.A.MIDDLE[500 + HILL], I.A.KNOLL[500 + HILL] = I.A.MIDDLE[3], I.A.KNOLL.get(3, {})
+J.A.MIDDLE[9] = J.A.MIDDLE[9][:2] + [[J.A.MIDDLE[9][2][0], J.A.MIDDLE[9][2][2]]]       # 아래의 막힌 자리까지 나무가 채운다
 J.A.MIDDLE[4] = J.A.MIDDLE[4] + [[[('crag', 8, 11)]]]       # 나무 밑동 옆의 막힌 자리
 I.A.MIDDLE[400 + HILL] = J.A.MIDDLE[500 + SNOW] = []
 I.B.WANT, J.B.WANT = 2.2, 2.4         # 고원이 막힌 칸을 덮으려는 정도
@@ -256,6 +257,15 @@ class High(Zoned):
         for dx, dy in self.rules.leaves.get(name, ()):
             self.shown[y + dy, x + dx] = True
 
+    def reach(self):
+        """인물은 비스듬히도 걸으니 모서리만 닿은 칸도 갈 수 있는 칸으로 남긴다."""
+        stand = self.go & shift(self.go, 1, 0)
+        lab, _ = nd.label(stand, BOX3)
+        size = np.bincount(lab.ravel())
+        size[0] = 0
+        main = lab == size.argmax()
+        return main | shift(main, -1, 0)
+
     def shape(self):
         super().shape()
         self.strip = np.zeros(self.go.shape, bool)
@@ -324,7 +334,15 @@ class Hill(High, I.Painter):
         self.main = np.where(inner & ~turf & ~self.over, ring(~turf, self.TURF_RING, C | 0x15), main)
         self.floor = np.where(turf, self.TURF + self.phase, floor)
         self.turf = turf
+        # 풀밭이 닿지 않는 밑동은 풀을 걷은 타일로, 그늘은 비스듬한 첫 칸부터 온전히 질 때만
+        sand = has2 & (f2 >= 0x60) & (r2 == 0) & ~shift(turf, 0, 1)
+        second = np.where(sand, np.vectorize(lambda k: self.feet.get(int(k), k), otypes=[int])(second), second)
         dark = A.shadows(t2)
+        free = (dark > 0) & inner & (self.top == NONE) & ~self.over & ~has2
+        for y, x in np.argwhere(free & (dark != 0x38)):       # 위에서 아래로
+            if not free[y - 1, x]:
+                free[y, x] = False
+        dark = np.where(free, dark, 0)
         self.top = np.where(has2, second, np.where((dark > 0) & inner & (self.top == NONE) & ~self.over, dark, self.top))
         self.cover(rim)
         self.plain = inner & ~has2 & ~self.over & (self.top == NONE) & ~turf
@@ -541,14 +559,15 @@ def flatten(sheet, comp, *cells):
     return pic
 
 
-def bare_foot(pic):
-    """절벽 밑동 타일에 함께 그려진 풀을 걷는다: 열마다 아래에서부터 풀빛이 절반 넘게 이어지는 데까지."""
+def bare_foot(pic, even=False):
+    """절벽 밑동 타일에 함께 그려진 풀을 걷는다: 열마다 아래에서부터 풀빛이 절반 넘게 이어지는 데까지. even 이면 옆 열과 높이를 고른다."""
     out = pic.copy()
     green = pic[..., 1].astype(int) > pic[..., 0].astype(int) + 4
+    cut = np.array([next((y for y in range(16) if green[y, x] and green[y:, x].mean() >= .5), 16) for x in range(16)])
+    if even:
+        cut = np.round(np.polyval(np.polyfit(np.arange(16), nd.median_filter(cut.astype(float), 7, mode='nearest'), 1), np.arange(16))).clip(0, 16).astype(int)
     for x in range(16):
-        rows = [y for y in range(16) if green[y, x] and green[y:, x].mean() >= .5]
-        if rows:
-            out[rows[0]:, x, 3] = 0
+        out[cut[x]:, x, 3] = 0
     return out
 
 
@@ -581,6 +600,7 @@ def compose(O, N, wd, seeds=SEEDS):
     P.THINGS = A.THINGS
     P.CROWN = {p for p in plain_tree if p[1] < 0}
     stock(I, sheets[HILL], {'': GREEN, 'd': DEAD}, BOULDER)
+    Hill.feet = {k: sheets[HILL].add(bare_foot(sheets[HILL].t[k], True)) for k in range(0x60, 0x66)}
     a = N.layout(SETS[SNOW][0] + 2)
     top = a[..., 6].astype(int) | a[..., 7].astype(int) << 8
 

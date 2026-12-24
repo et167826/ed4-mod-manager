@@ -3547,6 +3547,17 @@ STEPS = {'C#2': {0: [(70, 89)], 1: [(71, 88)], **{y: [(72, 86)] for y in range(2
                  9: [(73, 90)], 10: [(73, 90)], 11: [(73, 93)], 12: [(72, 94)], 13: [(72, 94)], 14: [(71, 94)], 15: [(71, 95)],
                  16: [(72, 87), (89, 90), (92, 93), (95, 95)], 17: [(72, 74), (76, 77), (79, 80), (82, 95)], 18: [(73, 87), (89, 97)],
                  19: [(73, 86), (90, 93), (95, 98)], 20: [(76, 85), (92, 97)]}}
+# 구4 그림 그대로 두는 눈밭의 발자국: 장면 → (칸 x 범위, 바닥이 눈인 구4 타일). 코르나 C#8 의 마을(오른쪽 절반은 갈 수 없는 C#2 자리)
+STEPS_OLD = {'C#8': ((0, 64), {2, 4, 5, 6, 0x20, 0x22, 0x2c, 0x2d, 0x31, 0x3c, 0x3d, 0x6f, 0x79, 0x7a, 0x89, 0x8a, 0x99, 0x9a, 0xbb, 0xbc,
+                               0xca, 0xcb, 0xcc, 0xd6, 0xd7, 0xd8, 0xe5, 0xec, 0xf5, 0xf7})}
+
+
+def old_floor_cells(m, cp, span, tiles):
+    """구4 맵 m 에서 맨 밑 타일이 tiles 에 드는 칸 (x, y)."""
+    _, _, v, c, e = old_cells(m)
+    cp = np.frombuffer(cp[:512 * 16], np.uint8).reshape(512, 16)
+    first = [next((int(t) for t in row[:14] if t), 0) for row in cp]
+    return [(x, y) for y in range(H) for x in range(*span) if not e[y, x] and (first[v[y, x]] if c[y, x] else int(v[y, x])) in tiles]
 
 
 def rain_line(N, out, scene, flag, cells):
@@ -4323,6 +4334,8 @@ def main(argv):
             swaps[w[2]].append((tag(rid), w, bl[1] if bl else None))
             if bl and bl[0] >= SHADE_MIN:
                 swap_shades[tag(rid)] = shade_lines(N, tag(rid), bl[1])
+            if tag(rid) in STEPS_OLD:
+                lines.append(steps_line(N, out, tag(rid), 0, old_floor_cells(O.rec(w[0]), cp_old, *STEPS_OLD[tag(rid)])))
             continue
         cands = set()
         use_deco = False

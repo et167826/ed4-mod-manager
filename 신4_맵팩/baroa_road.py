@@ -258,6 +258,31 @@ class Painter(I.Painter):
     def one_room(self, *a):
         return L.Painter.one_room(self, *a)
 
+    def lonely(self):
+        """인물이나 팻말, 옆의 물건 때문에 비게 된 길 가운데의 막힌 자리에 들어가는 물건을 찾아 세운다. 끝내 없으면 팻말 밑동이나 앞뒤 나무 사이에 걸치는 바위라도 둔다."""
+        drawn = self.t | self.wall
+        for n, x, y, _ in self.placed:
+            for dx, dy in THINGS[n][0]:
+                drawn[y + dy, x + dx] = True
+        lab, _ = nd.label(self.middle, BOX3)
+        for i, box in enumerate(nd.find_objects(lab), 1):
+            on = lab == i
+            if (drawn & on).any():
+                continue
+            spots = [(int(x), int(y)) for y, x in np.argwhere(on)][::-1]
+            room = (spots[0][0] - PAD) // SW, (spots[0][1] - PAD) // SH
+            for loose in (False, True):
+                ways = [(name, x - fx, y - fy) for name in ('tree', 'tree_h', 'crag', 'crag_h') for x, y in spots for fx, fy in THINGS[name][1]]
+                ways = [w for w in ways if all(on[w[2] + dy, w[1] + dx] for dx, dy in THINGS[w[0]][1]) and not (w[0][0] == 't' and self.clash(*w))
+                        and (self.free(*w, room) or loose and w[0] == 'crag_h' and self.fits(*w, room) and all(self.top[p] == NONE or w[2] < self.back[p] or self.front[p] in range(w[2]) for p in ((w[2] + dy, w[1] + dx) for dx, dy in THINGS['crag_h'][0])))]
+                if ways:
+                    self.put(*ways[0])
+                    break
+
+    def sink_walls(self):
+        self.lonely()
+        super().sink_walls()
+
     def fill(self):
         """길가에는 나무, 고원 위에는 바위기둥."""
         self.plain = np.zeros(self.go.shape, bool)

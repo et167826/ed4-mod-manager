@@ -1,4 +1,4 @@
-"""발크드 여관 침대에 누운 루티스(구4 시트 E#91)를 신4 그림으로 짜 맞춘 Lantern 팩 모델.
+"""침대에 누운 루티스(구4 시트 E#91)와 섀넌(DATA12#314)을 신4 그림으로 짜 맞춘 Lantern 팩 모델 둘.
 
 사용: python -X utf8 bed_lutis_model.py <신4 LIB 폴더> <출력 폴더> [미리보기.png]   (팩에는 make_pack.py 가 write() 로 넣음)
 
@@ -9,6 +9,10 @@
 신4 는 눈 감은 루티스(CHR#468, 표 CHR#469: 프레임 0 눈 감음, 1 눈 뜸, 32x48)를 맵 침대 위에 얹는다.
 여기서는 같은 맵(신4 타일셋 27, 발크드 여관 옆방 침대 칸 타일)의 침대 32x64 를 깔고, 그 위에 CHR#468 을 맨 위에 맞춰
 얹은 뒤, 침대 아래 절반(이불 두 줄)을 다시 덮는다. 구4 프레임 0·1 은 눈 감은 그림, 2 는 눈 뜬 그림.
+
+SHANNON_BED  구4 DATA12#314 = 보른(B#0)·뉴보른(B#2)에서 침대에 누운 섀넌, 프레임표 DATA12#301: 0 눈 감음, 1 입 벌림, 2 눈 뜸.
+  신4 뉴보른 여관의 섀넌 CHR#100(표 CHR#252, 프레임 순서 같음)을 침대에 얹고 신4 이불 CHR#432(칩 0·1)를 덮는다.
+  보른·뉴보른 맵의 침대는 타일셋 27 의 침대와 같은 그림이다.
 모델 파일: <이름>.png(칩 16, 구4 타일 번호 그대로) + <이름>.frames(프레임 없음: 엔진이 구4 프레임을 칩 번호로 그림).
 """
 import os
@@ -80,6 +84,38 @@ def build(lib, chips_of, res_of):
     return chips
 
 
+def quilted(lib, chips_of, res_of, sheet, table, k):
+    """침대에 누운 그림 32x64: CHR#sheet 프레임 k 를 침대에 얹고 신4 이불 윗단(CHR#432 칩 0·1)을 덮음."""
+    bed = bed_picture(lib)
+    out = bed.copy()
+    out[:48] = over(out[:48], figure(chips_of('CHR#%d' % sheet), res_of('CHR#%d' % table), k))
+    top = chips_of('CHR#432')
+    out[16:32] = over(out[16:32], np.concatenate([top[0], top[1]], 1))
+    out[COVER * 16:] = bed[COVER * 16:]
+    return out
+
+
+def write_pictures(out, name, pictures, table):
+    """32x64 그림들을 구4 표 table 의 프레임 0, 1, ... 자리에 넣은 모델."""
+    from sick_lutis_model import old_rec
+    chips, lines = [], []
+    rec = old_rec(table)
+    for k, p in enumerate(pictures):
+        cols = []
+        for x in (0, 16):
+            for y in (48, 32, 16, 0):
+                cols.append(len(chips))
+                chips.append(p[y:y + 16, x:x + 16])
+        old = [v - 1 & 0xffff for v in rec[k * 8:k * 8 + 8]]
+        lines.append(' '.join('%04x' % v for v in [0xffff] * 4 + cols + [0xffff] * 4 + old) + '\n')
+    im = np.zeros(((len(chips) + 15) // 16 * 16, 256, 4), np.uint8)
+    for i, a in enumerate(chips):
+        im[i // 16 * 16:i // 16 * 16 + 16, i % 16 * 16:i % 16 * 16 + 16] = a
+    Image.fromarray(im, 'RGBA').save(os.path.join(out, name + '.png'))
+    with open(os.path.join(out, name + '.frames'), 'w', newline='\n') as f:
+        f.writelines(lines)
+
+
 def write(lib, out, chips_of, res_of):
     """모델을 out 에 쓰고 [(이름, 시트들)]를 돌려줌. chips_of('CHR#n') = 칩 (n,16,16,4), res_of('CHR#n') = 바이트."""
     chips = build(lib, chips_of, res_of)
@@ -88,7 +124,8 @@ def write(lib, out, chips_of, res_of):
         im[:, i * 16:i * 16 + 16] = chips[i]
     Image.fromarray(im, 'RGBA').save(os.path.join(out, NAME + '.png'))
     open(os.path.join(out, NAME + '.frames'), 'w', newline='\n').close()
-    return [(NAME, SHEETS)]
+    write_pictures(out, 'SHANNON_BED', [quilted(lib, chips_of, res_of, 100, 252, k) for k in range(3)], 'DATA12#301')
+    return [(NAME, SHEETS), ('SHANNON_BED', ('DATA12#314',))]
 
 
 def preview(chips):

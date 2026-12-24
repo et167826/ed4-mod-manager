@@ -1,18 +1,24 @@
-"""병들어 초록으로 변하며 쓰러지는 루티스(D#119 = E#88)를 신4 무릎 꿇기 그림으로 만든 Lantern 팩 모델.
+"""병들어 초록으로 변하며 쓰러지는 루티스(D#119 = E#88)와 쓰러진 루티스(D#115)를 신4 그림으로 만든 Lantern 팩 모델 둘.
 
 사용: python -X utf8 sick_lutis_model.py <출력 폴더> [미리보기.png]   (팩에는 make_pack.py 가 write() 로 넣음)
 
-신4는 이 시트를 다시 그리지 않았다(CHR#151 = 구4 그림). 구4 모드(구4_도구/sick_lutis.py, 루티스_신4모습 0.2.6)와
+신4는 이 시트들을 다시 그리지 않았다(CHR#151·CHR#148 = 구4 그림). 구4 모드(구4_도구/sick_lutis.py, 루티스_신4모습 0.2.6)와
 같은 자리에 같은 그림을 넣되, 16색으로 줄이지 않고 신4 색 그대로 쓴다.
   프레임(시트 안 타일 번호)  주황 A 128,129/112,113/96,97   주황 B 130,131/114,115/96,97
                              머리 초록 132,133/116,117/104,105   다리만 주황 134,135/120,121/104,105
                              초록 1 136,137/120,121/104,105     초록 2 138,139/122,123/106,107
   1~5 = 신4 루티스(COMMON#82, 표 COMMON#95) 프레임 15 무릎 꿇기(구4 모드의 'A8' = 빈 프레임을 뺀 9번째), 초록은 단계별(주황·주황·머리·머리+몸·전부),
   2 = 몸·다리 음영 경계 8픽셀만 바꿈(구4 원래 1·2번 차이와 같은 크기), 6 = 전부 초록 좌우 반전.
-  나머지 타일(팔 벌린 루티스, 쓰러짐, 독 효과)은 구4 그림을 구4 색 그대로.
+  쓰러짐 = 신4 쓰러진 루티스(CHR#187 칩 0c·0d, 1c·1d, 2c·2d). D#119 는 초록, D#115 는 신4 색 그대로.
+      구4 는 64x48 을 왼쪽·오른쪽 오브젝트 둘(D#119 프레임 26·27, D#115 프레임 0·1)로 나눠 그린다. 여기서는 한 오브젝트가
+      다 그리고 다른 쪽은 빈 칩이다. 자리는 구4 쓰러진 몸의 왼쪽 끝
+      (발크드 E#29 에서 오른쪽 턱에 걸치지 않게).
+  프레임 25(108·124 = 구4 마지막 그림에서 오른쪽으로 날리는 머리끝)는 비움.
+  나머지 타일(팔 벌린 루티스, 독 효과)은 구4 그림을 구4 색 그대로.
 초록: 픽셀마다 가장 가까운 구4 색 i 를 찾아 구4 주황판→초록판 변환표 GREEN[i] = j 로 바꿀 색이면
       신4 색 + (구4 색 j − 구4 색 i). 신4의 잔 음영은 남고 색만 초록 쪽으로 옮는다.
-모델 파일: <이름>.png(칩 144) + <이름>.frames(프레임 없음: 엔진이 구4 프레임을 칩 번호로 그림).
+모델 파일: <이름>.png(구4 타일 번호대로 칩, 그 뒤에 쓰러진 그림의 칩) + <이름>.frames(쓰러진 프레임만: 신4 16칩 +
+그 프레임이 대신할 구4 8칩. 나머지는 엔진이 구4 프레임을 칩 번호로 그림).
 """
 import os, sys, struct
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,6 +33,8 @@ NAME = 'LUTIS_SICK'
 SHEET = 'D#119'
 SHEETS = ('D#119', 'E#88')   # E#88 = D#119 바이트 그대로 (발크드 E#29)
 CHIP = 832
+FALLEN = 'LUTIS_FALLEN'
+FALLEN_SHEETS = ('D#115',)
 KNEEL = 15         # COMMON#95 프레임 15 = 무릎 꿇기
 PAL = np.array(list(PAL_BYTES[:36]), np.float32).reshape(12, 3)
 SKIP = {3, 4}            # 머리 하이라이트가 초록 계열로 잡히지 않게 (sprite_port --skip 3,4 와 같음)
@@ -171,6 +179,35 @@ def build():
     return chips
 
 
+def fallen():
+    """신4 쓰러진 루티스 (32x48)."""
+    ch = chips_np(ent4('CHR.DAT', 187))
+    im = np.zeros((48, 32, 4), np.uint8)
+    for r in range(3):
+        for c in range(2):
+            im[r * 16:r * 16 + 16, c * 16:16 + c * 16] = ch[r * 16 + 12 + c]
+    return im
+
+
+def fallen_chips(im, base):
+    """(칩 7개, 칩 번호 2열 = 열마다 아래→위 4칸, 빈 칩 번호). 칩 번호는 base 부터.
+    엔진이 시트 끝의 빈 칩은 버리므로 빈 칩을 맨 앞에 둔다."""
+    chips = np.zeros((7, 16, 16, 4), np.uint8)
+    cols = []
+    for c in range(2):
+        for r in range(3):
+            chips[1 + c * 3 + r] = im[32 - r * 16:48 - r * 16, c * 16:c * 16 + 16]
+        cols.append([base + 1 + c * 3 + r for r in range(3)] + [0xffff])
+    assert chips[6].any()
+    return chips, cols, base
+
+
+def frame_line(cols, table, k):
+    """새 프레임 네 열 + 그것이 대신할 구4 프레임 k."""
+    old = [v - 1 & 0xffff for v in old_rec(table)[k * 8:k * 8 + 8]]
+    return ' '.join('%04x' % v for v in sum(cols, []) + old) + '\n'
+
+
 def frames_preview(chips, old):
     seq = [((128, 129), (112, 113), (96, 97)), ((130, 131), (114, 115), (96, 97)), ((132, 133), (116, 117), (104, 105)),
            ((134, 135), (120, 121), (104, 105)), ((136, 137), (120, 121), (104, 105)), ((138, 139), (122, 123), (106, 107))]
@@ -190,22 +227,40 @@ def frames_preview(chips, old):
     return o.resize((o.width * 3, o.height * 3), Image.NEAREST)
 
 
-def write(out):
-    """모델 파일을 out 에 쓰고 (모델 이름, 이 모델을 쓰는 구4 시트들)을 돌려줌. make_pack.py 가 부름."""
-    os.makedirs(out, exist_ok=True)
-    chips = build()
+def save(out, name, chips, lines):
     n = len(chips)
     im = np.zeros((16 * ((n + 15) // 16), 256, 4), np.uint8)
     for i in range(n):
         im[(i // 16) * 16:(i // 16) * 16 + 16, (i % 16) * 16:(i % 16) * 16 + 16] = chips[i]
-    Image.fromarray(im, 'RGBA').save(os.path.join(out, NAME + '.png'))
-    open(os.path.join(out, NAME + '.frames'), 'w', newline='\n').close()
-    return NAME, SHEETS, chips
+    Image.fromarray(im, 'RGBA').save(os.path.join(out, name + '.png'))
+    with open(os.path.join(out, name + '.frames'), 'w', newline='\n') as f:
+        f.writelines(lines)
+
+
+def write(out):
+    """모델 파일을 out 에 쓰고 [(모델 이름, 이 모델을 쓰는 구4 시트들)]을 돌려줌. make_pack.py 가 부름."""
+    os.makedirs(out, exist_ok=True)
+    none = [0xffff] * 4
+    im = fallen()
+    green = to_green(im, nearest_index(im[..., :3]))
+    sick = build()
+    sick[[108, 124]] = 0
+    add, cols, blank = fallen_chips(green, len(sick))
+    save(out, NAME, np.concatenate([sick, add]), [
+        frame_line([none] + cols + [none], 'D#174', 26),
+        frame_line([none, [blank] + none[1:], none, none], 'D#174', 27)])
+    add, cols, blank = fallen_chips(im, 16)
+    save(out, FALLEN, np.concatenate([np.zeros((16, 16, 16, 4), np.uint8), add]), [
+        frame_line([none, [blank] + none[1:], none, none], 'D#171', 0),
+        frame_line(cols + [none, none], 'D#171', 1),
+        frame_line(cols + [none, none], 'D#171', 2)])
+    return [(NAME, SHEETS), (FALLEN, FALLEN_SHEETS)]
 
 
 if __name__ == '__main__':
-    name, sheets, chips = write(sys.argv[1])
+    made = write(sys.argv[1])
     if len(sys.argv) > 2:
+        chips = build()
         old = old_rec(SHEET)
         oc = np.zeros_like(chips)
         for k in range(len(chips)):
@@ -213,4 +268,5 @@ if __name__ == '__main__':
             oc[k, ..., :3] = PAL[np.minimum(p, 11)].astype(np.uint8)
             oc[k, ..., 3] = np.where(p == 15, 0, 255)
         frames_preview(chips, oc).save(sys.argv[2])
-    print(name, len(chips), '칩', ' '.join(sheets))
+    for name, sheets in made:
+        print(name, ' '.join(sheets))

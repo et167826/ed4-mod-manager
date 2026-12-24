@@ -236,8 +236,7 @@ def make(u):
 
 # ---- 신4 가 다시 그리지 않은 시트를 신4 그림으로 짜 맞춘 모델 (만드는 스크립트의 write(OUT) → 이름, 시트들)
 import sick_lutis_model
-for _m in (sick_lutis_model,):
-    _name, _sheets, _ = _m.write(OUT)
+for _name, _sheets in sick_lutis_model.write(OUT):
     made[_name] = 1
     for _sh in _sheets:
         sheet[_sh] = ('직접', _name)

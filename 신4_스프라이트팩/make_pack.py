@@ -310,6 +310,12 @@ for _name, _sheets in madram_stab_model.write(OUT, lambda t: chips_np(res4(t)), 
     for _sh in _sheets:
         sheet[_sh] = ('직접', _name)
 
+import cart_riders_model
+for _name, _sheets in cart_riders_model.write(OUT):
+    made[_name] = 1
+    for _sh in _sheets:
+        sheet[_sh] = ('직접', _name)
+
 import battle_fx_model
 for _name, _sheets in battle_fx_model.write(OUT, lambda t: chips_np(res4(t)), res4):
     made[_name] = 1

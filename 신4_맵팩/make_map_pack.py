@@ -36,6 +36,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 이코느도로(J#143)도 같은 방법으로 신4 이코느가도 타일로 깐다(ikon_road.py, sipga_road.py 와 chiburi_road.py 의 규칙을 불러 쓴다).
 왕도도로 기아–코르나–티아다리(J#113)는 신4 아놀가도·코르나산길·설원길 타일을 한 시트로 묶어 깐다(korna_road.py, sipga_road.py 와 ikon_road.py 의 규칙을 불러 쓴다).
 프레오프산길(J#172·J#184)도 같은 방법으로 신4 프레곤산길 타일로 깐다(preop_road.py, gardenhill_road.py 의 규칙을 불러 쓴다).
+왕도도로 티아다리–바로아(J#131)는 신4 아놀가도 뒤쪽 타일로 깐다(baroa_road.py, ikon_road.py 와 alte_road.py 의 규칙을 불러 쓴다).
 아이톤 동굴도 같은 방법으로 신4 아이톤산길·아이톤 동굴 타일로 깐다(aiton_scenes.py).
 톨카스 동굴도 같은 방법으로 신4 톨카스 폐도·톨카스 동굴 타일로 깐다(tolkas_scenes.py).
 프레곤 동굴도 같은 방법으로 신4 프레곤산길·프레곤 동굴 타일로 깐다(pregon_scenes.py).
@@ -154,6 +155,7 @@ import gardenhill_road  # noqa: E402
 import ikon_road  # noqa: E402
 import korna_road  # noqa: E402
 import preop_road  # noqa: E402
+import baroa_road  # noqa: E402
 import stone_rows  # noqa: E402
 import tolkas_scenes  # noqa: E402
 import ult_road  # noqa: E402
@@ -3959,7 +3961,7 @@ class Coverage:
 
 # 장면을 따로 만드는 파일. 이 차례로 팩에 넣는다: 타일셋 488 은 jijiki_road 가 턱 테두리를 더하므로 cave_scenes 뒤, 398 은 sipga_road 가 나무 조각을 더하므로 king_road 뒤, 487 은 golda_road 가 다리와 물을 더하므로 golda_scenes 뒤.
 # 파일마다 SCENES(장면 여럿) 또는 SCENE(하나)과 build(M, O, N, 폴더, 장면들)이 있다.
-PARTS = (ship_scenes, road_scenes, baldk_west, cathedral_scenes, king_road, chiburi_road, ikon_road, korna_road, ult_road, great_valley, freawood, sanpodo, alte_road, benekia_road, sipga_road, cave_scenes,
+PARTS = (ship_scenes, road_scenes, baldk_west, cathedral_scenes, king_road, chiburi_road, ikon_road, korna_road, baroa_road, ult_road, great_valley, freawood, sanpodo, alte_road, benekia_road, sipga_road, cave_scenes,
          jijiki_road, aiton_scenes, tolkas_scenes, pregon_scenes, golda_scenes, preop_road, golda_road, ritos_road, gardenhill_road, bridge_scenes, sewer_scenes, labyrinth_scenes, maze_scenes)
 PART_JOBS = 8    # 동시에 만드는 수
 

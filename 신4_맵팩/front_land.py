@@ -274,6 +274,8 @@ def apply(M, O, out):
             continue
         area, i = s.split('#')
         wd = struct.unpack_from('<4H', O.rec('ABCDEFGHIJ'.index(area) << 12 | int(i)), 0)
+        if not wd[1] and s not in AREAS:        # 방 표가 없는 장면(마차 장면)은 한 높이의 길뿐이다
+            continue
         rec, old_cp = O.rec(wd[0]), O.rec(wd[3])
         T = sets.get(ts)
         if T is None:

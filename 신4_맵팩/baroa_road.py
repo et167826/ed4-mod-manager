@@ -17,7 +17,7 @@ from scipy import ndimage as nd
 import road_scenes as R
 from road_scenes import FLAT, NONE, ring, shift
 
-SCENE, TILES, COMP, SHEET, SEED = 'J#131', 58, 154, 910, 1
+SCENE, TILES, COMP, SHEET, SEED = 'J#131', 58, 154, 910, 6
 
 
 def own(name):
@@ -42,6 +42,9 @@ B.WANT = 2.2            # 고원이 막힌 칸을 덮으려는 정도
 # 그림이 없고 합성표도 배치도 쓰지 않는 번호
 SPARE = [k for a, b in ((0x353, 0x400), (0x280, 0x28a), (0x290, 0x299), (0x29a, 0x29d), (0x2a0, 0x2a9), (0x2aa, 0x2ad), (0x2b0, 0x2bd),
                         (0x180, 0x18a), (0x190, 0x19d), (0x1a0, 0x1ad), (0x1b0, 0x1bd)) for k in range(a, b)]
+# 이 길이 쓰지 않는 원본 그림의 번호. SHEET 는 이 길만 쓰므로 비워서 쓴다
+FREED = [*range(0x2bd, 0x353), *range(0x1bd, 0x280)]
+SPARE += FREED
 
 # ---- 물건: 배치 282·283 에 선 것과 칸마다 같다 ----
 TREE, CRAG, SPIRE = L.TREE, L.CRAG, L.SPIRE
@@ -84,7 +87,7 @@ A.KNOLL[6] = {3: (8, 6)}
 A.BIG = 60              # 가운데의 덩이가 이 칸 수부터는 늘 낮은 고원
 
 # 낮은 고원 대신 나무가 설 칸: 방 → (왼쪽, 위, 오른쪽, 아래)
-WOODS = {(5, 9): (5, 5, 28, 11), (7, 6): (5, 3, 28, 12), (7, 12): (15, 2, 24, 7)}
+WOODS = {(4, 12): (5, 3, 28, 12), (5, 11): (5, 3, 28, 12), (5, 9): (5, 5, 28, 11), (7, 6): (5, 3, 28, 12), (7, 12): (15, 2, 24, 7)}
 
 
 class Painter(I.Painter):
@@ -292,9 +295,62 @@ class Painter(I.Painter):
             if best is None:
                 break
             self.put(*best[1:])
+        self.bar()
         self.left = rest & ~self.shown
         back = shaded & (self.top == NONE)
         self.top[back] = self.shade[back]
+
+    def bumps(self):
+        """걸어가다 막히는데 그 자리에 막는 그림이 없는 칸. 세 칸 넘게 이어진 것만."""
+        solid, go = self.t | self.wall | self.sign, self.go
+        for n, x, y, _ in self.placed:
+            for dx, dy in THINGS[n][0]:
+                if dy >= -1:
+                    solid[y + dy, x + dx] = True
+        bare = ~go & ~solid & self.inside
+        pair = np.zeros(go.shape, bool)
+        pair[:, :-1] = go[:, :-1] & go[:, 1:]       # 두 칸 너비의 인물이 서는 왼쪽 칸
+        hit = np.zeros(go.shape, bool)
+        for d in (-1, 1):
+            a, b = shift(~go, 0, -d), shift(~go, -1, -d)      # 한 줄 앞의 왼쪽, 오른쪽 칸이 막혔는가
+            p, q = shift(bare, 0, -d), shift(bare, -1, -d)
+            on = pair & (a | b) & (~a | p) & (~b | q)
+            hit |= shift(on & a, 0, d) | shift(on & b, 1, d)
+        hit |= shift(pair, -1, 0) & bare | shift(pair, 2, 0) & bare
+        lab, n = nd.label(bare, BOX3)
+        many = np.bincount(lab.ravel(), (hit & bare).ravel(), n + 1) >= 3
+        many[0] = False
+        return hit & many[lab]
+
+    def bar(self):
+        """막는 그림이 없는 자리의 가장자리에 나무와 바위를 세운다. 많이 막는 것부터 놓고, 바위 셋을 잇달아 붙이지 않는다."""
+        rest = self.rest
+        while True:
+            hit, best = self.bumps(), None
+            for y, x in np.argwhere(hit):
+                room = ((x - PAD) // SW, (y - PAD) // SH)
+                for name, more in (('tree', 1.), ('tree_h', .5), ('crag', .5), ('crag_h', 0.)):
+                    for fx, fy in THINGS[name][1]:
+                        for j in (0, 1):
+                            ox, oy = int(x) - fx, int(y) - fy + j
+                            if not all(rest[oy + dy, ox + dx] for dx, dy in THINGS[name][1]):
+                                continue
+                            got = sum(bool(hit[oy + dy, ox + dx]) for dx, dy in THINGS[name][0] if dy >= -1)
+                            if got < 1 + (name[0] == 't') or best and got + more <= best[0] or not self.free(name, ox, oy, room):
+                                continue
+                            if self.clash(name, ox, oy) if name[0] == 't' else self.rowed(ox, oy):
+                                continue
+                            best = got + more, name, ox, oy
+            if best is None:
+                return
+            self.put(*best[1:])
+
+    def rowed(self, x, y):
+        """(x, y)에 바위를 더 세우면 바위 셋이 잇달아 붙는가."""
+        near = lambda p, q: abs(p[0] - q[0]) < 3 and abs(p[1] - q[1]) < 2 or abs(p[0] - q[0]) < 2 and abs(p[1] - q[1]) < 4
+        rocks = [(a, b) for n, a, b, _ in self.placed if n[0] != 't']
+        mine = [p for p in rocks if near(p, (x, y))]
+        return len(mine) > 1 or any(near(p, q) and p != q for p in mine for q in rocks)
 
     def grass(self):
         """절벽 밑과 나무 둘레의 키 큰 풀 덩이, 잔돌."""
@@ -331,7 +387,7 @@ class Painter(I.Painter):
                 main[y, x] = L.PEBBLES[rng.integers(3)]
 
 
-BITES = 2               # 방마다 고원이 물러나는 자리의 수
+BITES = 1               # 방마다 고원이 물러나는 자리의 수
 LEAST = 8               # 길가의 낮은 고원은 이 칸 수부터
 TUFTS = 1.8             # 방마다 키 큰 풀 덩이의 수
 A.Painter = Painter
@@ -342,6 +398,7 @@ class Tiles:
     def __init__(self, N, stacks=()):
         self.N = N
         t = self.sheet = N.tiles(TILES).copy()
+        t[FREED] = 0
         used = (*A.HALF.values(), *dict(stacks).values())
         assert len(set(used)) == len(used) and not any(t[k][..., 3].any() for k in used)
         for (a, b), k in A.HALF.items():
@@ -364,7 +421,14 @@ A.Tiles = Tiles
 
 
 def make(M, O, N, out, wd, seed=SEED):
-    return A.make(M, O, N, out, wd, seed)
+    lines, p = A.make(M, O, N, out, wd, seed)
+    table, used = N.comp(COMP), set()
+    for k in np.unique([p.floor, p.main, p.top]).tolist():
+        if k < 0xfffd:
+            used |= {int(i) for i in table[k & 0x7fff][:14]} if k & 0x8000 else {k}
+    lost = used & set(FREED) - set(A.HALF.values()) - set(p.stacks.values())
+    assert not lost, ('비운 번호를 쓰는 칸', lost)
+    return lines, p
 
 
 def build(M, O, N, out, wd):

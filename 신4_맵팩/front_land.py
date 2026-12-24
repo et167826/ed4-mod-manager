@@ -63,6 +63,12 @@ def picture(S, floor, mid, top):
     return np.round(over([*S.tiles[floor], c, *S.tiles[top]])).astype(np.uint8)
 
 
+def outline(solid):
+    """세로줄마다 테두리가 시작하는 높이. 돌과 돌 사이라 빈 줄은 옆 줄에 맞춘다."""
+    has = np.flatnonzero(solid.any(0))
+    return np.ceil(np.interp(np.arange(16), has, solid.argmax(0)[has]))
+
+
 def low_side(t, i, kind):
     """테두리 타일 i 에서 낮은 땅인 픽셀. 테두리가 아니면 None."""
     stone = (t[..., 3] > 0) & (t[..., :3].sum(-1) > 0)
@@ -70,11 +76,18 @@ def low_side(t, i, kind):
         if t[..., 3].all() or not stone.any():
             return None
         solid = t[..., 3] > 0 if kind == CAVE else stone
-        return ~np.logical_or.accumulate(solid, 0)
+        line, has = outline(solid), np.flatnonzero(solid.any(0))
+        if line[0] > 7:                             # 모서리에서 테두리가 밑변으로 빠져나간 뒤의 줄은 모두 바깥이다
+            line[:has[0]] = 16
+        if line[-1] > 7:
+            line[has[-1] + 1:] = 16
+        return np.arange(16)[:, None] < line
     if i in LEFT[kind] or i in RIGHT[kind]:
         a = t[..., 3] > 0
         a = a if i in LEFT[kind] else a[:, ::-1]
-        out = ~np.logical_or.accumulate(a, 1) & a.any(1)[:, None]
+        if not a.any():
+            return np.zeros((16, 16), bool)
+        out = np.arange(16) < outline(a.T)[:, None]
         return out if i in LEFT[kind] else out[:, ::-1]
     return None
 

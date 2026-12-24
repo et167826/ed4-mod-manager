@@ -297,6 +297,12 @@ for _name, _sheets in bed_lutis_model.write(LIB, OUT, lambda t: chips_np(res4(t)
     for _sh in _sheets:
         sheet[_sh] = ('직접', _name)
 
+import fallen_shannon_model
+for _name, _sheets in fallen_shannon_model.write(OUT, lambda t: chips_np(res4(t)), frames_of):
+    made[_name] = 1
+    for _sh in _sheets:
+        sheet[_sh] = ('직접', _name)
+
 import shannon_bow_model
 for _name, _sheets in shannon_bow_model.write(OUT, lambda i: chips_np(res4('CHR#%d' % i))):
     made[_name] = 1

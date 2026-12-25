@@ -26,11 +26,8 @@ MIST_LAYOUT = 356
 # ---- 돌문 동굴의 색 ----
 COLOURS = 66
 LID = {r << 4 | c for r in range(6) for c in range(0xc, 0x10)}      # 움직이는 돌
-RIM = {0x10, 0x11, 0x12, 0x20, 0x21, 0x22, 0x30, 0x32, 0x40, 0x42, 0x50, 0x51, 0x52, 0xa1, 0xa2, 0xa6, 0xa7,
-       0x47, 0x49, 0xa3, 0xa5, 0xb3, 0xb5, 0xc4}         # 뒷줄은 돌이 내려가는 구멍의 테두리
 EDGE = {0xa3, 0xa5, 0xb3, 0xb5, 0xc4}          # 구멍 앞쪽의 테두리
-RIM_FROM = (0x10, 0x11, 0x12, 0x20, 0x22, 0x13, 0x14, 0x23, 0x24)
-WALL_FROM = tuple(r << 4 | c for r in (3, 4, 5, 6) for c in (0, 1, 2, 4))
+ROCK_FROM = (0x10, 0x11, 0x12, 0x20, 0x22, 0x13, 0x14, 0x23, 0x24) + tuple(r << 4 | c for r in (3, 4, 5, 6) for c in (0, 1, 2, 4))     # 테두리와 벽
 STONE_FROM = (0x3c, 0x3d, 0x4c, 0x4d, 0x4e, 0x5e, 0x5f, 0x6d, 0x6e, 0x6f, 0x7d, 0x7e, 0x7f)      # 고원의 큰 바위
 FLOOR, FLOOR_FROM = 0x160, 0xc4            # 4×4 칸 바닥 무늬
 
@@ -51,8 +48,8 @@ def recolour(tiles, sample):
     out = tiles.copy()
     for j in range(4):
         out[FLOOR + 16 * j:FLOOR + 16 * j + 4] = sample[FLOOR_FROM + 16 * j:FLOOR_FROM + 16 * j + 4]
-    groups = [(sorted(LID), STONE_FROM), (sorted(RIM), RIM_FROM),
-              ([t for t in range(1, 256) if t not in LID | RIM], WALL_FROM)]
+    # 벽과 테두리는 타일 안에서 이어지므로 한 색표로 바꿔야 타일 경계가 드러나지 않는다
+    groups = [(sorted(LID), STONE_FROM), ([t for t in range(1, 256) if t not in LID], ROCK_FROM)]
     for of, source in groups:
         p = tiles[of]
         on = (p[..., 3] > 0) & (light(p) > 6)

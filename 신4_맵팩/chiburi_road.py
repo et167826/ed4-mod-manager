@@ -6,6 +6,7 @@
 강은 막힌 칸에만 두고, 강가 땅의 테두리·물에 잠긴 절벽·그늘은 신4 배치가 이웃 칸에 따라 쓰는 번호 그대로다.
 걷는 판정은 구4 그대로다.
 """
+import copy
 import os
 
 import numpy as np
@@ -30,8 +31,9 @@ RIVER = {(6, 1): ('R', 9, 16), (6, 2): ('R', 0, 16), (6, 3): ('RB', 0, 16), (5, 
 CORNER = {(6, 11): (26, 32), (8, 11): (0, 6)}       # 변 T 가 이 열에서만
 EVENTS = {(5, 3): (10, 0, 16, 7), (5, 6): (18, 8, 23, 13), (10, 10): (12, 1, 16, 6)}      # 사건 인물이 서는 자리(x0, y0, x1, y1): 물건으로 가리지 않는다
 
-# 물건만 따로 다시 놓는 방: 시나리오 복원 모드의 해질녘 고개 팻말과 그 옆에 나오는 마수가 나뭇잎에 가리지 않게 한다
-OPEN = {(10, 10): (13, 0, 29, 6)}
+# 물건만 따로 다시 놓는 방: 시나리오 복원 모드의 해질녘 고개 팻말과 그 옆에 나오는 마수, 섀넌을 구하는 장면에서 둘러선 일행이 나뭇잎에 가리지 않게 한다
+OPEN = {(10, 10): [(13, 0, 29, 6)], (5, 3): [(10, 2, 23, 7), (16, 0, 18, 2)]}      # (5, 3) 의 둘째는 나란한 바위를 끊는 자리
+STAND = {(5, 3): [(24, 5)]}      # 그 방에서 먼저 세우는 나무: 밑동 왼쪽 아래 칸
 
 # 물: 4×4 무늬, 물에 뜬 풀잎, 물풀, 갈대
 WATER = np.array(((0x1aa, 0x1ab, 0x18e, 0x18f), (0x1ba, 0x1bb, 0x19e, 0x19f), (0x1ac, 0x1ad, 0x1ae, 0x1af), (0x1bc, 0x1bd, 0x1be, 0x1bf)))
@@ -115,6 +117,7 @@ def bank_tiles(low):
 
 class Painter(K.Painter):
     open = {}
+    stand = {}
 
     # ---- 땅 모양 ----
     def zone(self):
@@ -334,15 +337,17 @@ class Painter(K.Painter):
         rest = ~go & ~wall & ~low & ~bank & self.inside
         base = np.isin(main, (1, 0x48, 0x58, 0x38)) | (main < 0x100) & ~wall
         clear = np.zeros(go.shape, bool)
-        for room, (x0, y0, x1, y1) in {**EVENTS, **self.open}.items():
+        for room, boxes in {**{r: [b] for r, b in EVENTS.items()}, **self.open}.items():
             x, y = self.at(room)
-            clear[y + y0:y + y1, x + x0:x + x1] = True
+            for x0, y0, x1, y1 in boxes:
+                clear[y + y0:y + y1, x + x0:x + x1] = True
         free = ((top == NONE) | (top < 0x100) & ~wall) & ~low
         covered, low_leaf = np.zeros(go.shape, bool), np.zeros(go.shape, bool)
         placed = self.placed = []
         lead = np.zeros(go.shape, int)         # 그 칸에 잎을 드리운 나무의 밑동 줄
 
         def one_room(cells):
+            cells = [(i, j) for i, j in cells if self.inside[j, i] or not over]
             return all(self.inside[j, i] for i, j in cells) and len({((i - PAD) // SW, (j - PAD) // SH) for i, j in cells}) == 1
 
         def put(cells, x, y, foot, wood=False):
@@ -360,18 +365,20 @@ class Painter(K.Painter):
                 elif wood and dy == foot - 1 and base[j, i]:
                     low_leaf[j, i] = True
                 top[j, i] = k
-                if not wall[j, i]:
+                if not wall[j, i] or over:
                     self.depth[j, i] = self.ground + max(0, min(1 + foot - dy, 5))
                 free[j, i] = False
                 if wood:
                     lead[j, i] = y
+
+        over = False            # 잎이 길 없는 화면 밖으로 나가고 절벽 앞을 덮어도 되는가
 
         def tree(x, y, feet, least, on=rest):
             """밑동 왼쪽 아래 칸 (x, y). feet = 막힌 칸이어야 하는 밑동."""
             cells = [(x + dx, y + dy) for dx, dy in TREE]
             if not one_room(cells) or sum(bool(on[y + dy, x + dx]) for dx, dy in feet) < least or not on[y - 1, x + 1] or not on[y - 1, x + 2]:
                 return False
-            if any(clear[j, i] or body[j, i] and wall[j, i] for i, j in cells) or any(abs(x - a) < 7 and abs(y - b) < 3 for a, b in trees):
+            if any(clear[j, i] or body[j, i] and wall[j, i] and not over for i, j in cells) or any(abs(x - a) < 7 and abs(y - b) < 3 for a, b in trees):
                 return False
             if not all(free[j, i] or low_leaf[j, i] and dy < -2 or base[j, i] and (dy >= -1 or dy == -2 and lead[j, i] > y) for (i, j), (_, dy) in zip(cells, TREE)):
                 return False
@@ -410,6 +417,12 @@ class Painter(K.Painter):
         spots = [(int(x), int(y)) for y, x in np.argwhere(rest)]
         rng.shuffle(spots)
         six = R.TREE_FOOT
+        over = True
+        for room, at in self.stand.items():
+            x, y = self.at(room)
+            for i, j in at:
+                assert tree(x + i, y + j, six, 4), (room, i, j)
+        over = False
         # 길 한가운데로 나온 막힌 자리마다 먼저 한 그루씩, 그다음 남은 자리와 길가에
         lab, n = nd.label(rest & ~nd.binary_dilation(wall | low | bank | ~self.inside, np.ones((3, 3), bool)))
         middle = [[(int(x), int(y)) for y, x in np.argwhere(lab == i)] for i in range(1, n + 1)]
@@ -527,6 +540,7 @@ class Painter(K.Painter):
         self.roads()
         self.ground_tiles()
         self.cliffs()
+        self.bare = copy.deepcopy(self)
         self.objects()
         self.grounded()
         return self
@@ -562,10 +576,12 @@ def make(M, O, N, out, wd, seed=53):
     p.outer = outer
     p.paint()
     # 바닥은 같고 물건만 다르므로 OPEN 의 방만 바꿔 넣는다
-    q = Painter(go, body, rooms, np.random.default_rng(seed), ground)
-    q.outer, q.open = outer, OPEN
-    q.paint()
-    for room in OPEN:
+    for room, boxes in OPEN.items():
+        q = copy.deepcopy(p.bare)
+        q.open = {room: boxes}
+        q.stand = {room: STAND[room]} if room in STAND else {}
+        q.objects()
+        q.grounded()
         x, y = p.at(room)
         box = np.s_[y:y + SH, x:x + SW]
         assert (p.floor[box] == q.floor[box]).all()

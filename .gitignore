@@ -7,6 +7,7 @@
 !ed4lib.py
 !ed4pack.py
 !ed4scene.py
+!draft_sprites_build.py
 # 신4 그림 팩 (Lantern 스프라이트 팩·전투 팩) 만드는 도구
 !신4_스프라이트팩/
 신4_스프라이트팩/*

@@ -23,7 +23,7 @@ function C.attach(G, path)
     open = nil
     local s = e.at
     out:write(table.concat({ "EVENT", e.kind, res.tag(s.rid), s.entrance, hex(s.near), s.turn, s.seed, e.inputs, e.key,
-      EV.encode(s.state), G.vm and tostring(r8(0x8df)) or "0", why }, "\t"), "\n")
+      EV.encode(s.state), C.task or G.vm and tostring(r8(0x8df)) or "0", why }, "\t"), "\n")
     for _, l in ipairs(e.lines) do out:write("LINE\t", l, "\n") end
     out:flush()
   end
@@ -47,6 +47,7 @@ function C.attach(G, path)
     frame.state = frame.state:sub(1, 0x1b) .. string.char((frame.state:byte(0x1c) - 1) & 0xff) .. frame.state:sub(0x1d)  -- 다시 볼 때 이 프레임부터 셈
     if last then inputs[#inputs + 1] = v else inputs = { v } end
     frame.input = v
+    if C.moved then last, inputs, C.moved = frame, { v }, nil end          -- explore.lua 가 이 프레임에 옮겨 세움
     return v
   end
   local raw_hero = field.hero_control

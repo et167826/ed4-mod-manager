@@ -387,6 +387,9 @@ for _name, _sheets in sinbo_model.write(OUT, lambda t: chips_np(res4(t)), old_np
     for _sh in _sheets:
         sheet[_sh] = ('직접', _name)
 
+import elysion_forge_model
+elysion_forge_model.write(LIB, OUT, lambda t: chips_np(res4(t)), res4)
+
 import battle_fx_model
 for _name, _sheets in battle_fx_model.write(OUT, lambda t: chips_np(res4(t)), res4):
     made[_name] = 1

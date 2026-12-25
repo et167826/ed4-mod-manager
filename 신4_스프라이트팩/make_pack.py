@@ -381,6 +381,12 @@ for _name, _sheets in elysion_model.write(OUT, lambda t: chips_np(res4(t)), old_
     for _sh in _sheets:
         sheet[_sh] = ('직접', _name)
 
+import sinbo_model
+for _name, _sheets in sinbo_model.write(OUT, lambda t: chips_np(res4(t)), old_np, res4):
+    made[_name] = 1
+    for _sh in _sheets:
+        sheet[_sh] = ('직접', _name)
+
 import battle_fx_model
 for _name, _sheets in battle_fx_model.write(OUT, lambda t: chips_np(res4(t)), res4):
     made[_name] = 1

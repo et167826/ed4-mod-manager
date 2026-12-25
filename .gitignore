@@ -8,6 +8,7 @@
 !ed4pack.py
 !ed4scene.py
 !draft_sprites_build.py
+!draft_throw_build.py
 # 신4 그림 팩 (Lantern 스프라이트 팩·전투 팩) 만드는 도구
 !신4_스프라이트팩/
 신4_스프라이트팩/*
@@ -28,6 +29,7 @@
 !신4_스프라이트팩/shannon_bow_model.py
 !신4_스프라이트팩/madram_stab_model.py
 !신4_스프라이트팩/yuyami_stone_model.py
+!신4_스프라이트팩/cave_acts_model.py
 !신4_스프라이트팩/maze_beam_model.py
 !신4_스프라이트팩/bed_lutis_model.py
 !신4_스프라이트팩/fallen_shannon_model.py

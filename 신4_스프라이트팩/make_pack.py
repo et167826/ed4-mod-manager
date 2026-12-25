@@ -286,6 +286,12 @@ _name, _objs = yuyami_stone_model.write(LIB, OUT)
 made[_name] = 1
 for _o in _objs:
     obj[_o] = ('직접', _name)
+import cave_acts_model
+from common import old_rec
+_name, _objs = cave_acts_model.write(OUT, lambda t: chips_np(res4(t)), res4, old_rec)
+made[_name] = 1
+for _o in _objs:
+    obj[_o] = ('직접', _name)
 import oscar_helm_model
 for _name, _sheets in oscar_helm_model.write(OUT, lambda i: chips_np(res4('CHR#%d' % i))):
     made[_name] = 1

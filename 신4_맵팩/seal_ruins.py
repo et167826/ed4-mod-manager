@@ -12,6 +12,7 @@ import os
 import numpy as np
 
 from PIL import Image
+from scipy import ndimage as nd
 
 import ship_scenes
 
@@ -22,6 +23,9 @@ RUINS = tuple('G#%d' % i for i in range(19, 25))
 SCENES = CAVE + RUINS
 CAVE_SHEET, RUIN_SHEET = 922, 923
 MIST_LAYOUT = 356
+DUSK, DARK = 0x01, 0x33                    # 구4 의 문 안쪽 그늘(점무늬)과 어둠
+LAVA, BRINK = 0x1e, (0x34, 0xa8, 0xcd, 0xdc)
+SHADE = (0x12f, 0x11f, 0x10f)              # 신4 의 문 안쪽 그늘, 문턱부터 한 줄씩 짙어진다
 
 # ---- 돌문 동굴의 색 ----
 COLOURS = 66
@@ -96,7 +100,7 @@ class Painter:
         out = np.zeros((16, 16, 4))
         if not row:
             return out
-        if row[0] not in self.wet:
+        if row[0] not in self.wet or not self.lid and row[0] in BRINK:
             out[:] = self.new[self.floor + x % 4 + 16 * (y % 4)]
         for k, t in enumerate(row):
             if t not in self.ground:
@@ -110,7 +114,44 @@ class Painter:
                 o = a + b * (1 - a)
                 out[..., :3] = np.where(o > 0, (p[..., :3] * a + out[..., :3] * b * (1 - a)) / np.maximum(o, 1e-6), 0)
                 out[..., 3:] = o * 255
+                if not self.lid and t in BRINK:
+                    lava = (p[..., 3] > 0) & (p[..., 3] < 255)
+                    out[lava] = p[lava]
         return out.clip(0, 255)
+
+
+def brink(tiles):
+    """끊어진 다리 끝(BRINK)은 신4 타일셋에도 구4 바닥이 그대로 남아 있다. 깨진 돌만 남기고 바닥은 비우고, 용암은 LAVA 와 같게 한다."""
+    out = tiles.copy()
+    for t in BRINK:
+        p = tiles[t]
+        lava = p[..., 3] < 255
+        lab, _ = nd.label((p[..., 0] >= 160) & ~lava, np.ones((3, 3)))
+        near = np.unique(lab[nd.binary_dilation(lava, np.ones((3, 3)))])
+        out[t][~np.isin(lab, near[near > 0]), 3] = 0
+        out[t][lava] = tiles[LAVA][0, 0]
+    return out
+
+
+def doorways(rows, ground):
+    """문 안쪽의 점무늬 그늘(DUSK)을 신4 배치처럼 바닥에 겹치는 그늘 세 줄(SHADE)로 바꾼다. rows[y][x] = 레이어 타일들."""
+    for x in range(W):
+        for y in range(H):
+            row = rows[y][x]
+            if DUSK not in row or row[0] == DARK:
+                continue
+            i = row.index(DUSK)
+            rows[y][x] = row[:i] + [SHADE[0]] + row[i + 1:]
+            if row[0] not in ground:            # 벽 위의 그늘
+                continue
+            for k, shade in enumerate(SHADE[1:], 1):
+                up = rows[y - k][x]
+                if up[:1] != [DARK]:
+                    break
+                rows[y - k][x] = [row[0], shade] + [t for t in up if t not in (DARK, DUSK)]
+    for line in rows:
+        for x, row in enumerate(line):
+            line[x] = [t for t in row if t != DUSK] or [DARK]
 
 
 def draw(M, O, out, w, sheet_no, prefix, names, new, flags, ground, floor, blank):
@@ -122,16 +163,21 @@ def draw(M, O, out, w, sheet_no, prefix, names, new, flags, ground, floor, blank
     flag = lambda t: 0 if (t[..., 3] == 255).all() else 2
     o = np.frombuffer(O.rec(w[0])[:W * H * 2], '<u2').reshape(H, W).astype(int)
     rec = np.stack([o] + [np.full((H, W), NONE)] * 3 + [np.full((H, W), AT_CELL)], -1)
+    rows = [[paint.layers(int(v)) for v in line] for line in o]
+    for line in rows:                           # 빈칸무늬
+        line[:] = [[blank] if r in ([], [0]) else r for r in line]
+    if prefix == 'sealruin':
+        doorways(rows, ground)
     for y in range(H):
         for x in range(W):
-            row = paint.layers(int(o[y, x]))
-            if row in ([], [0]):                # 빈칸무늬
-                row = [blank]
-            t = tile(paint.paint(row, x, y))
+            t = tile(paint.paint(rows[y][x], x, y))
             rec[y, x, 2] = sheet.same(t, flag(t))
     # 스크립트가 맵에 없던 칸 값을 놓으면 그 번호의 타일이나 합성으로 그린다
     for k in range(1, 768):
-        sheet.tiles[k] = tile(paint.paint(paint.layers(k << 6 if k < 256 else 0x8000 | (k - 256) << 6), 0, 0))
+        row = paint.layers(k << 6 if k < 256 else 0x8000 | (k - 256) << 6)
+        if prefix == 'sealruin':
+            row = [SHADE[0] if t == DUSK else t for t in row]
+        sheet.tiles[k] = tile(paint.paint(row, 0, 0))
         sheet.flags[k] = flag(sheet.tiles[k])
     deco = '%s_%s' % (prefix, M.tag(w[0]).replace('#', '_'))
     rec.astype('<u2').tofile(os.path.join(out, 'deco', deco + '.bin'))
@@ -149,7 +195,7 @@ def build(M, O, N, out, scene_recs):
             new, args = recolour(N.tiles(base), N.tiles(COLOURS)), ({0x01}, FLOOR, 0x31)
         else:
             base, no, prefix = 34, RUIN_SHEET + (names[0] != 'G#19'), 'sealruin'
-            new, args = N.tiles(base), ({0x18, 0x19, 0x28, 0x29}, 0x100, 0x33)
+            new, args = brink(N.tiles(base)), ({0x18, 0x19, 0x28, 0x29}, 0x100, 0x33)
         sheet, deco, rows = draw(M, O, out, w, no, prefix, names, new, M.tile_flags(N, base), *args)
         sheet.write(out, no)
         lines += rows

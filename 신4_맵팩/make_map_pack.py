@@ -56,6 +56,8 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 필딘·발크드 지하수로는 구4 배치에 신4 하수도 타일을 대응시켜 그린다(sewer_scenes.py).
 노토스 미궁·성스러운 미궁 입구는 구4 배치에 신4 미궁 입구 타일을 깐다(labyrinth_scenes.py).
 시공간미궁은 구4 배치에 신4 시공간미궁 타일을 같은 번호대로 깔고 전송 무늬를 얹는다(maze_scenes.py).
+봉인의 땅 돌문 동굴(G#0~G#5)과 유적 안(G#19~G#24)은 구4 배치에 신4 타일을 같은 번호대로 깐다(seal_ruins.py). 봉인의 땅 동굴(J#202)은
+동굴 규칙으로 신4 봉인의 땅 타일을 새로 깐다(seal_cave.py).
 신4 배치가 구4 와 많이 다른 맵(SAME_MIN, SAME_HEIGHT_MIN)과 신4 가 새로 지은 왕궁(REBUILT)은 팩에서 뺀다.
 
 신4 MAP.DAT (아카이브 3, 시나리오 머리말 w1 = 배치, w2 = 타일셋, w3 = 합성표):
@@ -157,6 +159,8 @@ import palette_swap  # noqa: E402
 import pregon_scenes  # noqa: E402
 import road_scenes  # noqa: E402
 import sanpodo  # noqa: E402
+import seal_cave  # noqa: E402
+import seal_ruins  # noqa: E402
 import sewer_scenes  # noqa: E402
 import ship_scenes  # noqa: E402
 import sipga_road  # noqa: E402
@@ -206,8 +210,6 @@ PALETTE_SKIP = {
     # B#19·G#108 과 같은 맵(배치 246)의 온통 푸른 판인데 신4 에는 그 판이 없어 낮 색이 된다
     'D#63': '신4 에 같은 판이 없음(B#19 맵의 푸른 판)',
     'A#39': '색만 바꿔도 달라 보이는 것이 없고 바닥 돌멩이만 깨짐',
-    # 봉인의땅 G#6: 짝이 배치 248(LAYOUT_PLACE)인데, 이 타일셋은 색을 타일마다 바꾸면 점무늬 그늘이 네모로 끊긴다
-    **{'G#%d' % i: '색만 바꾸면 그늘이 네모로 끊김' for i in range(6)},
 }
 # 색만 바꾸는 장면의 물 타일을 신4 물로 그리는 구4 맵(maps.tsv palwater 줄): 짝 신4 배치의 타일셋에서 물 텍스처를 쓰는 원본
 # 타일(플래그 06, 256 번 미만)이 구4 와 같은 번호·같은 그림인 곳. 필딘 왕궁 A#23 의 해자: 타일 c2~c4·d2·d3·e2·e3·f2·f3(물과
@@ -4011,7 +4013,7 @@ class Coverage:
 # 장면을 따로 만드는 파일. 이 차례로 팩에 넣는다: 타일셋 488 은 jijiki_road 가 턱 테두리를 더하므로 cave_scenes 뒤, 398 은 sipga_road 가 나무 조각을 더하므로 king_road 뒤, 487 은 golda_road 가 다리와 물을 더하므로 golda_scenes 뒤.
 # 파일마다 SCENES(장면 여럿) 또는 SCENE(하나)과 build(M, O, N, 폴더, 장면들)이 있다.
 PARTS = (ship_scenes, road_scenes, baldk_west, cathedral_scenes, king_road, chiburi_road, ikon_road, korna_road, baroa_road, shindo_road, shindo_cart, taruga_road, boreas_road, sophias_road, newborn_road, ult_road, great_valley, freawood, sanpodo, notos, alte_road, benekia_road, sipga_road, cave_scenes,
-         jijiki_road, aiton_scenes, tolkas_scenes, pregon_scenes, golda_scenes, preop_road, aiton_road, kite_road, silver_road, silver_mine, golda_road, ritos_road, gardenhill_road, bridge_scenes, sewer_scenes, labyrinth_scenes, maze_scenes)
+         jijiki_road, aiton_scenes, tolkas_scenes, pregon_scenes, golda_scenes, preop_road, aiton_road, kite_road, silver_road, silver_mine, golda_road, ritos_road, gardenhill_road, bridge_scenes, sewer_scenes, labyrinth_scenes, maze_scenes, seal_cave, seal_ruins)
 PART_JOBS = 8    # 동시에 만드는 수
 
 

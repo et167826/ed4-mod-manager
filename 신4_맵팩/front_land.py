@@ -36,7 +36,7 @@ AREAS = {'J#58': ((0, 0, 32, 32), jijiki_road.SLOPE_DOORS), 'J#93': (great_valle
 AREAS.update((s, e[1]) for m in (cave_scenes, tolkas_scenes, pregon_scenes, golda_scenes, aiton_scenes) for s, e in m.SCENES.items() if e[1])
 FLAT, NONE = R.FLAT, R.NONE
 PATH, CAVE = 'path', 'cave'
-KIND = {154: PATH, 156: PATH, 158: CAVE}         # 합성표 → 턱 테두리의 번호 체계(숲길 157 은 제 파일이 물건으로 세운다)
+KIND = {154: PATH, 156: PATH, 158: CAVE, 165: CAVE}         # 합성표 → 턱 테두리의 번호 체계(숲길 157 은 제 파일이 물건으로 세운다)
 NORTH = {PATH: {0x381, 0x382, 0x383, 0x1b3, 0x1b4, 0x1c4}, CAVE: {0x45, 0x47, 0x69}}       # 줄마다 돌 위쪽이 낮은 땅
 LEFT = {PATH: {0x398}, CAVE: {0x57}}                        # 돌 왼쪽이 낮은 땅
 RIGHT = {PATH: {0x3a0}, CAVE: {0x55}}

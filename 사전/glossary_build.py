@@ -43,9 +43,10 @@ TWINS = {'E#30@0fe7': ['E#27@1270']}      # 책 「진실의 섬」: 발크드 �
 # 말 걸기 스크립트가 끝나고 장면 진행이 이어받는 같은 대화: (레코드, 앞 자리, 뒤 자리)
 HANDOFF = {('B#20', 0x0a10, 0x0a7f)}     # 촌장 집: 레이톨이 들어와 이어 말함
 GAP = 3                          # 묶음: 사이에 낀 다른 대사(op 0f) 수 한도
-MOD_IDS = {'초기 시나리오 복원': 'initial-scenario-restore'}
+MOD_IDS = {'초기 시나리오 복원': 'initial-scenario-restore', '스토리 초고 디테일 추가': 'story-draft-details'}
 # 모드 언어 표: 칸 id(글의 열쇠), ko(한국어). 모드 대사의 묶음은 이 표의 줄 순서로 봄: 같은 장면에서 사이 줄이 GAP 개 이하
-MOD_LANG = {'initial-scenario-restore': r'D:\영웅전설 관련\모드\구4\초기시나리오_복원\lang\ja.tsv'}
+MOD_LANG = {'initial-scenario-restore': r'D:\영웅전설 관련\모드\구4\초기시나리오_복원\lang\ja.tsv',
+            'story-draft-details': r'D:\영웅전설 관련\모드\구4\초고_복원\lang\ja.tsv'}
 
 
 # 화자 이름의 열쇠를 찾는 표(열 id, ko)
@@ -116,11 +117,8 @@ def mod_key(mod, scene, part):
 
 
 def mod_order(mod):
-    """(장면, 공백 정리한 글) → 모드 언어 표 줄 번호"""
-    out = {}
-    for n, (_, scene, ko) in enumerate(mod_table(mod)):
-        out.setdefault((scene, ' '.join(ko.replace('{p}', ' ').replace('\\n', ' ').split())), n)
-    return out
+    """모드 언어 표의 열쇠 → 줄 번호"""
+    return {key: n for n, (key, _, _) in enumerate(mod_table(mod))}
 
 
 def read_tsv(p):
@@ -232,6 +230,9 @@ def main(tsv, out):
             if not q['key']:
                 missing.append((name, r['장면'], r['대사'][:30] + ' (모드 열쇠 없음)'))
             else:
+                tag = re.match(r'[A-Z]#\d+|', q['key'].removeprefix(q['mod'] + '.')).group(0)
+                if tag and tag[0] != q['rec'][0]:   # 다른 DATA 파일의 보조 스크립트에 있는 글: 엔진은 rec 의 파일에서 열쇠를 찾음
+                    q['rec'] = tag
                 rng = page_range(mod_pages(q['key'], q['mod']), r['대사'])
                 if rng:                     # 긴 모드 대사의 일부
                     q['pages'] = rng
@@ -314,8 +315,8 @@ def main(tsv, out):
                     b['cont'] = True
             elif a.get('mod') and a.get('mod') == b.get('mod') and a['rec'] == b['rec']:
                 order = mods.setdefault(a['mod'], mod_order(a['mod']))
-                na = order.get((a['rec'], ' '.join(a['text'].split())))
-                nb = order.get((b['rec'], ' '.join(b['text'].split())))
+                na = order.get(a['key'])
+                nb = order.get(b['key'])
                 if na is not None and nb is not None and 0 < nb - na <= GAP + 1:
                     b['cont'] = True
             elif b.get('mod') and not a.get('mod') and a['scene'] == b['scene'] and a['who'] == b['who']:

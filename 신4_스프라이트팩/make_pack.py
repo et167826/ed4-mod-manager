@@ -182,9 +182,9 @@ def frames_of(tag):
 # 'pose n' 줄로 쓴다. 엔진은 전투 애니를 끈 일반 공격에서만 이 자세를 그린다(battle.lua swing_poses).
 POSE_SHEETS = {'COMMON#%d' % (52 + k): (72 + k, 85 + k) for k in range(13)}
 POSES = range(16, 24)
-# 걷기 시트에 더 붙이는 자세: 시트 -> (칩 시트, 표, {자세 번호: 표의 프레임}). 엔진은 leader.lua 가 정한 때에만 그린다.
-# COMMON#59(더글라스) 24·25 = 왼쪽을 보고 맞붙은 "격투 더글라스"(신4 TN12100). 트라스와 씨름하는 C#49 에서 씀
-MORE_POSES = {'COMMON#59': ('CHR#460', 'CHR#461', {24: 2, 25: 3})}
+# 걷기 시트에 더 붙이는 자세: 시트 -> 모듈. 엔진은 leader.lua 가 정한 때에만 그린다.
+import douglas_grapple_model
+MORE_POSES = {'COMMON#59': douglas_grapple_model}
 
 
 def pose_lines(tag, n_base):
@@ -202,14 +202,13 @@ def pose_lines(tag, n_base):
         if any(x != 0xffff for x in fr):
             lines.append('pose %d ' % f + ' '.join('ffff' if x == 0xffff else '%04x' % (x + base) for x in fr))
     if tag in MORE_POSES:
-        sh, tb, poses = MORE_POSES[tag]
-        at = base + (len(extra) + 15) // 16 * 16
-        extra = np.concatenate([extra, np.zeros((at - base - len(extra), 16, 16, 4), np.uint8), chips_np(res4(sh))])
-        b = res4(tb)
-        v = struct.unpack('<%dH' % (len(b) // 2), b)
-        for n, f in poses.items():
-            lines.append('pose %d ' % n + ' '.join('ffff' if x == 0xffff else '%04x' % (x + at)
-                                                    for x in v[f * 16:(f + 1) * 16]))
+        m = MORE_POSES[tag]
+        extra = list(extra)
+        for n, im in m.poses(chips_np(res4(m.SHEET)), res4(m.TABLE)).items():
+            chips, fr = m.cut(im)
+            lines.append('pose %d ' % n + ' '.join('ffff' if x is None else '%04x' % (x + base + len(extra)) for x in fr))
+            extra += chips
+        extra = np.array(extra)
     return (base, extra), lines
 
 

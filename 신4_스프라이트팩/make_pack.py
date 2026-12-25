@@ -356,6 +356,13 @@ for _name, _sheets in waiting_party_model.write(OUT):
     for _sh in _sheets:
         sheet[_sh] = ('직접', _name)
 
+import wakura_model
+from common import old_np
+for _name, _sheets in wakura_model.write(OUT, lambda i: chips_np(res4('CHR#%d' % i)), old_np):
+    made[_name] = 1
+    for _sh in _sheets:
+        sheet[_sh] = ('직접', _name)
+
 import battle_fx_model
 for _name, _sheets in battle_fx_model.write(OUT, lambda t: chips_np(res4(t)), res4):
     made[_name] = 1

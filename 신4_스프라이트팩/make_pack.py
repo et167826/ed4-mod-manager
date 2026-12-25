@@ -363,6 +363,12 @@ for _name, _sheets in wakura_model.write(OUT, lambda i: chips_np(res4('CHR#%d' %
     for _sh in _sheets:
         sheet[_sh] = ('직접', _name)
 
+import mile_soulless_model
+for _name, _sheets in mile_soulless_model.write(OUT, lambda t: chips_np(res4(t)), old_np):
+    made[_name] = 1
+    for _sh in _sheets:
+        sheet[_sh] = ('직접', _name)
+
 import battle_fx_model
 for _name, _sheets in battle_fx_model.write(OUT, lambda t: chips_np(res4(t)), res4):
     made[_name] = 1

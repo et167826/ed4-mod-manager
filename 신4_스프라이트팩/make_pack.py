@@ -184,7 +184,8 @@ POSE_SHEETS = {'COMMON#%d' % (52 + k): (72 + k, 85 + k) for k in range(13)}
 POSES = range(16, 24)
 # 걷기 시트에 더 붙이는 자세: 시트 -> 모듈. 엔진은 leader.lua 가 정한 때에만 그린다.
 import douglas_grapple_model
-MORE_POSES = {'COMMON#59': douglas_grapple_model}
+import elysion_give_model
+MORE_POSES = {'COMMON#59': douglas_grapple_model, 'COMMON#52': elysion_give_model.ERVIN, 'COMMON#64': elysion_give_model.MICHEL}
 
 
 def pose_lines(tag, n_base):
@@ -401,6 +402,7 @@ for _name, _sheets in scene_acts_model.write(OUT, lambda t: chips_np(res4(t)), r
 
 import elysion_forge_model
 elysion_forge_model.write(LIB, OUT, lambda t: chips_np(res4(t)), res4)
+elysion_give_model.write_sound(LIB, OUT)
 
 import battle_fx_model
 for _name, _sheets in battle_fx_model.write(OUT, lambda t: chips_np(res4(t)), res4):

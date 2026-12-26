@@ -395,6 +395,15 @@ def meadow(pics, info, border, rng):
     if 'corner' in info:
         at = ground & R.shift(info['corner'], 1, 0) & (top == R.NONE) & (info['kind'] == 0) & (xx < w - 1) & ~back
         top[at] = np.where(np.isin(R.shift(top, 0, -1), DUSK), 0x58, CORNER)[at]
+    # 밑동의 바로 밑이 높은 쪽 흙이면 밑동에 붙은 풀이 칸 끝에서 곧게 끊긴다. 풀을 지운 밑동을 풀 테두리 위에 얹는다
+    if 'n' in info:
+        for y, x in zip(*np.nonzero(ground & np.isin(main, (0x60, 0x61)) & light & (top == R.NONE) & R.shift(back, 0, 1) & (yy < h - 1))):
+            light[y, x], floor[y, x], top[y, x], depth[y, x] = False, U.DIRT + phase[y, x], G.SUNK[main[y, x]], R.FLAT
+            edge = fringe(light)
+            main[y, x] = edge[y, x]
+            for v, u in ((y, x - 1), (y, min(x + 1, w - 1)), (y - 1, x)):
+                if u >= 0 and v >= 0 and not light[v, u] and main[v, u] in TURF_EDGE:
+                    main[v, u] = edge[v, u]
     info['track'], info['light'], info['seam'] = track, light, on & ~open_ & ~swap
 
 

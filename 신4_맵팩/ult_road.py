@@ -51,6 +51,8 @@ MOODS = (dict(grass=1.5, turf=0.1, trees=4, up=1, rocks=0, gravel=1, bushes=6, p
 # 좌우로 뒤집은 나무와 바위를 넣을 빈 번호
 SPARE = (0x5f, 0x7f, 0x80, 0x8b, 0xa0, 0xa1, 0xce, 0xcf, 0xde, 0xdf, 0x115, 0x116, 0x125, 0x126, 0x127, 0x134, 0x144, 0x154, 0x15c, 0x164, 0x16c, 0x174, 0x179, 0x17a, 0x17c, 0x183, 0x184, 0x18d)
 TAPER = 0x183        # 왼쪽 끝이 비스듬히 내려가 아래 고원 테두리에 닿는 턱 테두리(빈 번호)
+MERGED = 0x194       # 위와 오른쪽이 밝은 앞면인 왼쪽 밑동: 그 두 변에서 밝기가 끊기지 않게 섞은 것(빈 번호)
+MERGED_IN = 59       # MERGED 를 넣는 타일셋. 이 파일을 다른 타일셋으로 바꿔 쓰는 길에는 넣지 않는다
 MIRROR = {k: v for k, v in zip([*B.TREE.values(), *ROCK.values()], SPARE)}
 ROCK2 = {(1 - x, y): MIRROR[k] for (x, y), k in ROCK.items()}
 TREES = dict(tree=B.TREE, brown={p: k + 0x300 for p, k in B.TREE.items()}, mirror={(1 - x, y): MIRROR[k] for (x, y), k in B.TREE.items()})
@@ -112,6 +114,12 @@ class Tiles:
             drop = max(10 - x, 0)
             t[TAPER][drop:, x] = t[K.RIM[0x5b]][:16 - drop, x]
         yy, xx = np.mgrid[:16, :16]
+        if TILES == MERGED_IN:
+            assert not t[MERGED][..., 3].any()
+            dim, lit = t[0x60].astype(float), t[0x61].astype(float)
+            part = np.clip(yy / 11, 0, 1) * np.clip((15 - xx) / 11, 0, 1)
+            part = (part * part * (3 - 2 * part))[..., None]        # 위와 오른쪽 변 0, 왼쪽 아래 1
+            t[MERGED] = np.round(np.where(dim[..., 1:2] > dim[..., :1], dim, lit * (1 - part) + dim * part))       # 밑동의 풀은 그대로
         for (i, way), k in SHADED.items():      # 바깥 땅까지 동쪽 턱의 그늘을 이은 것
             t[k] = t[i]
             line = (t[i][..., 3] > 0).argmax(0)
@@ -580,6 +588,8 @@ def paint(g, t2, t3):
     main[(main == K.RIM[0x5b]) & (shift(ledge, -1, 0) == 0) & ~shift(wall, -1, 0) & np.isin(shift(rim, 0, 1), (0x10, 0x11, 0x12))] = TAPER
     for y, x in zip(*np.nonzero(np.isin(main, list(SIDE)) & (ledge > 0) & (n > 1))):
         main[y, x] = (0x60 if d[y, x] == n[y, x] else 0x40 if d[y, x] == 1 and n[y, x] > 2 else 0x50) + SIDE[main[y, x]]
+    if TILES == MERGED_IN:
+        main[(main == 0x60) & (shift(main, 0, -1) == 0x51) & (shift(main, 1, 0) == 0x61)] = MERGED
     s = slice(8, -8)
     info = dict(go=go, wall=wall | shelf, step=ledge, t=t, t2=t2, t3=t3, lvl=lvl, kind=kind, track=track, d=d, n=n)
     return [a[s, s] for a in (floor, main, top, depth)], {k: a[s, s] for k, a in info.items()}

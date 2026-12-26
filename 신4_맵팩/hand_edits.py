@@ -1,6 +1,7 @@
 """F7 타일 편집 창에서 손으로 고친 칸과 놓은 물건(hand_edits.tsv)을 새로 짠 장면의 완성된 그림 위에 옮긴다.
 
 hand_edits.tsv 의 줄은 엔진의 tile_edit.txt 와 같다(설명은 그 파일 머리말). 칸 줄은 그 칸의 그림을 통째로 바꾸고, '물건' 줄은 그 위에 물건을 세운다.
+물건은 다른 타일셋의 것(tiles 번호가 장면과 다름)도 되고, 그 그림은 장면 타일셋의 빈 번호에 넣는다.
 같은 칸의 줄이 여럿이면 뒤의 것을 쓴다. 물건은 엔진 lua/mapobjects.lua 와 같은 깊이로 인물을 가린다.
 """
 import os
@@ -9,6 +10,7 @@ import struct
 from collections import defaultdict
 
 import numpy as np
+from PIL import Image
 
 import front_land
 import road_scenes as R
@@ -32,9 +34,9 @@ def read():
                 foot = [tuple(map(int, p.split(','))) for p in w[7].split()] if w[7] != '-' else []
                 parts = []
                 for p in w[8].split():
-                    m = re.fullmatch(r'(-?\d+),(-?\d+):([0-9a-f]+)(?:~(\d))?', p)
-                    assert m, '옮길 줄 모르는 타일(바닥을 뺀 타일): ' + p
-                    parts.append((int(m[1]), int(m[2]), int(m[3], 16), int(m[4] or 0)))
+                    m = re.fullmatch(r'(-?\d+),(-?\d+):([0-9a-f]+)(?:-([0-9a-f]+))?(?:~(\d))?', p)
+                    assert m, '옮길 줄 모르는 타일: ' + p
+                    parts.append((int(m[1]), int(m[2]), (int(w[6]), int(m[3], 16), int(m[4] or '0', 16), int(m[5] or 0))))
                 things[w[0]].append(dict(x=x, y=y, g=int(w[4]), ts=int(w[6]), foot=foot, parts=parts, room=room_of(w[9])))
             else:
                 room = room_of(w[11]) if len(w) > 11 else None
@@ -62,6 +64,18 @@ def turned(t, turn):
     return np.rot90(t[:, ::-1] if turn & 4 else t, -(turn & 3))
 
 
+def cut_ground(t, ground):
+    """타일 t 에서 바닥 타일과 같은 점을 뺀 것(엔진 Scene::pack_made_tile 과 같다)."""
+    def near(m):
+        p = np.pad(m.astype(int), 1)
+        return sum(p[1 + dy:17 + dy, 1 + dx:17 + dx] for dy in (-1, 0, 1) for dx in (-1, 0, 1))
+    every = near(np.ones((16, 16), bool))
+    same = (t == ground).all(-1) | (t[..., 3] == 0) & (ground[..., 3] == 0)
+    gone = same & (near(same) * 9 >= every * 5)
+    gone |= near(gone) >= every - 1
+    return np.where(gone[..., None], 0, t).astype(np.uint8)
+
+
 def apply(M, O, out):
     """팩 out 을 고친다. 돌려주는 것: {장면: (고친 칸 수, 물건 수)}."""
     edits, things = read()
@@ -77,7 +91,18 @@ def apply(M, O, out):
             decos[l[1]][int(l[2]), int(l[3])] = l[4]
     made = {l[1] for l in lines if l[0] == 'made'}
     scenes = sorted(set(edits) | set(things))
-    sets, comps, rows, dirty, bare_lines, report = {}, {}, {}, set(), [], {}
+    sets, comps, rows, dirty, bare_lines, report, sheets = {}, {}, {}, set(), [], {}, {}
+
+    def tile(S, ts, part):
+        """물건의 타일(타일셋, 번호, 뺄 바닥, 돌림)의 그림."""
+        n, k, ground, turn = part
+        if n == ts:
+            tiles = S.tiles
+        else:
+            if n not in sheets:
+                sheets[n] = np.asarray(Image.open(os.path.join(out, 'tiles', 't%03d.png' % n)).convert('RGBA')).reshape(-1, 16, 16, 16, 4).swapaxes(1, 2).reshape(-1, 16, 16, 4)
+            tiles = sheets[n]
+        return turned(cut_ground(tiles[k], tiles[ground]) if ground else tiles[k], turn)
 
     def deco(name):
         return np.fromfile(os.path.join(out, 'deco', name + '.bin'), '<u2').reshape(R.H, R.W, 5)
@@ -129,11 +154,10 @@ def apply(M, O, out):
             return books.setdefault(name, deco(name))
         overs = defaultdict(list)
         for o in sorted(things[s], key=lambda o: o['y'] + max((b for _, b in o['foot']), default=max(p[1] for p in o['parts']))):
-            assert o['ts'] == ts, s
-            for dx, dy, k, turn in o['parts']:
+            for dx, dy, part in o['parts']:
                 x, y = o['x'] + dx, o['y'] + dy
                 if 0 <= x < R.W and 0 <= y < R.H and (o['room'] is None or (x // 32, y // 16) == (o['x'] // 32, o['y'] // 16)):
-                    overs[x, y, o['room']].append((o['g'] + max(0, min(1 + stand(o, dx, dy) - dy, REACH)), k, turn))
+                    overs[x, y, o['room']].append((o['g'] + max(0, min(1 + stand(o, dx, dy) - dy, REACH)), part))
         for (x, y, room), (v, floor, main, top, deep, t, c, bare) in edits[s].items():
             assert (t, c) == (ts, cp), s
             cell = book(room, x, y)[y, x]
@@ -148,14 +172,14 @@ def apply(M, O, out):
             level = defaultdict(list)               # 칸 높이에서 잰 깊이 → 겹칠 그림(아래에서 위로)
             for i, k in enumerate(comp[main & 0x7fff][:14]) if C <= main < 0xfffd else ((0, main),) if main not in (1, NONE) else ():
                 if k:
-                    level[0 if deep == FLAT else i].append((k, 0))
+                    level[0 if deep == FLAT else i].append((ts, k, 0, 0))
             if top != NONE:
-                level[0 if deep == FLAT else max([deep - ground, 0, *level]) if deep != NONE else max([0, *level])].append((top, 0))
-            for z, k, turn in put:
-                level[max(z - ground, 0)].append((k, turn))
+                level[0 if deep == FLAT else max([deep - ground, 0, *level]) if deep != NONE else max([0, *level])].append((ts, top, 0, 0))
+            for z, part in put:
+                level[max(z - ground, 0)].append(part)
             one = {}
             for z, pics in level.items():
-                one[z] = pics[0][0] if len(pics) == 1 and not pics[0][1] else S.add(np.round(over([turned(S.tiles[k], turn) for k, turn in pics])).astype(np.uint8))
+                one[z] = pics[0][1] if len(pics) == 1 and pics[0] == (ts, pics[0][1], 0, 0) else S.add(np.round(over([tile(S, ts, p) for p in pics])).astype(np.uint8))
             zs = sorted(one)
             if len(zs) == 1 or len(zs) == 2 and zs[0] == 0:
                 if zs[0] == 0:

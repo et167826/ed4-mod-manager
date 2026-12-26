@@ -123,6 +123,7 @@ def raw_tiles(N):
         t = N.tiles(ts)
         a[first:first + len(t)] = t
     a[0] = 0
+    CS.ledge_tiles(a)
     return a
 
 
@@ -168,7 +169,7 @@ def build(M, O, N, out, wd):
         y, x = y - 8, x - 8
         if 0 <= y < h and 0 <= x < w and not wall[y, x]:
             pics[y][x].append(k)
-            ledge[y, x] |= k != 0x48
+            ledge[y, x] |= k not in CS.SHADE
     deck = deck[8:-8, 8:-8]
     # 물건
     top, depth, stood = [[[] for _ in range(w)] for _ in range(h)], np.full((h, w), FLAT), np.zeros((h, w), bool)

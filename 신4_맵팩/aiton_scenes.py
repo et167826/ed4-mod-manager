@@ -81,7 +81,7 @@ def around(a):
 
 
 PLAIN = (1, *CAVE.pebbles)
-SOAKED = {0xb5: C | 0x79, 0xb7: C | 0x7b, 0x105: C | 0x170, 0x106: C | 0x180, 0x107: C | 0x170}     # 진흙 위의 턱 그늘·잔돌
+SOAKED = {CS.DRY: 0xa6, 0xb5: C | 0x79, 0xb7: C | 0x7b, 0x105: C | 0x170, 0x106: C | 0x180, 0x107: C | 0x170}     # 진흙 위의 턱 그늘·잔돌
 FOOT = {C | 0x60 + i: 0x70 + i for i in range(5)} | {C | 0x5c: 0x6c, C | 0x5e: 0x6d}       # 앞면 맨 아랫줄: 합성 칸 → 앞면 타일
 SHORE = {0x69: (C | 0x48, 0x56), 0x47: (C | 0x17, 0xa9), 0x45: (C | 0x18, 0xa8)}      # 턱의 뒤쪽 테두리 → 뒤가 진흙인 것 (칸, 위)
 
@@ -92,7 +92,7 @@ def mud(main, top, deck, wall, hole):
     behind = shift(low, 0, -1)
     for y, x in zip(*np.nonzero(low)):
         k = int(main[y, x])
-        if k in SOAKED or k in (1, 0x38, 0x48, 0x58, 0x3f):
+        if k in SOAKED or k in (1, *CS.SHADE, 0x3f):
             main[y, x] = SOAKED.get(k, C | 9)
     for y, x in zip(*np.nonzero(behind)):
         if deck[y, x] and not wall[y, x]:

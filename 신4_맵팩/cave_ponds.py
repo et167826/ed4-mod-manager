@@ -19,6 +19,7 @@ import os
 import numpy as np
 from PIL import Image
 
+import cave_scenes as CS
 from road_scenes import FLAT, H, KEEP_OLD, NONE, W, shift
 
 C = 0x8000
@@ -27,7 +28,7 @@ WATER = 0xb1
 # 물에 잠긴 벽 밑동: 앞면의 열(0 왼끝, 1 가운데, 2 오른끝, 3 오른쪽이 나온 안쪽 모서리, 4 주름) → 넷째 줄과 그 밑 두 줄
 FOOT = {0: (0x92, 0xa2, 0xb2), 1: (0x81, 0x91, 0xa1), 2: (0x90, 0xa0, 0xb0), 3: (0x80, 0x82, 0xa1), 4: (0xaa, 0xba, 0xb0)}
 FEET = {**{C | (0x60 + i): i for i in FOOT}, C | 0x5c: 0, C | 0x5d: 1, C | 0x5e: 2}
-DRY = {1, 0x38, 0x48, 0x58, 0x3f}        # 물을 그려도 되는 빈 바닥(그늘 포함)
+DRY = {1, *CS.SHADE, 0x3f}        # 물을 그려도 되는 빈 바닥(그늘 포함)
 
 
 class Pond:

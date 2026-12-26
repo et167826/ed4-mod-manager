@@ -12,6 +12,7 @@
 import os
 
 import numpy as np
+from PIL import Image
 from scipy import ndimage as nd
 
 import road_scenes
@@ -48,6 +49,9 @@ HILL = hill_look(488, (407, 286))
 RIM = {0x10: C, 0x11: C | 1, 0x12: C | 2, 0x13: C | 3, 0x14: C | 4, 0x16: C | 5, 0x20: C | 0x10, 0x21: C | 0x11, 0x22: C | 0x12,
        0x23: C | 0x13, 0x24: C | 0x14, 0x30: C | 0x20, 0x31: C | 0x21, 0x32: C | 0x22, 0x34: C | 0x24, 0xa3: C | 0x27, 0xa4: C | 0x28}
 CRACK = {3: C | 0x4d, 4: C | 0x5d, 5: 0x3f}         # 앞면 가운데의 부서진 줄
+DRY = 0x8e                          # 턱 앞면의 아랫줄(빈 번호): 0xa6 은 물에 잠긴 것이라 물빛을 뺀 것
+SPOT = 0x1a2                        # 한 칸짜리 그늘(빈 번호): 위아래가 다 흐려진다
+SHADE = (0x38, 0x48, 0x58, SPOT)    # 오른쪽 벽·턱의 그늘: 흐려지며 시작, 가운데, 흐려지며 끝, 한 칸
 SPILL = {0: C | 0x5c, 2: C | 0x5e}                   # 앞면 양 끝 맨 아랫줄에 돌이 흘러내린 변형
 TUFT = {0: 0xd8, 1: 0xd9, 2: 0xda}                   # 산길: 절벽 밑의 풀
 
@@ -401,6 +405,14 @@ def terrace(go, low, high, wall):
     return lab
 
 
+def ledge_tiles(tiles):
+    """타일들(번호, 16, 16, 4)의 빈 번호 DRY·SPOT 에 물빛 없는 턱 앞면과 한 칸짜리 그늘을 넣는다."""
+    assert not tiles[[DRY, SPOT]][..., 3].any()
+    front, start, end = tiles[0xa6], tiles[SHADE[0]], tiles[SHADE[2]]
+    tiles[DRY] = np.where(front[..., 3:] == 255, front, 0)
+    tiles[SPOT] = np.where(start[..., 3:] < end[..., 3:], start, end)
+
+
 def ledges(t):
     """높은 바닥 t 의 턱: [(y, x, 타일)]. 남쪽은 짧은 앞면, 다른 쪽은 가는 선(신4 배치 287 의 이웃 규칙, 물 없는 앞면 타일)."""
     n, e, s, w = (shift(t, *d) for d in ((0, -1), (1, 0), (0, 1), (-1, 0)))
@@ -408,7 +420,7 @@ def ledges(t):
     out = []
     for y, x in zip(*np.nonzero(t)):
         if not s[y, x]:
-            k, k2 = (0xa7, 0xb7) if not w[y, x] else (0xa5, 0xb5) if not e[y, x] else (0x36, 0xa6)
+            k, k2 = (0xa7, 0xb7) if not w[y, x] else (0xa5, 0xb5) if not e[y, x] else (0x36, DRY)
             out += [(y, x, k)] + ([(y + 1, x, k2)] if y + 1 < t.shape[0] else [])
         elif not n[y, x]:
             out.append((y, x, 0x47 if not w[y, x] else 0x45 if not e[y, x] else 0x69))
@@ -419,7 +431,9 @@ def ledges(t):
         if n[y, x]:
             out += [(y, x, k) for k, on in ((0x94, w & ~nw), (0x93, e & ~ne)) if on[y, x]]
     # 오른쪽이 높은 낮은 바닥의 그늘
-    out += [(y, x, 0x48) for y, x in zip(*np.nonzero(~t & e & ne & ~n))]
+    side = ~t & e & ne & ~n
+    up, down = shift(side, 0, -1), shift(side, 0, 1)
+    out += [(y, x, (SHADE[1] if down[y, x] else SHADE[2]) if up[y, x] else SHADE[0] if down[y, x] else SPOT) for y, x in zip(*np.nonzero(side))]
     return out
 
 
@@ -479,9 +493,11 @@ def paint(look, go, low, high, plan, x0, y0, rng, pool):
         for y, x, k in ledges(deck):
             if wall[y, x]:
                 continue
-            if main[y, x] == 1 or main[y, x] in (0x38, 0x48, 0x58, 0x3f) and k != 0x48:
+            if wall[y - 1, x]:              # 벽의 그늘에서 이어진다
+                k = {SHADE[0]: SHADE[1], SPOT: SHADE[2]}.get(k, k)
+            if main[y, x] == 1 or k not in SHADE and (main[y, x] == 0x3f or k & C and main[y, x] in SHADE):      # 합성 칸은 위 층에 못 놓는다
                 main[y, x] = k
-            elif k != 0x48 and top[y, x] == NONE:
+            elif k not in SHADE and top[y, x] == NONE:
                 top[y, x] = k
     # 턱의 앞면이거나 높은 바닥 바로 옆·밑이라 막힌 칸은 턱이 막는다. 물건은 그 밖의 막힌 칸에만 놓는다
     n, e, s, west = (shift(deck, *d) for d in ((0, -1), (1, 0), (0, 1), (-1, 0)))
@@ -502,6 +518,8 @@ def paint(look, go, low, high, plan, x0, y0, rng, pool):
             if not (8 <= i < w - 8 and 8 <= j < h - 8) or ks == (0x12d,) and top[j, i] != NONE:
                 continue
             ks = tuple(k for k in ks if k != 0x12d) or ks
+            if main[j, i] in SHADE and top[j, i] != NONE:       # 물건 밑에는 그늘보다 턱의 테두리를 남긴다
+                main[j, i] = top[j, i]
             if len(ks) > 1:
                 main[j, i] = C | UNDER[ks[-2]]
             top[j, i] = ks[-1]
@@ -629,4 +647,10 @@ def build(M, O, N, out, scene_recs, scenes=SCENES, note='지지키 동굴(cave_s
         report.append((name, M.tag(wd[0]), '·'.join(map(str, look.layouts)), '-', '-', '-',
                        '%s: t%d c%d %s' % (note, look.tiles, look.comp, deco)))
         ship_scenes.write_new4_set(M, N, out, look.tiles, look.comp)
+        if np.isin(cells[2:4], (DRY, SPOT)).any():
+            path = os.path.join(out, 'tiles', 't%03d.png' % look.tiles)
+            sheet = np.array(Image.open(path).convert('RGBA'))
+            tiles = sheet.reshape(-1, 16, 16, 16, 4).swapaxes(1, 2).reshape(-1, 16, 16, 4).copy()
+            ledge_tiles(tiles)
+            Image.fromarray(tiles.reshape(-1, 16, 16, 16, 4).swapaxes(1, 2).reshape(sheet.shape)).save(path)
     return lines, report

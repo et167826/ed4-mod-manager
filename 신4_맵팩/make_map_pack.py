@@ -56,6 +56,7 @@ palette/<구4 타일셋>.txt, 장면마다 방법·뺀 까닭은 palette.tsv).
 필딘·발크드 지하수로는 구4 배치에 신4 하수도 타일을 대응시켜 그린다(sewer_scenes.py).
 노토스 미궁·성스러운 미궁 입구는 구4 배치에 신4 미궁 입구 타일을 깐다(labyrinth_scenes.py).
 필딘 채굴소·바로아은광산 갱도·기아광산은 구4 배치와 합성표에 신4 광산 타일을 같은 번호대로 깐다(mine_scenes.py).
+바로아은광산의 자연 동굴 구역(J#141)은 신4 은광산 타일로 새로 짠다(silver_cave.py).
 시공간미궁은 구4 배치에 신4 시공간미궁 타일을 같은 번호대로 깔고 전송 무늬를 얹는다(maze_scenes.py).
 봉인의 땅 돌문 동굴(G#0~G#5)과 유적 안(G#19~G#24)은 구4 배치에 신4 타일을 같은 번호대로 깐다(seal_ruins.py). 봉인의 땅 동굴(J#202)은
 동굴 규칙으로 신4 봉인의 땅 타일을 새로 깐다(seal_cave.py).
@@ -182,6 +183,7 @@ import sophias_road  # noqa: E402
 import newborn_road  # noqa: E402
 import silver_road  # noqa: E402
 import silver_mine  # noqa: E402
+import silver_cave  # noqa: E402
 import shindo_road  # noqa: E402
 import shindo_cart  # noqa: E402
 import stone_rows  # noqa: E402
@@ -4015,7 +4017,7 @@ class Coverage:
 # 장면을 따로 만드는 파일. 이 차례로 팩에 넣는다: 타일셋 488 은 jijiki_road 가 턱 테두리를 더하므로 cave_scenes 뒤, 398 은 sipga_road 가 나무 조각을 더하므로 king_road 뒤, 487 은 golda_road 가 다리와 물을 더하므로 golda_scenes 뒤.
 # 파일마다 SCENES(장면 여럿) 또는 SCENE(하나)과 build(M, O, N, 폴더, 장면들)이 있다.
 PARTS = (ship_scenes, road_scenes, baldk_west, cathedral_scenes, king_road, chiburi_road, ikon_road, korna_road, baroa_road, shindo_road, shindo_cart, taruga_road, boreas_road, sophias_road, newborn_road, ult_road, great_valley, freawood, sanpodo, notos, alte_road, benekia_road, sipga_road, cave_scenes,
-         jijiki_road, aiton_scenes, tolkas_scenes, pregon_scenes, golda_scenes, preop_road, aiton_road, kite_road, silver_road, silver_mine, golda_road, ritos_road, gardenhill_road, bridge_scenes, sewer_scenes, labyrinth_scenes, maze_scenes, mine_scenes, seal_cave, seal_ruins)
+         jijiki_road, aiton_scenes, tolkas_scenes, pregon_scenes, golda_scenes, preop_road, aiton_road, kite_road, silver_road, silver_mine, golda_road, ritos_road, gardenhill_road, bridge_scenes, sewer_scenes, labyrinth_scenes, maze_scenes, mine_scenes, silver_cave, seal_cave, seal_ruins)
 PART_JOBS = 8    # 동시에 만드는 수
 
 

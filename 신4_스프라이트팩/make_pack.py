@@ -185,7 +185,9 @@ POSES = range(16, 24)
 # 걷기 시트에 더 붙이는 자세: 시트 -> 모듈. 엔진은 leader.lua 가 정한 때에만 그린다.
 import douglas_grapple_model
 import elysion_give_model
-MORE_POSES = {'COMMON#59': douglas_grapple_model, 'COMMON#52': elysion_give_model.ERVIN, 'COMMON#64': elysion_give_model.MICHEL}
+import lutis_shy_model
+MORE_POSES = {'COMMON#59': douglas_grapple_model, 'COMMON#52': elysion_give_model.ERVIN, 'COMMON#64': elysion_give_model.MICHEL,
+              'COMMON#62': lutis_shy_model}
 
 
 def pose_lines(tag, n_base):

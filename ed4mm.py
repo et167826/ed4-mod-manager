@@ -233,6 +233,8 @@ class Mod:
         self.quest_map = {x: QUEST_ID_DUMMY for x in qids}     # 검사용 임시 번호 (빌드 때 assign_quests 가 실제 번호로)
         self.items = self.t.get('item', [])         # 새 아이템 (번호는 매니저가 배정, {item:id} = 1바이트)
         self.item_map = {x: ITEM_ID_DUMMY for x in table_ids(self.items)}     # 검사용 임시 번호 (빌드 때 assign_items)
+        self.monsters = self.t.get('monster', [])   # 새 몬스터 (번호는 매니저가 배정, battle.enemies 의 "monster:id")
+        self.monster_map = {x: NewMonster(MONSTER_N) for x in table_ids(self.monsters)}     # 검사용 임시 번호 (빌드 때 assign_monsters)
         # 영구 플래그 이름: when 의 "flag 이름", code·bytes·expect 의 {이름} → 매니저가 배정한 번호 (bind_flags)
         self.flag_names = self.t.get('flags', [])
         self._raw = {a: copy.deepcopy(getattr(self, a)) for a in self.FLAG_ATTRS}
@@ -330,6 +332,11 @@ class Mod:
                 return [self.FLAG_REF.sub(hexval, v) if isinstance(v, str) else sub(v, None, scene) for v in x]
             if isinstance(x, list):
                 return [sub(v, key, scene) for v in x]
+            if isinstance(x, str) and key == 'enemies' and x.startswith('monster:'):
+                n = self.monster_map.get(x[8:])
+                if n is None:
+                    self.flag_errors.add('%s (이 모드 [[monster]] 의 id 가 아님)' % x)
+                return x if n is None else n
             if isinstance(x, str) and key in ('speaker', 'face_obj', 'npc', 'obj') and x.startswith('npc:'):
                 n = npc_no(x[4:], scene)
                 return x if n is None else n
@@ -440,7 +447,7 @@ class Mod:
                   '영구 플래그 %d개': 'Flags: %d', '대사 %d곳 고침': 'Lines edited: %d', '다른 모드 대사 사이에 %d곳 끼움': 'Lines inserted into other mods: %d', '새 조형 %d개': 'New sprites: %d',
                   'NPC 모습 %d곳 바꿈': 'NPC looks changed: %d', '조사 자리 %d곳 추가': 'Examine spots added: %d', '새 레코드 %d개': 'New records: %d',
                   'NPC 자리 %d곳 바꿈': 'NPCs moved: %d', '이름표 %d곳 고침': 'Name tags edited: %d', '지명 %d개 고침': 'Place names edited: %d',
-                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '새 아이템 %d개': 'New items: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
+                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '새 아이템 %d개': 'New items: %d', '새 몬스터 %d종': 'New monsters: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
 
     def summary(self, lang='ko'):
         def t(k):
@@ -469,6 +476,8 @@ class Mod:
             add('새 의뢰 %d개', len(self.quests), ', '.join(str(x.get('title', '?')) for x in self.quests if isinstance(x, dict)))
         if isinstance(self.items, list) and self.items:
             add('새 아이템 %d개', len(self.items), ', '.join(str(x.get('name', '?')) for x in self.items if isinstance(x, dict)))
+        if isinstance(self.monsters, list) and self.monsters:
+            add('새 몬스터 %d종', len(self.monsters), ', '.join(str(x.get('name', x.get('id', '?'))) for x in self.monsters if isinstance(x, dict)))
         if isinstance(self.events, list) and self.events:
             add('도착 이벤트 %d개', len(self.events), ', '.join(str(x.get('id', '?')) for x in self.events if isinstance(x, dict)))
         if self.texts:
@@ -654,6 +663,40 @@ class Mod:
             msgs.append(('오류', '[[item]] 이 너무 많음 (%d개, 최대 %d)' % (len(self.items), len(ITEM_POOL))))
         return msgs
 
+    def validate_monsters(self):
+        msgs = []
+        if not isinstance(self.monsters, list):
+            return [('오류', '[[monster]] 는 표 목록')]
+        seen = set()
+        for k, x in enumerate(self.monsters, 1):
+            who = '[[monster]] %s' % (x.get('id') if isinstance(x, dict) else k)
+            if not isinstance(x, dict):
+                msgs.append(('오류', '%s: 표가 아님' % who))
+                continue
+            for key in x:
+                if key not in ('id', 'base', 'look', 'name', 'note'):
+                    msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
+            q = x.get('id')
+            if not isinstance(q, str) or not FLAG_NAME.match(q):
+                msgs.append(('오류', '%s: id 는 영문·숫자·_ 이름' % who))
+            elif q in seen:
+                msgs.append(('오류', '%s: 같은 id 가 두 번' % who))
+            elif len('%s.%s.name' % (self.id, q)) >= MONSTER_LEN:
+                msgs.append(('오류', '%s: 모드 id 와 id 가 너무 긺' % who))
+            seen.add(q)
+            for key in ('base', 'look'):
+                v = x.get(key)
+                if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v < MONSTER_N:
+                    msgs.append(('오류', '%s: %s 는 원래 몬스터 번호 0~%#x (적_무리_목록.md)' % (who, key, MONSTER_N - 1)))
+            if 'name' in x:
+                try:
+                    nm = x['name'].encode('cp949') if isinstance(x['name'], str) else b''
+                    if not 1 <= len(nm) <= MONSTER_NAME_MAX or any(c < 0x20 for c in nm):
+                        msgs.append(('오류', '%s: name 은 1~%d바이트' % (who, MONSTER_NAME_MAX)))
+                except UnicodeEncodeError as e:
+                    msgs.append(('오류', '%s: 한글 코드(cp949)로 못 쓰는 글자 %s' % (who, e.object[e.start:e.end])))
+        return msgs
+
     def validate_events(self):
         """[[event]] 와 모든 warp 항목 검사: then 이 같은 장면의 이 모드 이벤트인지, 이벤트가 불리는지."""
         msgs = []
@@ -760,7 +803,7 @@ class Mod:
     def validate(self):
         """빌드 전에 알 수 있는 문제: (등급, 메시지) 목록. 등급 = '오류' | '경고'"""
         msgs = []
-        known = {'id', 'name', 'version', 'author', 'game', 'requires', 'conflicts', 'npc', 'tile', 'talk', 'patch', 'text', 'place', 'obj_name', 'npc_pos', 'record', 'sprite', 'npc_sheet', 'page', 'touch', 'flags', 'hook', 'thread', 'quest', 'item', 'event', 'room_enter', 'insert'}
+        known = {'id', 'name', 'version', 'author', 'game', 'requires', 'conflicts', 'npc', 'tile', 'talk', 'patch', 'text', 'place', 'obj_name', 'npc_pos', 'record', 'sprite', 'npc_sheet', 'page', 'touch', 'flags', 'hook', 'thread', 'quest', 'item', 'monster', 'event', 'room_enter', 'insert'}
         for k in self.t:
             if k not in known:
                 msgs.append(('경고', '알 수 없는 항목 "%s" (무시됨)' % k))
@@ -842,6 +885,7 @@ class Mod:
             msgs.append(('오류', 'flags 가 너무 많음 (%d개, 최대 %d)' % (len(fl), len(MOD_FLAG_POOL))))
         msgs += self.validate_quests()
         msgs += self.validate_items()
+        msgs += self.validate_monsters()
         msgs += self.validate_events()
         for x in sorted(self.flag_errors):
             if x.startswith('quest:'):
@@ -850,7 +894,7 @@ class Mod:
             if x.startswith(('local:', 'npc:')):
                 msgs.append(('오류', '%s — local:·npc: 는 scene 이 있는 항목에만, npc: 는 이 모드 [[npc]] 의 id' % x))
                 continue
-            if x.startswith('{'):
+            if x.startswith(('{', 'monster:')):
                 msgs.append(('오류', x))
                 continue
             msgs.append(('오류', '플래그 이름 "%s" 가 flags 에 없음 (when 의 flag %s 또는 code·bytes 의 {%s})' % (x, x, x)))
@@ -1981,6 +2025,7 @@ class Build:
         ok = self.apply_patches(mod) and ok
         ok = self.apply_quests(mod) and ok
         ok = self.apply_items(mod) and ok
+        ok = self.apply_monsters(mod) and ok
         return ok
 
     def apply_quests(self, mod):
@@ -2064,6 +2109,25 @@ class Build:
                 self.note('오류', mod, '새 아이템 %s: 번호를 못 받음' % x.get('id'))
                 return False
             self.__dict__.setdefault('item_new', []).append((mod, x, mod.item_map[x['id']]))
+        return True
+
+    def apply_monsters(self, mod):
+        """[[monster]]: 마지막 원래 몬스터(DATA12 #392, 64바이트) 뒤에 128바이트씩 — 64바이트 기록 + 이름의 글 키.
+        자리 = 번호 - 67. Lantern 만 읽음 (원본 엔진의 번호표 ds:0x2492 는 67칸이 끝)."""
+        for x in mod.monsters if isinstance(mod.monsters, list) else []:
+            if not self.lantern:
+                self.note('오류', mod, '새 몬스터 %s: Lantern 빌드에서만 쓸 수 있음' % x['id'])
+                return False
+            if x['id'] not in getattr(mod, 'monster_bound', ()):
+                self.note('오류', mod, '새 몬스터 %s: 번호를 못 받음' % x['id'])
+                return False
+            recs = self.archive(MONSTER_REC[0])[1]
+            base, look = (recs[MONSTER_REC[1] + x[k]][:MONSTER_LEN] for k in ('base', 'look'))
+            name = x['name'].encode('cp949').ljust(MONSTER_LEN - 0x2e, b'\0') if 'name' in x else look[0x2e:]
+            key = '%s.%s.name' % (mod.id, x['id']) if 'name' in x else 'mon.%d' % x['look']
+            n = mod.monster_map[x['id']]
+            self.__dict__.setdefault('monster_new', {})[n] = base[:0x26] + look[0x26:0x2e] + name + key.encode('ascii').ljust(MONSTER_LEN, b'\0')
+            self.note('정보', mod, '새 몬스터 %s = 번호 %#x' % (x['id'], n))
         return True
 
     def item_table(self):
@@ -2903,6 +2967,11 @@ class Build:
             if len(xd) > sub_max:
                 self.note('오류', None, '%s#%d 에서 나눈 새 레코드 #%d 크기 %d바이트 — 원본 최대(%d) 초과' % (key[0], key[1], xi, len(xd), SUB_MAX))
             self.extra[f][xi] = (self.extra[f][xi][0], compress_mode0(xd))
+        new = getattr(self, 'monster_new', {})
+        if new:
+            f, i = MONSTER_REC[0], MONSTER_REC[1] + MONSTER_N - 1
+            changed.setdefault(f, {})[i] = bytes(self.archive(f)[1][i][:MONSTER_LEN]) + b''.join(
+                new.get(n, bytes(2 * MONSTER_LEN)) for n in range(MONSTER_N, max(new) + 1))
         for f in self.extra:
             changed.setdefault(f, {})
         for f, recs in changed.items():
@@ -2948,6 +3017,8 @@ def needed_files(mods):
                 need.add(file_key(str(x.get('file', ''))))
             except ValueError:
                 pass
+        if m.monsters:
+            need.add(MONSTER_REC[0])
         if m.items:
             need |= {ITEM_REC[0], ITEM_DESC_REC[0]}
         for p in m.patches:
@@ -3140,7 +3211,7 @@ def battle_parts(b):
     en = b.get('enemies')
     if not (isinstance(en, list) and 1 <= len(en) <= 4 and all(isinstance(p, list) and len(p) == 2 and all(isinstance(v, int) and not isinstance(v, bool) for v in p) for p in en)):
         raise ValueError('battle.enemies 는 [마리 수, 몬스터 번호] 1~4개 (적_무리_목록.md)')
-    if any(not 1 <= c <= 8 or not 0 <= m < MONSTER_N for c, m in en) or sum(c for c, _ in en) > 8:
+    if any(not 1 <= c <= 8 or not (isinstance(m, NewMonster) or 0 <= m < MONSTER_N) for c, m in en) or sum(c for c, _ in en) > 8:
         raise ValueError('battle.enemies: 마리 수 1~8·합 8 이하, 몬스터 번호 0~0x%x' % (MONSTER_N - 1))
     # op 30 obj: 적 하나마다 obj 부터 이어진 오브젝트 하나씩을 그 자리·플래그째 전투 유닛으로 옮기고 그 오브젝트를 숨김(cs:12f9).
     # 그래서 적 수만큼 이어진 오브젝트가 있어야 함 (원본 J#114 박쥐 8 = 오브젝트 10~17). 주인공(0)이면 주인공이 숨은 채 남고,
@@ -3160,6 +3231,12 @@ def battle_parts(b):
 
 
 MONSTER_N = 67          # DATA12 레코드 326~392 (64바이트, 이름 +46)
+MONSTER_REC = ('DATA12', 326)
+MONSTER_LEN, MONSTER_NAME_MAX = 0x40, 17
+
+
+class NewMonster(int):
+    """[[monster]] 의 번호 — battle_parts 가 직접 적은 번호와 가려냄."""
 
 
 def battle_items(b, k, after_text):
@@ -3526,6 +3603,37 @@ def assign_items(vanilla_dir, mods, b=None):
             b.note('정보', m, '아이템 번호: %s' % ', '.join('%s=%#x' % kv for kv in imap.items()))
 
 
+def monster_registry(folder):
+    """설치기록.json 의 새 몬스터 번호 배정 {모드 id: {id: 번호}}."""
+    p = os.path.join(folder, '설치기록.json')
+    if os.path.exists(p):
+        try:
+            return json.load(open(p, encoding='utf-8')).get('monsters', {})
+        except (ValueError, OSError):
+            pass
+    return {}
+
+
+def assign_monsters(vanilla_dir, mods, b=None):
+    """새 몬스터 번호 배정: 아이템처럼 설치기록에 있으면 그대로(몬스터 도감에 번호가 남음), 새 id 는 67 부터 안 쓴 앞 번호."""
+    reg = monster_registry(vanilla_dir)
+    taken = {n for mp in reg.values() for n in mp.values()}
+    for m in mods:
+        mmap = {}
+        for x in table_ids(m.monsters):
+            n = reg.get(m.id, {}).get(x)
+            if n is None:
+                n = next((n for n in range(MONSTER_N, 0x100) if n not in taken), None)
+            if n is None:
+                if b:
+                    b.note('오류', m, '새 몬스터 번호가 모자람')
+                break
+            mmap[x] = NewMonster(n)
+            taken.add(n)
+        m.monster_map = mmap
+        m.monster_bound = set(mmap)
+
+
 def page_text(pg):
     """대사 쪽(줄 목록·대사 표)의 글을 한 줄로. 대사가 아니면 None."""
     lines = pg.get('lines') if isinstance(pg, dict) else pg
@@ -3643,6 +3751,7 @@ def _build(vanilla_dir, mods, page_scenes, text_choice=None, split=None, lantern
     splice_inserts(mods, b)
     assign_quests(vanilla_dir, mods, b)
     assign_items(vanilla_dir, mods, b)
+    assign_monsters(vanilla_dir, mods, b)
     assign_flags(vanilla_dir, mods, b)
     ids = {m.id for m in mods}
     for m in mods:
@@ -3751,6 +3860,8 @@ class Installer:
         for m in mods:
             if getattr(m, 'item_bound', None):
                 items.setdefault(m.id, {}).update({x: m.item_map[x] for x in m.item_bound})
+            if getattr(m, 'monster_bound', None):
+                st.setdefault('monsters', {}).setdefault(m.id, {}).update({x: int(m.monster_map[x]) for x in m.monster_bound})
         self.save_state(st)
 
     def restore(self):

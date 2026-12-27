@@ -2348,7 +2348,7 @@ class Build:
                 frame = n['frame']
                 try:
                     if 'frames' in n:
-                        frame += 8 * s.sheet_bank(self.rid_of(mod, n['frames'])[0], 1, which=1)
+                        frame += 8 * s.sheet_bank(self.rid_of(mod, n['frames'])[0], n.get('frames_count', 1), which=1)
                     rid, cnt = self.rid_of(mod, n['sheet'])
                     bank = s.sheet_bank(rid, n.get('sheet_count', cnt))
                 except (LookupError, AssertionError) as e:

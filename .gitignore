@@ -1,0 +1,9 @@
+# 매니저 파일만 올림 (설정·원본 백업은 제외)
+*
+!.gitignore
+!README.md
+!ed4mm.py
+!ed4mm_gui.py
+!ed4lib.py
+!ed4pack.py
+!ed4scene.py

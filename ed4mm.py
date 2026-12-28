@@ -247,7 +247,7 @@ class Mod:
         self.readme = open(readme, encoding='utf-8').read() if os.path.exists(readme) else ''
 
     FLAG_ATTRS = ('npcs', 'tiles', 'talks', 'patches', 'texts', 'places', 'objnames', 'npcpos', 'records', 'sprites', 'npcsheets', 'touches', 'hooks', 'threads', 'events')
-    FLAG_REF = re.compile(r'\{(local:|npc:|npcaddr:|npcmem:|quest:|questval:|item:)?([A-Za-z_][A-Za-z0-9_]*)(?:\+(0x[0-9a-fA-F]+|\d+))?\}')
+    FLAG_REF = re.compile(r'\{(local:|npc:|npcaddr:|npcmem:|quest(?:val)?:(?:[\w.-]+/)?|item:)?([A-Za-z_][A-Za-z0-9_]*)(?:\+(0x[0-9a-fA-F]+|\d+))?\}')
     FLAG_WHEN = re.compile(r'\bflag\s+(local:|npc:)?([A-Za-z_][A-Za-z0-9_]*)')
     LOCAL_DUMMY = 0x27
 
@@ -293,12 +293,15 @@ class Mod:
 
             def hexval(m):
                 kind, off = m.group(1), m.group(3)
-                if kind in ('quest:', 'questval:'):      # quest: = 명령 인자 1바이트 (61·6a·7b 69), questval: = 식 수 값 (비교 등)
-                    n = getattr(self, 'quest_map', {}).get(m.group(2))
+                if kind and kind.startswith('quest'):    # quest: = 명령 인자 1바이트 (61·6a·7b 69), questval: = 식 수 값 (비교 등). 모드 id/id = 다른 모드의 의뢰
+                    kind, other = kind.split(':')
+                    n = getattr(self, 'quest_map', {}).get(other + m.group(2))
+                    if n is None and other and not hasattr(self, 'quest_bound'):
+                        n = QUEST_ID_DUMMY      # 혼자 검사할 때는 다른 모드를 모름
                     if n is None or off:
-                        self.flag_errors.add('quest:%s (이 모드 [[quest]] 의 id 가 아님%s)' % (m.group(2), ', +오프셋 못 씀' if off else ''))
+                        self.flag_errors.add('quest:%s%s (%s [[quest]] 의 id 가 아님%s)' % (other, m.group(2), '켜 둔 모드' if other else '이 모드', ', +오프셋 못 씀' if off else ''))
                         return m.group(0)
-                    return '%02x' % n if kind == 'quest:' else expr_val(n).hex(' ')
+                    return '%02x' % n if kind == 'quest' else expr_val(n).hex(' ')
                 if kind == 'item:':
                     n = getattr(self, 'item_map', {}).get(m.group(2))
                     if n is None or off:
@@ -3613,6 +3616,27 @@ def assign_quests(vanilla_dir, mods, b=None):
         m.quest_bound = set(qmap)
         if b and qmap:
             b.note('정보', m, '의뢰 번호: %s' % ', '.join('%s=%#x' % (x, qmap[x]) for x in ids if x in qmap))
+    other = {'%s/%s' % (m.id, x): n for m in mods for x, n in m.quest_map.items()}      # 다른 모드의 의뢰는 "모드 id/id"
+    for m in mods:
+        m.quest_map = dict(other, **{x: m.quest_map[x] for x in m.quest_bound})
+        for f in ('acts.tsv', 'flow.tsv') if b else ():
+            p = os.path.join(m.folder, 'lang', f)
+            for x in sorted(set(quest_names(f, open(p, encoding='utf-8-sig').read()))) if os.path.exists(p) else ():
+                if x not in m.quest_map:
+                    b.note('오류', m, 'lang\\%s: 의뢰 %s 가 없음 (그 모드가 켜져 있지 않거나 id 가 틀림)' % (f, x))
+
+
+QUEST_NAME = {'acts.tsv': re.compile(r'(?<= job )([A-Za-z][\w./-]*)(?=,\d)'), 'flow.tsv': re.compile(r'\{quest:([\w./-]+)\}')}
+
+
+def quest_names(f, text):
+    """lang 표(acts.tsv 의 "job 이름,상태", flow.tsv 의 {quest:이름})에 적힌 의뢰 이름들."""
+    return QUEST_NAME[f].findall(text)
+
+
+def quest_numbers(f, text, num):
+    """그 이름을 번호로 (acts 는 십진수, flow 는 16진 한 바이트)."""
+    return QUEST_NAME[f].sub(lambda m: m[0] if m[1] not in num else str(num[m[1]]) if f == 'acts.tsv' else '%02x' % num[m[1]], text)
 
 
 def item_registry(folder):
@@ -3954,10 +3978,10 @@ def copy_langs(mods, out):
             if f == 'flow.tsv':                      # 원래 대본에 거는 조건 (Lantern lua/flow.lua): 모드의 플래그 이름을 번호로
                 num = m._binding[0]
                 for r in got:
-                    r['text'] = re.sub(r'\b(flag|set) ([A-Za-z_]\w*)', lambda x: '%s %s' % (x[1], num.get(x[2], x[2])), r['text'])
+                    r['text'] = quest_numbers(f, re.sub(r'\b(flag|set) ([A-Za-z_]\w*)', lambda x: '%s %s' % (x[1], num.get(x[2], x[2])), r['text']), m.quest_map)
             if f == 'acts.tsv':
                 for r in got:
-                    r['text'] = act_marks(r['id'], r['text'], m.act_warps)
+                    r['text'] = quest_numbers(f, act_marks(r['id'], r['text'], m.act_warps), m.quest_map)
             LC.write_tsv(os.path.join(dst, f), ['id', 'text'], got)
         ids.append(m.id)
     if ids:

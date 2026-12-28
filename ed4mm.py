@@ -3909,6 +3909,10 @@ def copy_langs(mods, out):
         for f in files:
             have = LC.read_tsv(os.path.join(src, f))
             got = (rows.get(m.id, []) if f == 'ko.tsv' else []) + [dict(id=r.get('id', ''), text=r.get('text', '')) for r in have]
+            if f == 'flow.tsv':                      # 원래 대본에 거는 조건 (Lantern lua/flow.lua): 모드의 플래그 이름을 번호로
+                num = m._binding[0]
+                for r in got:
+                    r['text'] = re.sub(r'\b(flag|set) ([A-Za-z_]\w*)', lambda x: '%s %s' % (x[1], num.get(x[2], x[2])), r['text'])
             LC.write_tsv(os.path.join(dst, f), ['id', 'text'], got)
         ids.append(m.id)
     if ids:

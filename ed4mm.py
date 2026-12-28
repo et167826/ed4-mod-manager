@@ -393,6 +393,9 @@ class Mod:
                         if ins:                            # [[insert]] 로 끼운 쪽: 끼운 모드의 키
                             v['lines'][-1] += '\x0c' + ins
                             return
+                        if ek and v is not x and isinstance(v.get('key'), str) and v.get('lines'):     # 쪽에 적은 key: 차례와 상관없는 번호
+                            v['lines'][-1] += '\x0c%s.%s.%s.1' % (self.id, ek, v['key'])
+                            return
                         for k2 in list(v):
                             w = v[k2]
                             if k2 == 'lines' and isinstance(w, list):

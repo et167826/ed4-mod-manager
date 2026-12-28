@@ -1148,7 +1148,7 @@ def enc_pages(obj, pages, head=False):
     for pg in pages:
         if isinstance(pg, dict):
             for k in pg:
-                if k not in ('speaker', 'face', 'face_obj', 'lines', 'code'):
+                if k not in ('speaker', 'face', 'face_obj', 'lines', 'code', 'key'):
                     raise ValueError('pages 항목에 모르는 키 "%s" (speaker, face, face_obj, code, lines)' % k)
             if 'code' in pg:          # 엔진 스크립트 바이트 그대로 (그 자리에 실행). 텍스트를 끊고 넣음
                 flush()

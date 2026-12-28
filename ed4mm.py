@@ -927,12 +927,14 @@ class Mod:
             for k in ('scene', 'expect', 'pages'):
                 if k not in n:
                     msgs.append(('오류', '대사 덧붙이기 %s: %s 없음' % (who, k)))
-            if 'obj' not in n:      # 장면 레코드 어디서든 expect 대사 뒤에 끼움: 첫 쪽에 화자 필요, after 만
+            if 'at' in n and not (isinstance(n['at'], int) and n['at'] >= 0):
+                msgs.append(('오류', '대사 덧붙이기 %s: at 은 대사의 원본 자리(숫자)' % who))
+            if 'obj' not in n:      # 장면 레코드 어디서든 expect 대사를 찾음: 뒤·앞에 끼우면 첫 쪽에 화자 필요, 대신 대사는 원래 화자 그대로
                 pg0 = (n.get('pages') or [None])[0]
-                if not (isinstance(pg0, dict) and 'speaker' in pg0):
+                if n.get('mode') != 'replace' and not (isinstance(pg0, dict) and 'speaker' in pg0):
                     msgs.append(('오류', '대사 덧붙이기 %s: obj 가 없으면 첫 쪽에 speaker 필요' % who))
-                if n.get('mode', 'after') not in ('after', 'before'):
-                    msgs.append(('오류', '대사 덧붙이기 %s: obj 가 없으면 mode = "after"·"before" 만' % who))
+                if n.get('mode', 'after') not in ('after', 'before', 'replace'):
+                    msgs.append(('오류', '대사 덧붙이기 %s: obj 가 없으면 mode = "after"·"before"·"replace" 만' % who))
             msgs += self._cond_check('대사 덧붙이기 %s' % who, n)
             if n.get('mode', 'after') not in ('after', 'before', 'repeat', 'replace'):
                 msgs.append(('오류', '대사 덧붙이기 %s: mode 는 "after"(뒤에 덧붙임), "before"(앞에 끼움), "repeat"(두 번째부터 대신), "replace"(조건이 맞으면 대신)' % who))
@@ -958,7 +960,7 @@ class Mod:
                 n.get('expect', '').encode('cp949')
             except (ValueError, UnicodeEncodeError) as e:
                 msgs.append(('오류', '대사 덧붙이기 %s: %s' % (who, e)))
-            if len(n.get('expect', '').encode('cp949', 'replace')) < 4:
+            if 'at' not in n and len(n.get('expect', '').encode('cp949', 'replace')) < 4:
                 msgs.append(('오류', '대사 덧붙이기 %s: expect 가 너무 짧음 (한글 2자 이상)' % who))
         for n, x in enumerate(self.texts, 1):
             who = '대사 고침 %d' % n
@@ -2408,7 +2410,8 @@ class Build:
             obj = n.get('obj')
             if key in self.split_x:
                 ex = n['expect'].encode('cp949')
-                _, s = self.route_sub(key, s, lambda e: bool(e.find_text(obj if e.scene else None, ex)))
+                _, s = self.route_sub(key, s, lambda e: bool(e.find_text(obj if e.scene else None, ex)) if 'at' not in n else
+                                      any(h[0] == n['at'] for h in e.find_text(None, ex)) or n['at'] in getattr(e, 'talk_patches', {}))
             where = '%s %d번' % (n['scene'], obj) if obj else '%s 장면 이벤트' % n['scene']
             if not s.scene and not s.movable:
                 why = '읽는 방식을 모르는 레코드'
@@ -2423,17 +2426,17 @@ class Build:
             cond = when_expr(n['when']) if n.get('when') else b''
             try:
                 if mode == 'after':
-                    start, nth = s.append_talk(obj, n['expect'].encode('cp949'), talk_code(talk_obj(n), n['pages'], cond))
+                    start, nth = s.append_talk(obj, n['expect'].encode('cp949'), talk_code(talk_obj(n), n['pages'], cond), at=n.get('at'))
                 elif mode == 'before':
-                    start, nth = s.append_talk(obj, n['expect'].encode('cp949'), before=before_code(talk_obj(n), n['pages'], cond))
+                    start, nth = s.append_talk(obj, n['expect'].encode('cp949'), before=before_code(talk_obj(n), n['pages'], cond), at=n.get('at'))
                 elif talk_hooky(n['pages']):
                     # fn(놓일 위치) — 라벨 점프가 있어 블록은 장면에, 대사 덩어리만 대사 페이지로 (장면이 페이지를 쓸 때). 끝 처리는 모드가 (10 00 등)
                     fn = self.hooky_fn(mod, key, s, n['pages'], where, fresh=obj)
-                    start, nth = s.append_talk(obj, n['expect'].encode('cp949'), instead=(fn, cond))
+                    start, nth = s.append_talk(obj, n['expect'].encode('cp949'), instead=(fn, cond), at=n.get('at'))
                 else:
                     start, nth = s.append_talk(obj, n['expect'].encode('cp949'), instead=(enc_pages(obj, n['pages']), cond),
                                                repeat=(mode == 'repeat'),
-                                               again=enc_pages(obj, n['pages_repeat']) if n.get('pages_repeat') else None)
+                                               again=enc_pages(obj, n['pages_repeat']) if n.get('pages_repeat') else None, at=n.get('at'))
             except LookupError as e:
                 self.note('오류', mod, '대사 덧붙이기 %s: %s (바닐라가 아니거나 앞 모드가 그 대사를 바꿈)' % (where, e))
                 ok = False
@@ -2447,10 +2450,10 @@ class Build:
                 self.mark(key, mod, '대사 앞에 끼우기')
                 continue
             if obj is None:
-                self.note('정보', mod, '대사 덧붙이기 %s: "%s" 뒤%s' % (where, n['expect'], ' [%s]' % n['when'] if n.get('when') else ''))
+                self.note('정보', mod, '대사 덧붙이기 %s: "%s" %s%s' % (where, n['expect'], '대신' if mode == 'replace' else '뒤', ' [%s]' % n['when'] if n.get('when') else ''))
                 if nth > 1:
                     self.note('알림', mod, '%s 의 같은 대사("%s")를 여러 항목이 고침 — 덧붙임은 순서대로' % (where, n['expect']))
-                if not s.speaker_reset_after(start):
+                if mode == 'after' and not s.speaker_reset_after(start):
                     self.note('경고', mod, '대사 덧붙이기 %s "%s": 뒤 원래 흐름이 화자를 다시 정하지 않고 다음 텍스트로 감 — 끼운 대사 마지막 화자로 나옴, 마지막 쪽에 원래 화자를 speaker 로 둘 것' % (where, n['expect']))
                 self.mark(key, mod, '장면 이벤트 대사 덧붙이기')
                 continue

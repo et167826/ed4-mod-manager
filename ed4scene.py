@@ -814,8 +814,8 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
                 break
         return bytes(d[p:s])
 
-    def append_talk(self, obj, expect, code=None, instead=None, repeat=False, again=None, before=None):
-        """expect 가 든 대사(텍스트 명령 0f..00)를 고친다.
+    def append_talk(self, obj, expect, code=None, instead=None, repeat=False, again=None, before=None, at=None):
+        """expect 가 든 대사(텍스트 명령 0f..00)를 고친다. at = 그 대사의 원본 자리(주면 찾지 않고 그 대사, expect 는 확인만).
         code    = 그 대사 바로 뒤에 덧붙일 코드 함수(시작 오프셋 -> 바이트, talk_code 참고)
         instead = (텍스트 바이트, 조건 식 바이트 또는 b'') : 조건이 맞으면 원래 대사 대신 이것 (mode = "replace")
         repeat  = True 이면 instead 는 "같은 장면에서 두 번째로 올 때" 조건이 더해짐 (장면 임시 플래그, mode = "repeat")
@@ -830,10 +830,11 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
         for s, tp in self.talk_patches.items():
             tc = self.text_changes.get(s, {})
             names = flat(tp['orig']) + b'|' + flat(tc.get('orig', b'')) + b'|' + flat(tc.get('cur', b''))
-            if expect.replace(b'\n', b' ') in names and s in range(*self.region(obj)):
+            if s == at if at is not None else expect.replace(b'\n', b' ') in names and s in range(*self.region(obj)):
                 key = s
         if key is None:
-            hits = self.find_text(obj, expect)
+            hits = self.find_text(obj, expect) if at is None else [h for h in find_texts(self.d, expect) if h[0] == at and at not in self.text_changes] or \
+                ([(at, None)] if at in self.text_changes else [])
             if not hits:
                 raise LookupError('원래 대사에서 "%s"를 못 찾음' % expect.decode('cp949', 'replace'))
             if len(hits) > 1:

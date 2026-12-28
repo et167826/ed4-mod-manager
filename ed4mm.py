@@ -47,7 +47,7 @@ SPRITE_SLOT = 2048             # 시트 슬롯(뱅크) 하나 = 16타일 × 128�
 # 바닐라 스크립트가 쓰는 덩어리는 0x000·0x400·0x600·0x800·0xa00·0xc00·0xd00·0xe00(~0xe1e). ds:0x610 부터는 엔진 변수라
 # 플래그는 0xeff 까지. 0xe40~0xeff(ds:0x5f8~0x60f)는 바닐라 스크립트의 플래그 검사·세우기·메모리 읽기가 없고 세이브 42개 모두 0.
 # 0x100~0x3ff(ds:0x450~0x4af)도 비어 있음: 조건 검사(01 <플래그> 61 …)가 하나도 없고, 세이브 41개에서 비트가 하나도 안 섬,
-# 엔진의 그 바이트 직접 참조 없음 (0x500·0x700·0x900·0xb00 덩어리도 같은 결과지만 아직 안 씀).
+# 엔진의 그 바이트 직접 참조 없음 (0x500·0x700·0x900·0xb00 덩어리도 같은 결과: Lantern 의 새 의뢰 상태가 씀, QUEST_POOL_LANTERN).
 MOD_FLAG_POOL = list(range(0xe40, 0xe80)) + list(range(0x100, 0x3f8))     # 0xe80~0xeff(ds:0x600~0x60f)는 새 의뢰 상태 칸 (QUEST_EXT)
 # 0x3f8~0x3ff(ds:0x4af) 한 바이트는 장면 이동 표시(WARP_MARK): 옮기기 전에 번호를 넣고, 도착 장면 초기화가 그 번호면 자리를 바꾸고,
 # 장면 스레드가 지운 뒤 이벤트를 부름. 장면을 불러도 지워지지 않는 칸이어야 함 (임시 플래그·신호 ds:0x430~0x435 는 cs:c3e3 이 지움).
@@ -58,6 +58,10 @@ MOD_FLAG_POOL = list(range(0xe40, 0xe80)) + list(range(0x100, 0x3f8))     # 0xe8
 # 0x80 이상의 상태는 엔진 패치(QUEST_EXT_PATCH)가 ds:0x5c0+q/2 (0x8e~0x9f → 0x607~0x60f)로 돌림.
 QUEST_REC = ('DATA12', 9)
 QUEST_POOL = [0x7e, 0x7f] + list(range(0x8e, 0xa0))
+# Lantern 빌드에서만 더 쓰는 번호. 상태와 아이템 비트를 바닐라 스크립트가 안 쓰는 플래그 덩어리 0x500·0x700·0x900·0xb00
+# (ds:0x4d0·0x510·0x550·0x590 부터 32바이트씩)에 둠 (엔진 lua/vm.lua job_addr). DOS 판에서는 못 씀.
+QUEST_POOL_LANTERN = list(range(0x80, 0x8e)) + list(range(0xa0, 0xe7))
+LANTERN_MADE = 'lantern-scenario-editor'   # mod.toml made_with: Lantern 에서만 쓰는 모드 (시나리오 에디터)
 QUEST_MAX = TILESET_LEN         # 올라가는 자리 = 타일셋 세그먼트
 QUEST_LIMITS = (16, 32, 32, 3)  # 바닐라 최대: 제목, 부제, 설명 한 줄 바이트, 설명 줄 수
 QUEST_ITEMS_MAX = 8             # 아이템 비트 1바이트
@@ -610,8 +614,9 @@ class Mod:
                 msgs.append(('오류', '%s: items 는 아이템 번호(1~255) 목록' % who))
             elif len(it) > QUEST_ITEMS_MAX:
                 msgs.append(('오류', '%s: items 는 %d개까지' % (who, QUEST_ITEMS_MAX)))
-        if len(self.quests) > len(QUEST_POOL):
-            msgs.append(('오류', '[[quest]] 가 너무 많음 (%d개, 최대 %d)' % (len(self.quests), len(QUEST_POOL))))
+        most = len(QUEST_POOL) + len(QUEST_POOL_LANTERN)
+        if len(self.quests) > most:
+            msgs.append(('오류', '[[quest]] 가 너무 많음 (%d개, 최대 %d)' % (len(self.quests), most)))
         return msgs
 
     def validate_items(self):
@@ -2092,8 +2097,9 @@ class Build:
             self.note('정보', m, '새 의뢰 %s = 번호 %#x "%s" 보수 %d%s' % (x['id'], q, x['title'], x.get('reward', 0),
                       ', 아이템 %s' % ' '.join('%#x' % v for v in it) if it else ''))
         new = b''.join(struct.pack('<4H', *e) for e in head) + bytes(body)
-        if len(new) > QUEST_MAX:
-            self.note('오류', None, '의뢰표 %d바이트 — 올라갈 자리(%d) 초과' % (len(new), QUEST_MAX))
+        most = 0xffff if self.lantern else QUEST_MAX
+        if len(new) > most:
+            self.note('오류', None, '의뢰표 %d바이트 — 올라갈 자리(%d) 초과' % (len(new), most))
             return
         self.work[(f, i)] = bytearray(new)
         for m in {id(m): m for m, _, _ in adds}.values():
@@ -3594,21 +3600,27 @@ def quest_registry(folder):
 
 
 def assign_quests(vanilla_dir, mods, b=None):
-    """새 의뢰 번호 배정: 설치기록에 있으면 그대로(세이브 호환), 새 id 는 QUEST_POOL 에서 아무도(꺼진 모드 포함) 안 쓴 앞 번호."""
+    """새 의뢰 번호 배정: 설치기록에 있으면 그대로(세이브 호환), 새 id 는 아무도(꺼진 모드 포함) 안 쓴 앞 번호.
+    Lantern 빌드는 QUEST_POOL_LANTERN 도 씀: Lantern 에서만 쓰는 모드는 그 번호부터, 다른 모드는 QUEST_POOL 이 다 찬 뒤에."""
     reg = quest_registry(vanilla_dir)
     taken = {n for mp in reg.values() for n in mp.values()}
     for m in mods:
         ids = [x.get('id') for x in m.quests if isinstance(x, dict) and isinstance(x.get('id'), str)] if isinstance(m.quests, list) else []
         old = reg.get(m.id, {})
         qmap = {}
+        pool = QUEST_POOL
+        if b and b.lantern:
+            pool = QUEST_POOL_LANTERN + QUEST_POOL if m.t.get('made_with') == LANTERN_MADE else QUEST_POOL + QUEST_POOL_LANTERN
         for x in ids:
             if x in old:
                 qmap[x] = old[x]
+                if b and not b.lantern and old[x] in QUEST_POOL_LANTERN:
+                    b.note('오류', m, '새 의뢰 %s: 번호 %#x 는 Lantern 에서만 쓸 수 있음' % (x, old[x]))
                 continue
-            n = next((n for n in QUEST_POOL if n not in taken), None)
+            n = next((n for n in pool if n not in taken), None)
             if n is None:
                 if b:
-                    b.note('오류', m, '새 의뢰 번호가 모자람 (%d개까지)' % len(QUEST_POOL))
+                    b.note('오류', m, '새 의뢰 번호가 모자람 (%d개까지)' % len(pool))
                 break
             qmap[x] = n
             taken.add(n)

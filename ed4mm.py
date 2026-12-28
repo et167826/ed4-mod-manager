@@ -228,6 +228,7 @@ class Mod:
             self.threads = self.threads + [dict(x, _enter=True) if isinstance(x, dict) else x for x in ent]
         self.inserts = self.t.get('insert', [])     # 다른 모드 항목의 대사 사이에 끼우기 (splice_inserts)
         self.events = self.t.get('event', [])       # 장면 이동(warp) 뒤 도착 장면에서 바로 도는 이벤트
+        self.act_warps = act_warps(folder)          # 대사 사이의 장면 이동 (lang\acts.tsv 의 warp, Lantern 전용)
         self.quests = self.t.get('quest', [])       # 새 알선소 의뢰 (번호는 매니저가 배정, {quest:id} = 1바이트)
         qids = [x.get('id') for x in self.quests if isinstance(x, dict) and isinstance(x.get('id'), str)] if isinstance(self.quests, list) else []
         self.quest_map = {x: QUEST_ID_DUMMY for x in qids}     # 검사용 임시 번호 (빌드 때 assign_quests 가 실제 번호로)
@@ -752,6 +753,8 @@ class Mod:
         for n in self.events:
             if isinstance(n, dict):
                 warps += [('[[event]] %s' % n.get('id'), w) for w in page_warps(n.get('pages'))]
+        lit = {w.get('then') for _, w in self.act_warps}         # Lantern 이 첫 대사 앞에서 스스로 밝힘 (lua/acts.lua)
+        warps += [('대사 사이의 장면 이동 %s' % k, w) for k, w in self.act_warps]
         used = set()
         for who, w in warps:
             try:
@@ -772,7 +775,7 @@ class Mod:
             else:
                 ev = next(x for x in self.events if isinstance(x, dict) and x.get('id') == q)
                 code = ' '.join(pg.lower() for pg in ev.get('pages', []) if isinstance(pg, str))
-                if not re.search(r'(^|\s)54\s+04(\s|$)', code) and not page_warps(ev.get('pages')):
+                if q not in lit and not re.search(r'(^|\s)54\s+04(\s|$)', code) and not page_warps(ev.get('pages')):
                     msgs.append(('경고', '[[event]] %s: 화면이 어두운 채로 시작하는데 54 04 19 (밝히기)가 안 보임 — 화면이 계속 어두울 수 있음' % q))
         return msgs
 
@@ -2498,22 +2501,23 @@ class Build:
     def prep_warps(self, mod):
         """이 모드의 warp 항목마다 표시 번호(빌드 전체에서 1부터 하나씩)를 w['_k'] 에 매기고 도착 장면별로 모아 둠 (mod._arrivals)."""
         mod._arrivals = {}
+        warps = [w for _, w in mod.act_warps] if self.lantern else []
         for attr in ('talks', 'touches', 'hooks', 'events'):
             for n in getattr(mod, attr, None) or []:
-                if not isinstance(n, dict):
-                    continue
-                for w in page_warps(n.get('body' if attr == 'hooks' else 'pages')):
-                    try:
-                        key, x, y, z, d, ent, then = warp_parts(w)
-                    except ValueError:
-                        continue        # 검사에서 보고
-                    k = self.__dict__.get('warp_next', 1)
-                    if k > 0xff:
-                        self.note('오류', mod, '장면 이동(warp)이 모든 모드 합쳐 255개를 넘음')
-                        return False
-                    self.warp_next = k + 1
-                    w['_k'] = k
-                    mod._arrivals.setdefault(key, []).append(dict(k=k, x=x, y=y, z=z, face=d, ent=ent, then=then, given='entrance' in w))
+                if isinstance(n, dict):
+                    warps += page_warps(n.get('body' if attr == 'hooks' else 'pages'))
+        for w in warps:
+            try:
+                key, x, y, z, d, ent, then = warp_parts(w)
+            except ValueError:
+                continue        # 검사에서 보고
+            k = self.__dict__.get('warp_next', 1)
+            if k > 0xff:
+                self.note('오류', mod, '장면 이동(warp)이 모든 모드 합쳐 255개를 넘음')
+                return False
+            self.warp_next = k + 1
+            w['_k'] = k
+            mod._arrivals.setdefault(key, []).append(dict(k=k, x=x, y=y, z=z, face=d, ent=ent, then=then, given='entrance' in w, room=w.get('room')))
         return True
 
     def apply_events(self, mod):
@@ -2567,9 +2571,9 @@ class Build:
                     cy = min(max(a['y'] - 11, mny), mxy)
                     asg += mem_assign(0x2000, cy << 8 | cx) + mem_assign(0x2002, mxx << 8 | mnx) + mem_assign(0x2004, mxy << 8 | mny)
                 else:
-                    asg += mem_assign(0x2006, struct.unpack_from('<H', rec, 0)[0]) + mem_assign(0x2002, 0) + mem_assign(0x2004, 0)
-                    if not a['given']:
-                        self.note('경고', mod, '%s: 방 단위 장면이라 화면은 입구 %d 의 방을 보여 줌 — 도착 자리와 같은 방의 입구를 entrance 로 적어 주세요' % (where, a['ent']))
+                    asg += mem_assign(0x2006, a['room'][1] << 8 | a['room'][0] if a['room'] else struct.unpack_from('<H', rec, 0)[0]) + mem_assign(0x2002, 0) + mem_assign(0x2004, 0)
+                    if not a['given'] and not a['room']:
+                        self.note('경고', mod, '%s: 방 단위 장면이라 화면은 입구 %d 의 방을 보여 줌 — 도착 자리와 같은 방의 입구를 entrance 로 적거나 room = [방 x, 방 y] 를 적어 주세요' % (where, a['ent']))
                 tail = b''
                 if a['then']:
                     ev = ev_at.get(a['then'])
@@ -3156,7 +3160,7 @@ def warp_parts(w):
     if not isinstance(w, dict):
         raise ValueError('warp 은 { scene = "A#15", pos = [x, y], z = 4, face = "아래", then = "이벤트 id" }')
     for k in w:
-        if k not in ('scene', 'pos', 'z', 'face', 'entrance', 'then', 'code', 'note', '_k'):
+        if k not in ('scene', 'pos', 'z', 'face', 'entrance', 'room', 'then', 'code', 'note', '_k'):
             raise ValueError('warp 에 알 수 없는 항목 "%s"' % k)
     key = scene_key(w.get('scene'))
     pos = w.get('pos')
@@ -3173,6 +3177,9 @@ def warp_parts(w):
     ent = w.get('entrance', 0)
     if not isinstance(ent, int) or not 0 <= ent <= 0xff:
         raise ValueError('warp.entrance 는 0~255 (그 장면 입구 번호)')
+    room = w.get('room')
+    if room is not None and not (isinstance(room, list) and len(room) == 2 and all(isinstance(v, int) and 0 <= v <= 15 for v in room)):
+        raise ValueError('warp.room 은 [방 x, 방 y] (방으로 나뉜 장면에서 도착할 방)')
     then = w.get('then')
     if then is not None and (not isinstance(then, str) or not FLAG_NAME.match(then)):
         raise ValueError('warp.then 은 이 모드 [[event]] 의 id')
@@ -3182,6 +3189,38 @@ def warp_parts(w):
         except (TypeError, ValueError):
             raise ValueError('warp.code 는 16진 문자열 (창을 닫은 뒤·옮기기 전에 실행)')
     return key, pos[0], pos[1], z, d, ent, then
+
+
+ACT_WARP = re.compile(r'\s*\d+\+?\s+warp ([A-J]#\d+) (\d+),(\d+),(\d+) ([0-7])(?: room (\d+),(\d+))?(?: in (\d+))?(?: then (\w+))?(?: keep)?\s*')
+
+
+def act_warps(folder):
+    """모드의 lang\\acts.tsv 에 든 장면 이동(warp) → [(대사 키, warp 표)], 적힌 차례대로. 적는 법은 Lantern lua/acts.lua."""
+    p = os.path.join(folder, 'lang', 'acts.tsv')
+    out = []
+    if os.path.exists(p):
+        with open(p, encoding='utf-8-sig') as f:
+            for ln in f.read().split('\n')[1:]:
+                c = ln.rstrip('\r').split('\t')
+                for part in ';'.join(c[1:]).split(';') if ' warp ' in ln else ():
+                    m = ACT_WARP.fullmatch(part)
+                    if m:
+                        sc, x, y, z, d, rx, ry, ent, then = m.groups()
+                        w = dict(scene=sc, pos=[int(x), int(y)], z=int(z), face=int(d))
+                        w.update({'room': [int(rx), int(ry)]} if rx else {}, **({'entrance': int(ent)} if ent else {}), **({'then': then} if then else {}))
+                        out.append((c[0], w))
+    return out
+
+
+def act_marks(key, text, warps):
+    """acts.tsv 한 줄의 warp 마다 빌드가 매긴 표시 번호를 붙임 (warps = 빌드한 모드의 act_warps)."""
+    ks = [w.get('_k') for k, w in warps if k == key]
+    out = []
+    for part in text.split(';'):
+        if ACT_WARP.fullmatch(part) and ks:
+            part = '%s mark %s' % (part.rstrip(), ks.pop(0))
+        out.append(part)
+    return ';'.join(out)
 
 
 WARP_MARK = 0x4af       # 장면 이동 표시 바이트 (= 플래그 0x3f8~0x3ff 자리, MOD_FLAG_POOL 에서 뺌)
@@ -3916,6 +3955,9 @@ def copy_langs(mods, out):
                 num = m._binding[0]
                 for r in got:
                     r['text'] = re.sub(r'\b(flag|set) ([A-Za-z_]\w*)', lambda x: '%s %s' % (x[1], num.get(x[2], x[2])), r['text'])
+            if f == 'acts.tsv':
+                for r in got:
+                    r['text'] = act_marks(r['id'], r['text'], m.act_warps)
             LC.write_tsv(os.path.join(dst, f), ['id', 'text'], got)
         ids.append(m.id)
     if ids:

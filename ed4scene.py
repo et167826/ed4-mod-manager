@@ -623,7 +623,7 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
     def find_text(self, obj, expect):
         """obj 대화 구간(None = 레코드 전체)에서 expect(cp949 바이트)가 든 텍스트 명령(0f ... 00)의 [시작, 끝+1) 목록."""
         a, b = self.region(obj)
-        made = self._made() if obj is None else []
+        made = self._made() if obj is None or obj > self._n0 else []      # 새 오브젝트의 구간은 레코드 끝까지일 수 있어 다른 대사의 블록이 듦
         out = [h for h in find_texts(self.d, expect, a, b) if h[0] not in self.text_changes
                and not any(u <= h[0] < v for u, v in made)]
         # [[text]] 로 바꾼 대사: 원래 글귀나 바뀐 글귀 어느 쪽으로도 찾음 (옮겨진 대사는 구간 밖에 있음)

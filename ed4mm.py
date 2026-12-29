@@ -2762,7 +2762,7 @@ class Build:
                 continue
             if not x.get('body'):
                 continue
-            if enter and any(isinstance(it, str) and re.search(r'(?i)\b7b 53\b', it) for it in x['body']):
+            if enter and mod.t.get('made_with') != LANTERN_MADE and any(isinstance(it, str) and re.search(r'(?i)\b7b 53\b', it) for it in x['body']):
                 # 식 함수 7b 53(일행 검사, cs:ce4d)은 di 를 ds:0x660+자리 로 바꿔 놓고 안 돌려놓음. 엔진은 방을 넘을 때(cs:840b~842e)
                 # 오브젝트표 첫 사본 뒤 di 를 이어 받아 둘째 사본을 쓰므로, w18 이 di 를 바꾸면 오브젝트표가 ds:0x662~ 일행·대열 자리에 덮임.
                 self.note('오류', mod, '방 들어올 때 %s: 일행 검사(7b 53)는 못 씀 — 엔진이 방을 넘을 때 di 를 이어 써서 오브젝트표가 일행 자리를 덮음. 신호만 켜고 장면 스레드에서 검사' % sc)

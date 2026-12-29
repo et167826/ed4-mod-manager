@@ -15,6 +15,7 @@
 import re, struct
 
 TILE_SLOT_SAFE = 48   # 새 시트는 타일 슬롯 0~47 에만 (48~63 = 세그먼트 [0xb32], 메뉴·전투 때 교환 버퍼로 덮어써짐)
+LANTERN_SLOTS = (116, 256)     # Lantern 묶음은 0~47 이 차면 여기에도 (구4_엔진 src/scene.h kSpriteBanks: 64~115 는 따라오는 사람)
 HIDE = 0x80   # op 1d <obj> 80 = 플래그 |= 0x80 (숨김·비활성). op 1f <obj> 7f 는 반대로 보이게 함
 
 
@@ -329,6 +330,8 @@ class SceneEdit:
     def tile_list(self, entrance=0):
         return self._read_list(struct.unpack_from('<H', self.d, self.entrances()[entrance])[0])
 
+    lantern = False         # Lantern 묶음을 만드는 중
+
     def sheet_bank(self, rid, count=3, which=0):
         """rid 시트의 슬롯. which=0 타일 시트 목록(슬롯 = 뱅크, 16타일), which=1 프레임표 목록(슬롯 = 프레임 8개).
         모든 입구 목록에 같은 슬롯으로 있어야 한다. 없으면 모든 목록에서 비어 있는 다음 슬롯에 추가
@@ -346,7 +349,7 @@ class SceneEdit:
             # 타일 슬롯 48~63 은 세그먼트 [0xb32] = 메뉴·전투 때 백업·교환 버퍼(cs:626a·cs:660c)라 그림이 덮어써질
             # 일 것으로 추정해 피함 (게임에서 깨지는 것은 확인 안 됨) → 모든 입구 목록에서 비어 있는 48 아래 칸
             used = [(sl, sl + c) for L in lists.values() for sl, c, r in L if r != rid]
-            slot = next((a for a in range(TILE_SLOT_SAFE - count + 1)
+            slot = next((a for lo, hi in ((0, TILE_SLOT_SAFE),) + ((LANTERN_SLOTS,) if self.lantern else ()) for a in range(lo, hi - count + 1)
                          if all(a + count <= u or v <= a for u, v in used)), None)
             if slot is None:
                 raise LookupError('타일 슬롯 0~47 에 빈 칸 %d개가 없음 (48 이상은 메뉴·전투 때 그림이 덮어써짐)' % count)

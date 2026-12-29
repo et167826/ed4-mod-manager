@@ -1047,6 +1047,8 @@ class Mod:
                     msgs.append(('오류', '%s: 크기 %d바이트 (1~%d)' % (who, sz, SPRITE_SLOT * 8)))
                 elif sz % SPRITE_SLOT:
                     msgs.append(('경고', '%s: 크기 %d바이트 — %d(슬롯 하나)의 배수가 아님' % (who, sz, SPRITE_SLOT)))
+            if 'model' in x and not os.path.isfile(os.path.join(self.folder, str(x['model']) + '.png')):
+                msgs.append(('오류', '%s: 파일 없음 %s.png' % (who, x['model'])))
         for n, x in enumerate(self.npcsheets, 1):
             who = 'NPC 모습 %s %s번' % (x.get('scene', '?'), x.get('obj', '?'))
             for k in ('scene', 'obj', 'expect_sheet', 'sheet'):
@@ -1479,6 +1481,7 @@ class Build:
             s = self.scene[key] = SceneEdit(d, scene=sc, movable=sc or key in subs or added)
             if self.lantern:
                 s.keyed = '%s#%d' % key
+                s.lantern = True
             # 장면 임시 플래그는 보조 스크립트와 그것을 부르는 장면이 같이 씀 → 서로 피함
             s.peer_keys = sorted(self._callers.get(key, set()) | self._calls.get(key, set()))
             s.peer_edit = self.edit
@@ -1817,6 +1820,7 @@ class Build:
                 except (KeyError, ValueError, TypeError):
                     pass
         for m in mods:
+            m.sprite_rec = {}        # 조형 id → 이 빌드의 DATA12 번호 (copy_sprites 가 씀)
             for x in m.sprites:
                 data = open(os.path.join(m.folder, x['data']), 'rb').read()
                 c = compress_mode0(data)
@@ -1829,6 +1833,7 @@ class Build:
                 self.extra.setdefault(f, {})[nxt] = (m.name, c)
                 cnt = -(-len(data) // SPRITE_SLOT)
                 self.sprites[(m.id, x['id'])] = (ALL_FILES.index(f) << 12 | nxt, cnt)
+                m.sprite_rec[x['id']] = nxt
                 self.note('정보', m, '새 조형 %s: DATA12#%d (리소스 %#x, 슬롯 %d개)' % (x['id'], nxt, ALL_FILES.index(f) << 12 | nxt, cnt))
                 nxt += 1
 
@@ -2445,7 +2450,7 @@ class Build:
                           ' 자동 행동 @%#x' % struct.unpack_from('<H', s.d, s.w(12) + 2 * (k - 1))[0] if it.get('thread') else ''))
             self.mark(key, mod, 'NPC %d명' % len(items))
             nslots = max(sl + c for sl, c, r in s.tile_list(0))
-            if nslots > 0x30:
+            if nslots > 0x30 and not self.lantern:
                 self.note('경고', mod, '%s 타일 시트 슬롯 %#x칸 — 엔진 한계 미확인' % (scene, nslots))
         return True
 
@@ -4015,10 +4020,61 @@ class Installer:
                 or sha1_file(os.path.join(self.game, dat_name(f))) != h]
 
 
+def copy_sprites(mods, out):
+    """Lantern 묶음의 제 색 그림: [[sprite]] model 의 <model>.png·.frames → sprites\\DATA12_<번호>.png·.frames 와 짝 표 sprites.tsv (엔진 src/sprite_pack.h)."""
+    d = os.path.join(out, 'sprites')
+    rows = []
+    for m in mods:
+        for x in m.sprites:
+            k = getattr(m, 'sprite_rec', {}).get(x['id'])
+            if 'model' not in x or k is None:
+                continue
+            os.makedirs(d, exist_ok=True)
+            to = os.path.join(d, 'DATA12_%d' % k)
+            for e in ('.png', '.frames'):
+                src = os.path.join(m.folder, x['model'] + e)
+                if os.path.exists(src):
+                    shutil.copyfile(src, to + e)
+                elif os.path.exists(to + e):
+                    os.remove(to + e)
+            rows.append('sheet\tDATA12#%d\tDATA12_%d\n' % (k, k))
+    t = os.path.join(d, 'sprites.tsv')
+    if rows:
+        open(t, 'w', encoding='utf-8', newline='\n').write(''.join(rows))
+    elif os.path.exists(t):
+        os.remove(t)
+
+
+def portraits_of(folder):
+    """모드 폴더 portraits\\ 의 일러스트 {그림 이름: 파일}."""
+    d = os.path.join(folder, 'portraits')
+    return {f[:-4]: os.path.join(d, f) for f in sorted(os.listdir(d)) if f.endswith('.png')} if os.path.isdir(d) else {}
+
+
+def copy_portraits(folder, mid, out):
+    """모드의 일러스트 → 묶음 portraits\\<모드 id>\\ → 그림 이름들 (없어진 것은 치움)."""
+    own = portraits_of(folder)
+    d = os.path.join(out, 'portraits', mid)
+    for f in os.listdir(d) if os.path.isdir(d) else ():
+        if f.endswith('.png') and f[:-4] not in own:
+            os.remove(os.path.join(d, f))
+    for n, p in own.items():
+        os.makedirs(d, exist_ok=True)
+        shutil.copyfile(p, os.path.join(d, n + '.png'))
+    return set(own)
+
+
+def lang_portraits(f, text, mid, own):
+    """acts.tsv 의 pic 과 faces.tsv 에 적힌 이 모드의 그림 이름을 <모드 id>/<이름> 으로 (own = 모드에 든 그림 이름들)."""
+    if f == 'faces.tsv':
+        return '%s/%s' % (mid, text) if text in own else text
+    return re.sub(r'(?<= pic )[^;\s]+', lambda x: '%s/%s' % (mid, x[0]) if x[0] in own else x[0], text)
+
+
 def copy_langs(mods, out):
     """Lantern 묶음의 언어 표: 모드마다 lang\\<모드 id>\\<언어>.tsv (id, text), 순서는 lang\\mods.txt (뒤가 우선).
     ko.tsv = Lantern 빌드가 원래 글을 고친 것([[text]]·[[obj_name]]: 원래 글 키 → 새 한국어) 다음에 모드 폴더 lang\\ko.tsv.
-    다른 언어 = 모드 폴더 lang\\<언어>.tsv 그대로."""
+    다른 언어 = 모드 폴더 lang\\<언어>.tsv 그대로. 모드가 넣은 그림도 함께: 일러스트 portraits\\<모드 id>\\, 사람 모습 sprites\\."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '언어팩'))
     import lang_common as LC
     d = os.path.join(out, 'lang')
@@ -4026,7 +4082,9 @@ def copy_langs(mods, out):
     for mid, key, raw in LAST_LANG_ROWS:
         rows.setdefault(mid, []).append(dict(id=key, text=LC.ko_text(raw)))
     ids = []
+    copy_sprites(mods, out)
     for m in mods:
+        own = copy_portraits(m.folder, m.id, out)
         src = os.path.join(m.folder, 'lang')
         files = sorted(f for f in os.listdir(src) if f.endswith('.tsv')) if os.path.isdir(src) else []
         if not files and m.id not in rows:
@@ -4045,6 +4103,9 @@ def copy_langs(mods, out):
             if f == 'acts.tsv':
                 for r in got:
                     r['text'] = lang_numbers(f, act_marks(r['id'], r['text'], m.act_warps), m)
+            if f in ('acts.tsv', 'faces.tsv') and own:
+                for r in got:
+                    r['text'] = lang_portraits(f, r['text'], m.id, own)
             LC.write_tsv(os.path.join(dst, f), ['id', 'text'], got)
         ids.append(m.id)
     if ids:

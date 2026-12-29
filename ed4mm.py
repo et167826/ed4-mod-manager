@@ -48,7 +48,8 @@ SPRITE_SLOT = 2048             # 시트 슬롯(뱅크) 하나 = 16타일 × 128�
 # 플래그는 0xeff 까지. 0xe40~0xeff(ds:0x5f8~0x60f)는 바닐라 스크립트의 플래그 검사·세우기·메모리 읽기가 없고 세이브 42개 모두 0.
 # 0x100~0x3ff(ds:0x450~0x4af)도 비어 있음: 조건 검사(01 <플래그> 61 …)가 하나도 없고, 세이브 41개에서 비트가 하나도 안 섬,
 # 엔진의 그 바이트 직접 참조 없음 (0x500·0x700·0x900·0xb00 덩어리도 같은 결과: Lantern 의 새 의뢰 상태가 씀, QUEST_POOL_LANTERN).
-MOD_FLAG_POOL = list(range(0xe40, 0xe80)) + list(range(0x100, 0x3f8))     # 0xe80~0xeff(ds:0x600~0x60f)는 새 의뢰 상태 칸 (QUEST_EXT)
+MOD_FLAG_POOL = list(range(0xe40, 0xe80)) + list(range(0x100, 0x3b8))     # 0xe80~0xeff(ds:0x600~0x60f)는 새 의뢰 상태 칸 (QUEST_EXT)
+# 0x3b8~0x3f7(ds:0x4a7~0x4ae)은 Lantern 에서 장면 임시 플래그로 더 쓰는 칸 (ed4scene LOCAL_LANTERN).
 # 0x3f8~0x3ff(ds:0x4af) 한 바이트는 장면 이동 표시(WARP_MARK): 옮기기 전에 번호를 넣고, 도착 장면 초기화가 그 번호면 자리를 바꾸고,
 # 장면 스레드가 지운 뒤 이벤트를 부름. 장면을 불러도 지워지지 않는 칸이어야 함 (임시 플래그·신호 ds:0x430~0x435 는 cs:c3e3 이 지움).
 # 알선소 의뢰. 표 = DATA12#9 (머리 8바이트 × 번호: u16 제목, u16 아이템 시작, u16 부제(뒤에 설명), u16 보수), 엔진이 의뢰 화면에서
@@ -465,6 +466,19 @@ class Mod:
         for a in self.FLAG_ATTRS:
             walk(self._raw[a])
         return out
+
+    def flow_locals(self):
+        """lang\\flow.tsv 가 쓰는 local:이름 → [(고친 장면, 이름, 상자를 둔 줄의 레코드들)]. note 칸 = 고친 장면."""
+        p = os.path.join(self.folder, 'lang', 'flow.tsv')
+        out = {}
+        if os.path.exists(p):
+            for l in open(p, encoding='utf-8-sig').read().split('\n')[1:]:
+                c = l.rstrip('\r').split('\t')
+                if len(c) > 2:
+                    at = set(re.findall(r'\b([A-J]#\d+)[:@]', c[0] + ' ' + c[1]))
+                    for nm in re.findall(r'\b(?:flag|set) local:([A-Za-z_]\w*)', c[1]):
+                        out.setdefault((c[2], nm), set()).update(at - {c[2]})
+        return [(sc, nm, sorted(at)) for (sc, nm), at in out.items()]
 
     SUMMARY_EN = {'고친 DAT %d개': 'Modified DATs: %d', 'NPC %d명 추가': 'NPCs added: %d', '기존 NPC 대사 %d곳 덧붙임': 'Lines added to NPCs: %d',
                   '타일 그림 %d개 교체': 'Tiles replaced: %d', '장면 스레드 코드 %d곳': 'Scene thread code: %d', '방 들어올 때 코드 %d곳': 'Room-enter code: %d', '원본 자리 걸기 %d곳': 'Hooks: %d',
@@ -2678,15 +2692,19 @@ class Build:
     def bind_locals(self, mod):
         """local:이름 (장면 임시 플래그 이름) → 장면마다 alloc_local_flag 로 번호를 받아 다시 묶음. 이 모드의 다른 항목보다 먼저라
         뒤에 적용되는 talk repeat 등이 그 번호를 피함."""
+        flow = {(sc, nm): at for sc, nm, at in mod.flow_locals()} if self.lantern else {}
         names = mod.local_names()
+        names += [x for x in flow if x not in names]
         if not names:
             return True
         locs, ok = {}, True
+
+        def key(sc):
+            f, i = sc.split('#')
+            return file_key(f), int(i)
         for sc, nm in names:
             try:
-                f, i = sc.split('#')
-                key = (file_key(f), int(i))
-                locs[(sc, nm)] = self.edit(key).alloc_local_flag()
+                locs[(sc, nm)] = self.edit(key(sc)).alloc_local_flag([key(x) for x in flow.get((sc, nm), ())])
             except (ValueError, LookupError, IndexError) as e:
                 self.note('오류', mod, '장면 임시 플래그 %s local:%s: %s' % (sc, nm, e))
                 ok = False
@@ -4098,8 +4116,10 @@ def copy_langs(mods, out):
             got = (rows.get(m.id, []) if f == 'ko.tsv' else []) + [dict(id=r.get('id', ''), text=r.get('text', '')) for r in have]
             if f == 'flow.tsv':                      # 원래 대본에 거는 조건 (Lantern lua/flow.lua): 모드의 플래그 이름을 번호로
                 num = m._binding[0]
+                home = {r.get('id'): r.get('note', '') for r in have}
                 for r in got:
-                    r['text'] = lang_numbers(f, re.sub(r'\b(flag|set) ([A-Za-z_]\w*)', lambda x: '%s %s' % (x[1], num.get(x[2], x[2])), r['text']), m)
+                    locs = {'local:' + nm: n for (sc, nm), n in getattr(m, '_locs', {}).items() if sc == home[r['id']]}
+                    r['text'] = lang_numbers(f, re.sub(r'\b(flag|set) ((?:local:)?[A-Za-z_]\w*)', lambda x: '%s %s' % (x[1], {**num, **locs}.get(x[2], x[2])), r['text']), m)
             if f == 'acts.tsv':
                 for r in got:
                     r['text'] = lang_numbers(f, act_marks(r['id'], r['text'], m.act_warps), m)

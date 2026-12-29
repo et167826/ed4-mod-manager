@@ -786,13 +786,18 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
                 used |= set(range(byte * 8, byte * 8 + 8))
         return used
 
-    def alloc_local_flag(self):
-        """장면 임시 플래그 하나 배정. peer_keys/peer_edit 가 있으면(보조 스크립트 ↔ 부르는 장면) 그쪽에서 쓰는 것도 피하고 그쪽에도 표시."""
-        peers = [self.peer_edit(k) for k in getattr(self, 'peer_keys', ())]
+    def alloc_local_flag(self, more=()):
+        """장면 임시 플래그 하나 배정. more = 함께 피할 레코드들. peer_keys/peer_edit 가 있으면(보조 스크립트 ↔ 부르는 장면) 그쪽에서 쓰는 것도 피하고 그쪽에도 표시."""
+        keys = list(getattr(self, 'peer_keys', ()))
+        for k in more:                      # 그 레코드와, 그것을 함께 쓰는 장면들
+            keys += [k] + list(getattr(self.peer_edit(k), 'peer_keys', ()))
+        peers = [p for p in map(self.peer_edit, dict.fromkeys(keys)) if p is not self]
         used = set(self.local_flags_used())
         for p in peers:
             used |= p.local_flags_used()
         free = [n for n in range(0x27, 0x0f, -1) if n not in used]   # 0x432~0x434 바이트 쪽만 (0x430·0x431·0x435 는 원본이 많이 씀)
+        if getattr(self, 'lantern', False):
+            free += [n for n in LOCAL_LANTERN if n not in used]
         if not free:
             raise LookupError('이 장면(과 함께 도는 장면·보조 스크립트)에 남은 장면 임시 플래그가 없음')
         for x in [self] + peers:
@@ -877,13 +882,13 @@ struct.pack('<BBH', *e) for e in L) + b'\xff')
             if again is not None:
                 g = self.alloc_local_flag()
                 tp['instead'].append((self.page_call(again) if self.pager else again,
-                                      bytes([g, 0x61]) + ((cond + bytes([0x67])) if cond else b''), 0))
-                text = bytes([0x0b, g]) + text
+                                      expr_val(g) + b'\x61' + ((cond + bytes([0x67])) if cond else b''), 0))
+                text = b'\x0b' + expr_val(g) + text
             if repeat:
                 if tp['flag'] is not None:
                     raise LookupError('이 대사의 "두 번째부터" 대사를 앞 모드가 이미 정함')
                 tp['flag'] = self.alloc_local_flag()
-                cond = bytes([tp['flag'], 0x61]) + ((cond + bytes([0x67])) if cond else b'')
+                cond = expr_val(tp['flag']) + b'\x61' + ((cond + bytes([0x67])) if cond else b'')
             if self.pager and not callable(text):
                 text = self.page_call(text)
             tp['instead'].append((text, cond, 2 if repeat else 1))
@@ -1027,6 +1032,10 @@ def hide_unless(objs, expr):
         skip = start + len(cond) + 2 + len(hide)
         return cond + struct.pack('<H', skip) + hide
     return fn
+
+
+# Lantern 엔진이 장면에 들어올 때 함께 지우는 플래그 (lua/vm.lua local_flag): 0x10~0x27 이 다 찬 장면에서 이어 씀. DOS 판에서는 못 씀.
+LOCAL_LANTERN = range(0x3b8, 0x3f8)
 
 
 def expr_val(n):

@@ -3703,11 +3703,12 @@ def assign_quests(vanilla_dir, mods, b=None):
 
 QUEST_NAME = {'acts.tsv': re.compile(r'(?<= job )([A-Za-z][\w./-]*)(?=,\d)'), 'flow.tsv': re.compile(r'\{quest:([\w./-]+)\}')}
 ITEM_NAME = {'acts.tsv': re.compile(r'(?:(?<= give )|(?<= take ))([A-Za-z][\w./-]*)(?=,\d)'), 'flow.tsv': re.compile(r'\{item:([\w./-]+)\}')}
+MONSTER_NAME = {'acts.tsv': re.compile(r'(?<=,)monster:([A-Za-z_]\w*)')}
 
 
 def check_lang_names(names, what, m, num, b):
-    """lang 표에 적힌 의뢰(acts.tsv 의 "job 이름,상태", flow.tsv 의 {quest:이름})·아이템("give 이름,개수", {item:이름})이 있는 것인지."""
-    for f in ('acts.tsv', 'flow.tsv') if b else ():
+    """lang 표에 적힌 의뢰(acts.tsv 의 "job 이름,상태", flow.tsv 의 {quest:이름})·아이템("give 이름,개수", {item:이름})·몬스터("fight 마리 수,monster:이름")가 있는 것인지."""
+    for f in names if b else ():
         p = os.path.join(m.folder, 'lang', f)
         for x in sorted(set(names[f].findall(open(p, encoding='utf-8-sig').read()))) if os.path.exists(p) else ():
             if x not in num:
@@ -3716,8 +3717,8 @@ def check_lang_names(names, what, m, num, b):
 
 def lang_numbers(f, text, m):
     """그 이름들을 번호로 (acts 는 십진수, flow 는 16진 한 바이트)."""
-    for names, num in ((QUEST_NAME, m.quest_map), (ITEM_NAME, m.item_map)):
-        text = names[f].sub(lambda x: x[0] if x[1] not in num else str(num[x[1]]) if f == 'acts.tsv' else '%02x' % num[x[1]], text)
+    for names, num in ((QUEST_NAME, m.quest_map), (ITEM_NAME, m.item_map), (MONSTER_NAME, m.monster_map)):
+        text = text if f not in names else names[f].sub(lambda x: x[0] if x[1] not in num else str(num[x[1]]) if f == 'acts.tsv' else '%02x' % num[x[1]], text)
     return text
 
 
@@ -3806,6 +3807,7 @@ def assign_monsters(vanilla_dir, mods, b=None):
             taken.add(n)
         m.monster_map = mmap
         m.monster_bound = set(mmap)
+        check_lang_names(MONSTER_NAME, '몬스터', m, mmap, b)
 
 
 def page_text(pg):

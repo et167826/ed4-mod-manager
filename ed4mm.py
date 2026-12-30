@@ -251,6 +251,7 @@ class Mod:
         self.item_map = {x: ITEM_ID_DUMMY for x in table_ids(self.items)}     # 검사용 임시 번호 (빌드 때 assign_items)
         self.monsters = self.t.get('monster', [])   # 새 몬스터 (번호는 매니저가 배정, battle.enemies 의 "monster:id")
         self.monster_map = {x: NewMonster(MONSTER_N) for x in table_ids(self.monsters)}     # 검사용 임시 번호 (빌드 때 assign_monsters)
+        self.members = self.t.get('member', [])     # 원래 있던 동료 고치기 (처음 능력치·성장률·마법·장비)
         # 영구 플래그 이름: when 의 "flag 이름", code·bytes·expect 의 {이름} → 매니저가 배정한 번호 (bind_flags)
         self.flag_names = self.t.get('flags', [])
         self._raw = {a: copy.deepcopy(getattr(self, a)) for a in self.FLAG_ATTRS}
@@ -485,7 +486,7 @@ class Mod:
                   '영구 플래그 %d개': 'Flags: %d', '대사 %d곳 고침': 'Lines edited: %d', '다른 모드 대사 사이에 %d곳 끼움': 'Lines inserted into other mods: %d', '새 조형 %d개': 'New sprites: %d',
                   'NPC 모습 %d곳 바꿈': 'NPC looks changed: %d', '조사 자리 %d곳 추가': 'Examine spots added: %d', '새 레코드 %d개': 'New records: %d',
                   'NPC 자리 %d곳 바꿈': 'NPCs moved: %d', '이름표 %d곳 고침': 'Name tags edited: %d', '지명 %d개 고침': 'Place names edited: %d',
-                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '새 아이템 %d개': 'New items: %d', '새 몬스터 %d종': 'New monsters: %d', '원래 몬스터 %d종 고침': 'Monsters edited: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
+                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '새 아이템 %d개': 'New items: %d', '새 몬스터 %d종': 'New monsters: %d', '원래 몬스터 %d종 고침': 'Monsters edited: %d', '동료 %d명 고침': 'Party members edited: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
 
     def summary(self, lang='ko'):
         def t(k):
@@ -520,6 +521,8 @@ class Mod:
                 add('새 몬스터 %d종', len(new), ', '.join(str(x.get('name', x.get('id', '?'))) for x in new))
             if len(new) < len(self.monsters):
                 add('원래 몬스터 %d종 고침', len(self.monsters) - len(new))
+        if isinstance(self.members, list) and self.members:
+            add('동료 %d명 고침', len(self.members), ', '.join(str(x.get('who', '?')) for x in self.members if isinstance(x, dict)))
         if isinstance(self.events, list) and self.events:
             add('도착 이벤트 %d개', len(self.events), ', '.join(str(x.get('id', '?')) for x in self.events if isinstance(x, dict)))
         if self.texts:
@@ -714,6 +717,35 @@ class Mod:
             msgs.append(('오류', '[[item]] 이 너무 많음 (%d개, 최대 %d)' % (len(self.items), most)))
         return msgs
 
+    def validate_members(self):
+        if not isinstance(self.members, list):
+            return [('오류', '[[member]] 는 표 목록')]
+        msgs, seen = [], set()
+        for k, x in enumerate(self.members, 1):
+            if not isinstance(x, dict) or x.get('who') not in ITEM_USERS:
+                msgs.append(('오류', '[[member]] %d: who 는 동료 이름 (%s)' % (k, '·'.join(ITEM_USERS))))
+                continue
+            who = '[[member]] %s' % x['who']
+            if x['who'] in seen:
+                msgs.append(('오류', '%s: 같은 동료를 두 번 고침' % who))
+            seen.add(x['who'])
+            msgs += [('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)) for key in x if key not in ('who', 'values', 'note')]
+            vs = x.get('values')
+            if not isinstance(vs, dict) or not vs:
+                msgs.append(('오류', '%s: values = { 이름 = 값 } 이 있어야 함' % who))
+                continue
+            for key, v in vs.items():
+                if key not in MEMBER_VALUES:
+                    msgs.append(('오류', '%s: values 에 "%s" 는 없음 (%s)' % (who, key, '·'.join(MEMBER_VALUES))))
+                elif key in MEMBER_GEAR and isinstance(v, str):
+                    if v not in table_ids(self.items):
+                        msgs.append(('오류', '%s: %s 의 %s 가 이 모드 [[item]] 의 id 가 아님' % (who, key, v)))
+                elif not isinstance(v, int) or isinstance(v, bool) or not MEMBER_VALUES[key][3] <= v <= MEMBER_VALUES[key][4]:
+                    msgs.append(('오류', '%s: %s 는 %d~%d' % ((who, key) + MEMBER_VALUES[key][3:])))
+                elif x['who'] == ITEM_USERS[0] and key in MEMBER_PROLOGUE:
+                    msgs.append(('오류', '%s: %s 는 프롤로그의 답으로 정해져 고칠 수 없음' % (who, key)))
+        return msgs
+
     def validate_monsters(self):
         msgs = []
         if not isinstance(self.monsters, list):
@@ -875,7 +907,7 @@ class Mod:
     def validate(self):
         """빌드 전에 알 수 있는 문제: (등급, 메시지) 목록. 등급 = '오류' | '경고'"""
         msgs = []
-        known = {'id', 'name', 'version', 'author', 'game', 'requires', 'conflicts', 'npc', 'tile', 'talk', 'patch', 'text', 'place', 'obj_name', 'npc_pos', 'record', 'sprite', 'npc_sheet', 'page', 'touch', 'flags', 'hook', 'thread', 'quest', 'item', 'monster', 'event', 'room_enter', 'insert'}
+        known = {'id', 'name', 'version', 'author', 'game', 'requires', 'conflicts', 'npc', 'tile', 'talk', 'patch', 'text', 'place', 'obj_name', 'npc_pos', 'record', 'sprite', 'npc_sheet', 'page', 'touch', 'flags', 'hook', 'thread', 'quest', 'item', 'monster', 'member', 'event', 'room_enter', 'insert'}
         for k in self.t:
             if k not in known:
                 msgs.append(('경고', '알 수 없는 항목 "%s" (무시됨)' % k))
@@ -958,6 +990,7 @@ class Mod:
         msgs += self.validate_quests()
         msgs += self.validate_items()
         msgs += self.validate_monsters()
+        msgs += self.validate_members()
         msgs += self.validate_events()
         for x in sorted(self.flag_errors):
             if x.startswith('quest:'):
@@ -2105,6 +2138,7 @@ class Build:
         ok = self.apply_quests(mod) and ok
         ok = self.apply_items(mod) and ok
         ok = self.apply_monsters(mod) and ok
+        ok = self.apply_members(mod) and ok
         return ok
 
     def apply_quests(self, mod):
@@ -2234,6 +2268,33 @@ class Build:
             done.setdefault(o, (v, mod.name))
         self.note('정보', mod, '몬스터 %#x: 값 %d개 고침' % (n, len(x.get('values', {}))))
         return True
+
+    def apply_members(self, mod):
+        """[[member]] 를 모아 둠 — 표(DATA11#0)는 모든 모드의 [[patch]] 뒤에 member_table 이 한 번에 씀. 두 모드가 같은 동료의 다른 값을 고치는 것은 됨."""
+        ok = True
+        for x in mod.members if isinstance(mod.members, list) else []:
+            done = self.__dict__.setdefault('member_edit', {}).setdefault(x['who'], {})
+            put = {k: mod.item_map[v] if isinstance(v, str) else v for k, v in x['values'].items()}
+            hit = [k for k, v in put.items() if k in done and done[k][0] != v]
+            if hit:
+                self.note('충돌', mod, '동료 %s: 앞 모드(%s)도 같은 값을 다르게 고침 (%s)' % (x['who'], ', '.join(sorted({done[k][1] for k in hit})), ', '.join(hit)))
+                ok = False
+                continue
+            for k, v in put.items():
+                done.setdefault(k, (v, mod.name))
+            self.mark(ITEM_REC, mod, '동료')
+            self.note('정보', mod, '동료 %s: 값 %d개 고침' % (x['who'], len(put)))
+            if x['who'] == ITEM_USERS[0] and not self.lantern and any(k in MEMBER_GROW or k.endswith('레벨') for k in put):
+                self.note('경고', mod, '동료 %s: 처음 능력치는 Lantern 에서만 바뀜 (DOS 판은 프롤로그의 답으로 다시 정함)' % x['who'])
+        return ok
+
+    def member_table(self):
+        """동료의 처음 값을 엔진(DATA11#0)의 데이터 세그먼트에. 새 게임은 이 값으로 시작하고, 성장률은 진행 중인 세이브에도 듦."""
+        edits = getattr(self, 'member_edit', {})
+        if edits:
+            d = self.scene[ITEM_REC].d if ITEM_REC in self.scene else self.record(*ITEM_REC)
+            for who, put in edits.items():
+                member_put(d, ITEM_USERS.index(who), {k: v for k, (v, _) in put.items()}, ITEM_DS)
 
     def item_table(self):
         """새 아이템의 기록을 놓고 기록표를 고침. 자리는 안 쓰는 기록(ITEMnnn), Lantern 빌드는 ITEM_FAR. 도구·중요 아이템의 설명은 DATA12#10·#12 끝에."""
@@ -3152,6 +3213,8 @@ def needed_files(mods):
             need.add(MONSTER_REC[0])
         if m.items:
             need |= {ITEM_REC[0], ITEM_DESC_REC[0]}
+        if m.members:
+            need.add(ITEM_REC[0])
         for p in m.patches:
             try:
                 need.add(file_key(p.get('file', '')))
@@ -3421,6 +3484,60 @@ MONSTER_VALUES = {'무술레벨': ((0,), 1, 0, 99), '마법레벨': ((1,), 1, 0,
 def monster_bytes(values):
     """values → {기록 안의 자리: 바이트}"""
     return {o + k: v >> 8 * k & 0xff for key, v in values.items() for o in MONSTER_VALUES[key][0] for k in range(MONSTER_VALUES[key][1])}
+
+
+# [[member]] values: 이름 → (ds 주소, 사람마다의 간격, 바이트 수, 최소, 최대). 새 게임의 상태(ds:0~0xaff)는 세이브와 같은 자리라 세이브의 동료도 같은 표로 읽고 고침.
+# 사람 = ITEM_USERS 차례. 0x6a0 = 기록(레벨·능력치·마법), 0x818·0x84c = 무술·마법 경험치(u32), 0x880 = 장비 넷, 0x8c0 = 검술 길드 칭호와 익힌 마법 수, 0x9c9 = 성장 기준값 9, 0x227b = 성장률 9 (어빈의 것은 0x9c0).
+MEMBER_GROW = ['HP', 'MP'] + ITEM_STATS[:7]
+MEMBER_GEAR = ['무기', '갑옷', '방패', '장신구']
+MEMBER_VALUES = {'무술레벨': (0x6a0, 24, 1, 1, 50), '마법레벨': (0x6a1, 24, 1, 0, 50), 'HP': (0x6a2, 24, 2, 1, 999), 'MP': (0x6a4, 24, 2, 0, 999),
+                 **{k: (0x6aa + n, 24, 1, 0, 255) for n, k in enumerate(ITEM_STATS[:7])}, '이동력': (0x6b1, 24, 1, 1, 15),
+                 '마법계열': (0x6b2, 24, 1, 1, 65), '익힌마법': (0x8c1, 2, 1, 0, 10), '고유마법': (0x6b4, 24, 1, 0, 80),
+                 **{k: (0x880 + n, 4, 1, 0, 255) for n, k in enumerate(MEMBER_GEAR)}, **{'성장' + k: (0x227b + n, 9, 1, 0, 200) for n, k in enumerate(MEMBER_GROW)}}
+MEMBER_PROLOGUE = {'마법계열', '고유마법'} | {'성장' + k for k in MEMBER_GROW}      # 어빈의 이것은 프롤로그의 답이 정함 (엔진 A#6:1927)
+MEMBER_EXP, MEMBER_BASE, MEMBER_IRVIN = (0x818, 0x84c), 0x9c9, 0x9c0
+
+
+def member_at(d, c, key):
+    """값의 주소. 세이브(0xb00 바이트)에는 성장률이 어빈의 것만 있음 (없으면 None)"""
+    a = MEMBER_VALUES[key][0] + MEMBER_VALUES[key][1] * c
+    if a >= 0x227b and c == 0:
+        a += MEMBER_IRVIN - 0x227b
+    return a if a < len(d) else None
+
+
+def member_get(d, c, o=0):
+    """d 의 o 부터가 ds:0 → {이름: 값}"""
+    return {k: int.from_bytes(d[o + a:o + a + v[2]], 'little') for k, v in MEMBER_VALUES.items() for a in [member_at(d, c, k)] if a is not None}
+
+
+def member_put(d, c, values, o=0, rates=None):
+    """동료 c 의 값을 바꿈. 레벨에 맞춰 경험치를 옮기고, 레벨이 오를 때 능력치를 제 성장률의 선으로 끌어당기는 기준값도 같이 옮겨 고친 값이 그 뒤로도 이어지게 함.
+    rates = 세이브에 없는 성장률 {이름: 값}."""
+    was = {**(rates or {}), **member_get(d, c, o)}
+    now = {**was, **values}
+    for k, v in values.items():
+        a = member_at(d, c, k)
+        if a is None:
+            raise ValueError('세이브에는 %s 의 %s 가 없음' % (ITEM_USERS[c], k))
+        d[o + a:o + a + MEMBER_VALUES[k][2]] = v.to_bytes(MEMBER_VALUES[k][2], 'little')
+    for k, a in (('HP', 0x6a6), ('MP', 0x6a8)):         # 지금 값: 가득이었으면 가득, 아니면 넘치지만 않게
+        a += o + 24 * c
+        cur = int.from_bytes(d[a:a + 2], 'little')
+        if now[k] != was[k]:
+            d[a:a + 2] = (now[k] if cur == was[k] else min(cur, now[k])).to_bytes(2, 'little')
+    for k, a in zip(('무술레벨', '마법레벨'), MEMBER_EXP):
+        if now[k] != was[k]:                             # 레벨 L 은 (L-1)*1000 부터. 다음 레벨까지 모은 만큼은 그대로
+            a += o + 4 * c
+            low = lambda v: max(v - 1, 0) * 1000
+            e = int.from_bytes(d[a:a + 4], 'little') - low(was[k])
+            d[a:a + 4] = (low(now[k]) + min(max(e, 0), 999) * (now[k] > 0)).to_bytes(4, 'little')
+    for n, k in enumerate(MEMBER_GROW):
+        lv = lambda v: max(v['무술레벨'], v['마법레벨']) if k == '행동력' else v['무술레벨' if k in ('HP', '공격력', '방어력', '기능력') else '마법레벨']
+        line = lambda v: (lv(v) + 9) * v['성장' + k] >> 4
+        move = now[k] - was[k] - line(now) + line(was)
+        a = o + MEMBER_BASE + 9 * c + n
+        d[a] = min(max(d[a] + move, 0), 255)
 
 
 class NewMonster(int):
@@ -4022,6 +4139,7 @@ def _build(vanilla_dir, mods, page_scenes, text_choice=None, split=None, lantern
                 b.note('오류', m, '%s — 매니저 문제라 설치하지 않음, 매니저 쪽에 알려 주세요' % e)
     b.quest_table()
     b.item_table()
+    b.member_table()
     dats = b.finish()
     ok = not any(lv in ('오류', '충돌') for lv, _, _ in b.report)
     return dats, b.report, ok, b

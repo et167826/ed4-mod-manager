@@ -3294,6 +3294,11 @@ def act_flags(text, num):
     return re.sub(r'(?<= )(set|clear) ([A-Za-z_]\w*)', lambda x: '%s %s' % (x[1], num.get(x[2], x[2])), text)
 
 
+def act_looks(text, num):
+    """acts.tsv 의 pose 에 적은 모드의 조형([[sprite]])을 "DATA12 번호,걷는 틀"로 (num = {조형 id: 번호})."""
+    return re.sub(r'(?<= of )[\w.-]+(?=;|$)', lambda x: '%d,263' % num[x[0]] if x[0] in num else x[0], text)
+
+
 WARP_MARK = 0x4af       # 장면 이동 표시 바이트 (= 플래그 0x3f8~0x3ff 자리, MOD_FLAG_POOL 에서 뺌)
 
 
@@ -4138,7 +4143,7 @@ def copy_langs(mods, out):
                     r['text'] = lang_numbers(f, re.sub(r'\b(flag|set) ((?:local:)?[A-Za-z_]\w*)', lambda x: '%s %s' % (x[1], {**num, **locs}.get(x[2], x[2])), r['text']), m)
             if f == 'acts.tsv':
                 for r in got:
-                    r['text'] = lang_numbers(f, act_flags(act_marks(r['id'], r['text'], m.act_warps), m._binding[0]), m)
+                    r['text'] = lang_numbers(f, act_looks(act_flags(act_marks(r['id'], r['text'], m.act_warps), m._binding[0]), getattr(m, 'sprite_rec', {})), m)
             if f in ('acts.tsv', 'faces.tsv') and own:
                 for r in got:
                     r['text'] = lang_portraits(f, r['text'], m.id, own)

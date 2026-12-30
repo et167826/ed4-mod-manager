@@ -757,7 +757,7 @@ class Mod:
                 msgs.append(('오류', '%s: 표가 아님' % who))
                 continue
             for key in x:
-                if key not in ('edit', 'look', 'values', 'note') + (() if 'edit' in x else ('id', 'base', 'name')):
+                if key not in ('edit', 'look', 'values', 'note') + (() if 'edit' in x else ('id', 'base', 'name', 'sprite', 'close')):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
             vs = x.get('values', {})
             if not isinstance(vs, dict):
@@ -790,6 +790,11 @@ class Mod:
                 v = x.get(key)
                 if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v < MONSTER_N:
                     msgs.append(('오류', '%s: %s 는 원래 몬스터 번호 0~%#x (적_무리_목록.md)' % (who, key, MONSTER_N - 1)))
+            if 'sprite' in x and x['sprite'] not in [s.get('id') for s in self.sprites]:
+                msgs.append(('오류', '%s: sprite "%s" 는 이 모드 [[sprite]] 의 id 가 아님' % (who, x['sprite'])))
+            for e in ('.png', '.anim') if 'close' in x else ():
+                if not os.path.isfile(os.path.join(self.folder, str(x['close']) + e)):
+                    msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['close'], e)))
             if 'name' in x:
                 try:
                     nm = x['name'].encode('cp949') if isinstance(x['name'], str) else b''
@@ -2228,6 +2233,7 @@ class Build:
     def apply_monsters(self, mod):
         """[[monster]]: 마지막 원래 몬스터(DATA12 #392, 64바이트) 뒤에 128바이트씩 — 64바이트 기록 + 이름의 글 키.
         자리 = 번호 - 67. Lantern 만 읽음 (원본 엔진의 번호표 ds:0x2492 는 67칸이 끝).
+        sprite = 필드 그림(이 모드의 [[sprite]]), close = 전투 접사 그림(copy_closeups 가 묶음에 넣음). 없는 쪽은 look 몬스터의 것.
         edit 가 있으면 원래 몬스터의 기록을 그 자리에서 고침 (DOS 판도 읽음)."""
         ok = True
         for x in mod.monsters if isinstance(mod.monsters, list) else []:
@@ -2246,6 +2252,13 @@ class Build:
             key = '%s.%s.name' % (mod.id, x['id']) if 'name' in x else 'mon.%d' % x['look']
             n = mod.monster_map[x['id']]
             rec = bytearray(base[:0x26] + look[0x26:0x2e] + name)
+            if 'sprite' in x:
+                if (mod.id, x['sprite']) not in self.sprites:
+                    self.note('오류', mod, '새 몬스터 %s: 조형 "%s" 없음' % (x['id'], x['sprite']))
+                    return False
+                rec[0x26:0x28] = self.sprites[(mod.id, x['sprite'])][0].to_bytes(2, 'little')
+            if 'close' in x:
+                rec[0x2a:0x2c] = close_rid(n).to_bytes(2, 'little')
             for o, v in monster_bytes(x.get('values', {})).items():
                 rec[o] = v
             self.__dict__.setdefault('monster_new', {})[n] = bytes(rec) + key.encode('ascii').ljust(MONSTER_LEN, b'\0')
@@ -3481,6 +3494,11 @@ MONSTER_VALUES = {'무술레벨': ((0,), 1, 0, 99), '마법레벨': ((1,), 1, 0,
                   '공격효과': ((0x20,), 1, 0, 255), '효과확률': ((0x21,), 1, 0, 100)}
 
 
+def close_rid(n):
+    """몬스터 n 의 전투 접사 그림([[monster]] close)의 리소스 번호: DATA13 에 없는 뒤쪽 번호라 원래 기록이나 [[record]] 와 겹치지 않음."""
+    return ALL_FILES.index('DATA13') << 12 | 0xfff - n
+
+
 def monster_bytes(values):
     """values → {기록 안의 자리: 바이트}"""
     return {o + k: v >> 8 * k & 0xff for key, v in values.items() for o in MONSTER_VALUES[key][0] for k in range(MONSTER_VALUES[key][1])}
@@ -4269,6 +4287,26 @@ def copy_sprites(mods, out):
         os.remove(t)
 
 
+def copy_closeups(mods, out):
+    """Lantern 묶음의 전투 접사 그림: [[monster]] close 의 <close>.png·.anim → battle\\DATA13_<번호>.png·.anim 과 짝 표 battle.tsv (엔진 src/battle_pack.h)."""
+    d = os.path.join(out, 'battle')
+    rows = []
+    for m in mods:
+        for x in m.monsters if isinstance(m.monsters, list) else ():
+            if 'close' not in x or x.get('id') not in getattr(m, 'monster_bound', ()):
+                continue
+            os.makedirs(d, exist_ok=True)
+            k = close_rid(m.monster_map[x['id']]) & 0xfff
+            for e in ('.png', '.anim'):
+                shutil.copyfile(os.path.join(m.folder, x['close'] + e), os.path.join(d, 'DATA13_%d%s' % (k, e)))
+            rows.append('anim\tDATA13#%d\tmod\tDATA13_%d.anim\tDATA13_%d\n' % (k, k, k))
+    t = os.path.join(d, 'battle.tsv')
+    if rows:
+        open(t, 'w', encoding='utf-8', newline='\n').write(''.join(rows))
+    elif os.path.exists(t):
+        os.remove(t)
+
+
 def portraits_of(folder):
     """모드 폴더 portraits\\ 의 일러스트 {그림 이름: 파일}."""
     d = os.path.join(folder, 'portraits')
@@ -4298,7 +4336,7 @@ def lang_portraits(f, text, mid, own):
 def copy_langs(mods, out):
     """Lantern 묶음의 언어 표: 모드마다 lang\\<모드 id>\\<언어>.tsv (id, text), 순서는 lang\\mods.txt (뒤가 우선).
     ko.tsv = Lantern 빌드가 원래 글을 고친 것([[text]]·[[obj_name]]: 원래 글 키 → 새 한국어) 다음에 모드 폴더 lang\\ko.tsv.
-    다른 언어 = 모드 폴더 lang\\<언어>.tsv 그대로. 모드가 넣은 그림도 함께: 일러스트 portraits\\<모드 id>\\, 사람 모습 sprites\\."""
+    다른 언어 = 모드 폴더 lang\\<언어>.tsv 그대로. 모드가 넣은 그림도 함께: 일러스트 portraits\\<모드 id>\\, 사람 모습 sprites\\, 몬스터의 전투 그림 battle\\."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '언어팩'))
     import lang_common as LC
     d = os.path.join(out, 'lang')
@@ -4307,6 +4345,7 @@ def copy_langs(mods, out):
         rows.setdefault(mid, []).append(dict(id=key, text=LC.ko_text(raw)))
     ids = []
     copy_sprites(mods, out)
+    copy_closeups(mods, out)
     for m in mods:
         own = copy_portraits(m.folder, m.id, out)
         src = os.path.join(m.folder, 'lang')

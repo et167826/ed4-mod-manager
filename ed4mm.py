@@ -476,7 +476,7 @@ class Mod:
                 c = l.rstrip('\r').split('\t')
                 if len(c) > 2:
                     at = set(re.findall(r'\b([A-J]#\d+)[:@]', c[0] + ' ' + c[1]))
-                    for nm in re.findall(r'\b(?:flag|set) local:([A-Za-z_]\w*)', c[1]):
+                    for nm in re.findall(r'(?:\b(?:flag|set) |\{)local:([A-Za-z_]\w*)', c[1]):
                         out.setdefault((c[2], nm), set()).update(at - {c[2]})
         return [(sc, nm, sorted(at)) for (sc, nm), at in out.items()]
 
@@ -3711,6 +3711,15 @@ def lang_numbers(f, text, m):
     return text
 
 
+def flow_values(text, flags, npcs):
+    """flow.tsv 의 raw 식 안: {기록 이름}·{local:이름} → 식 값, {npc:id} → 인물 번호 한 바이트 (mod.toml 의 when 과 같은 꼴)."""
+    def one(x):
+        if x[1] in npcs:
+            return '%02x' % npcs[x[1]]
+        return expr_val(flags[x[1]]).hex(' ') if x[1] in flags else x[0]
+    return re.sub(r'\{((?:local:|npc:)?[A-Za-z_]\w*)\}', one, text)
+
+
 def item_registry(folder):
     """설치기록.json 의 아이템 번호 배정 {모드 id: {id: 번호}}."""
     p = os.path.join(folder, '설치기록.json')
@@ -4119,6 +4128,8 @@ def copy_langs(mods, out):
                 home = {r.get('id'): r.get('note', '') for r in have}
                 for r in got:
                     locs = {'local:' + nm: n for (sc, nm), n in getattr(m, '_locs', {}).items() if sc == home[r['id']]}
+                    who = {'npc:' + nm: n for (sc, nm), n in (m._binding[2] or {}).items() if sc == home[r['id']]}
+                    r['text'] = flow_values(r['text'], {**num, **locs}, who)
                     r['text'] = lang_numbers(f, re.sub(r'\b(flag|set) ((?:local:)?[A-Za-z_]\w*)', lambda x: '%s %s' % (x[1], {**num, **locs}.get(x[2], x[2])), r['text']), m)
             if f == 'acts.tsv':
                 for r in got:

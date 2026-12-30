@@ -3257,7 +3257,7 @@ def warp_parts(w):
     return key, pos[0], pos[1], z, d, ent, then
 
 
-ACT_WARP = re.compile(r'\s*\d+\+?\s+warp ([A-J]#\d+) (\d+),(\d+),(\d+) ([0-7])(?: room (\d+),(\d+))?(?: in (\d+))?(?: then (\w+))?(?: keep)?\s*')
+ACT_WARP = re.compile(r'\s*\d+(?::\w+)?\+?\s+warp ([A-J]#\d+) (\d+),(\d+),(\d+) ([0-7])(?: room (\d+),(\d+))?(?: in (\d+))?(?: then (\w+))?(?: keep)?\s*')
 
 
 def act_warps(folder):

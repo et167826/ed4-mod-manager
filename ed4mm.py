@@ -485,7 +485,7 @@ class Mod:
                   '영구 플래그 %d개': 'Flags: %d', '대사 %d곳 고침': 'Lines edited: %d', '다른 모드 대사 사이에 %d곳 끼움': 'Lines inserted into other mods: %d', '새 조형 %d개': 'New sprites: %d',
                   'NPC 모습 %d곳 바꿈': 'NPC looks changed: %d', '조사 자리 %d곳 추가': 'Examine spots added: %d', '새 레코드 %d개': 'New records: %d',
                   'NPC 자리 %d곳 바꿈': 'NPCs moved: %d', '이름표 %d곳 고침': 'Name tags edited: %d', '지명 %d개 고침': 'Place names edited: %d',
-                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '새 아이템 %d개': 'New items: %d', '새 몬스터 %d종': 'New monsters: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
+                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '새 아이템 %d개': 'New items: %d', '새 몬스터 %d종': 'New monsters: %d', '원래 몬스터 %d종 고침': 'Monsters edited: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
 
     def summary(self, lang='ko'):
         def t(k):
@@ -515,7 +515,11 @@ class Mod:
         if isinstance(self.items, list) and self.items:
             add('새 아이템 %d개', len(self.items), ', '.join(str(x.get('name', '?')) for x in self.items if isinstance(x, dict)))
         if isinstance(self.monsters, list) and self.monsters:
-            add('새 몬스터 %d종', len(self.monsters), ', '.join(str(x.get('name', x.get('id', '?'))) for x in self.monsters if isinstance(x, dict)))
+            new = [x for x in self.monsters if isinstance(x, dict) and 'edit' not in x]
+            if new:
+                add('새 몬스터 %d종', len(new), ', '.join(str(x.get('name', x.get('id', '?'))) for x in new))
+            if len(new) < len(self.monsters):
+                add('원래 몬스터 %d종 고침', len(self.monsters) - len(new))
         if isinstance(self.events, list) and self.events:
             add('도착 이벤트 %d개', len(self.events), ', '.join(str(x.get('id', '?')) for x in self.events if isinstance(x, dict)))
         if self.texts:
@@ -716,13 +720,32 @@ class Mod:
             return [('오류', '[[monster]] 는 표 목록')]
         seen = set()
         for k, x in enumerate(self.monsters, 1):
-            who = '[[monster]] %s' % (x.get('id') if isinstance(x, dict) else k)
+            who = '[[monster]] %s' % (x.get('id', 'edit = %s' % x.get('edit')) if isinstance(x, dict) else k)
             if not isinstance(x, dict):
                 msgs.append(('오류', '%s: 표가 아님' % who))
                 continue
             for key in x:
-                if key not in ('id', 'base', 'look', 'name', 'note'):
+                if key not in ('edit', 'look', 'values', 'note') + (() if 'edit' in x else ('id', 'base', 'name')):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
+            vs = x.get('values', {})
+            if not isinstance(vs, dict):
+                msgs.append(('오류', '%s: values 는 { 이름 = 값 }' % who))
+            else:
+                for key, v in vs.items():
+                    if key not in MONSTER_VALUES:
+                        msgs.append(('오류', '%s: values 에 "%s" 는 없음 (%s)' % (who, key, '·'.join(MONSTER_VALUES))))
+                    elif not isinstance(v, int) or isinstance(v, bool) or not MONSTER_VALUES[key][2] <= v <= MONSTER_VALUES[key][3]:
+                        msgs.append(('오류', '%s: %s 는 %d~%d' % ((who, key) + MONSTER_VALUES[key][2:])))
+            if 'edit' in x:
+                q = 'edit = %s' % x['edit']
+                if q in seen:
+                    msgs.append(('오류', '%s: 같은 몬스터를 두 번 고침' % who))
+                seen.add(q)
+                for key in ('edit', 'look') if 'look' in x else ('edit',):
+                    v = x[key]
+                    if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v < MONSTER_N:
+                        msgs.append(('오류', '%s: %s 는 원래 몬스터 번호 0~%#x (적_무리_목록.md)' % (who, key, MONSTER_N - 1)))
+                continue
             q = x.get('id')
             if not isinstance(q, str) or not FLAG_NAME.match(q):
                 msgs.append(('오류', '%s: id 는 영문·숫자·_ 이름' % who))
@@ -2170,8 +2193,13 @@ class Build:
 
     def apply_monsters(self, mod):
         """[[monster]]: 마지막 원래 몬스터(DATA12 #392, 64바이트) 뒤에 128바이트씩 — 64바이트 기록 + 이름의 글 키.
-        자리 = 번호 - 67. Lantern 만 읽음 (원본 엔진의 번호표 ds:0x2492 는 67칸이 끝)."""
+        자리 = 번호 - 67. Lantern 만 읽음 (원본 엔진의 번호표 ds:0x2492 는 67칸이 끝).
+        edit 가 있으면 원래 몬스터의 기록을 그 자리에서 고침 (DOS 판도 읽음)."""
+        ok = True
         for x in mod.monsters if isinstance(mod.monsters, list) else []:
+            if 'edit' in x:
+                ok = self.edit_monster(mod, x) and ok
+                continue
             if not self.lantern:
                 self.note('오류', mod, '새 몬스터 %s: Lantern 빌드에서만 쓸 수 있음' % x['id'])
                 return False
@@ -2183,8 +2211,28 @@ class Build:
             name = x['name'].encode('cp949').ljust(MONSTER_LEN - 0x2e, b'\0') if 'name' in x else look[0x2e:]
             key = '%s.%s.name' % (mod.id, x['id']) if 'name' in x else 'mon.%d' % x['look']
             n = mod.monster_map[x['id']]
-            self.__dict__.setdefault('monster_new', {})[n] = base[:0x26] + look[0x26:0x2e] + name + key.encode('ascii').ljust(MONSTER_LEN, b'\0')
+            rec = bytearray(base[:0x26] + look[0x26:0x2e] + name)
+            for o, v in monster_bytes(x.get('values', {})).items():
+                rec[o] = v
+            self.__dict__.setdefault('monster_new', {})[n] = bytes(rec) + key.encode('ascii').ljust(MONSTER_LEN, b'\0')
             self.note('정보', mod, '새 몬스터 %s = 번호 %#x' % (x['id'], n))
+        return ok
+
+    def edit_monster(self, mod, x):
+        """[[monster]] edit: 적은 값과 look 의 그림만 바꿈. 두 모드가 같은 몬스터의 다른 값을 고치는 것은 됨."""
+        n = x['edit']
+        put = monster_bytes(x.get('values', {}))
+        if 'look' in x:
+            look = self.archive(MONSTER_REC[0])[1][MONSTER_REC[1] + x['look']]
+            put.update({o: look[o] for o in range(0x26, 0x2e)})
+        done = self.__dict__.setdefault('monster_edit', {}).setdefault(n, {})
+        hit = sorted({done[o][1] for o, v in put.items() if o in done and done[o][0] != v})
+        if hit:
+            self.note('충돌', mod, '몬스터 %#x: 앞 모드(%s)도 같은 값을 다르게 고침' % (n, ', '.join(hit)))
+            return False
+        for o, v in put.items():
+            done.setdefault(o, (v, mod.name))
+        self.note('정보', mod, '몬스터 %#x: 값 %d개 고침' % (n, len(x.get('values', {}))))
         return True
 
     def item_table(self):
@@ -3043,10 +3091,17 @@ class Build:
             if len(xd) > sub_max:
                 self.note('오류', None, '%s#%d 에서 나눈 새 레코드 #%d 크기 %d바이트 — 원본 최대(%d) 초과' % (key[0], key[1], xi, len(xd), SUB_MAX))
             self.extra[f][xi] = (self.extra[f][xi][0], compress_mode0(xd))
+        for n, put in getattr(self, 'monster_edit', {}).items():
+            f, i = MONSTER_REC[0], MONSTER_REC[1] + n
+            rec = bytearray(changed.get(f, {}).get(i, self.archive(f)[1][i])[:MONSTER_LEN])
+            for o, (v, _) in put.items():
+                rec[o] = v
+            changed.setdefault(f, {})[i] = bytes(rec)
         new = getattr(self, 'monster_new', {})
         if new:
             f, i = MONSTER_REC[0], MONSTER_REC[1] + MONSTER_N - 1
-            changed.setdefault(f, {})[i] = bytes(self.archive(f)[1][i][:MONSTER_LEN]) + b''.join(
+            changed.setdefault(f, {})
+            changed[f][i] = bytes(changed[f].get(i, self.archive(f)[1][i])[:MONSTER_LEN]) + b''.join(
                 new.get(n, bytes(2 * MONSTER_LEN)) for n in range(MONSTER_N, max(new) + 1))
         for f in self.extra:
             changed.setdefault(f, {})
@@ -3354,6 +3409,18 @@ def battle_parts(b):
 MONSTER_N = 67          # DATA12 레코드 326~392 (64바이트, 이름 +46)
 MONSTER_REC = ('DATA12', 326)
 MONSTER_LEN, MONSTER_NAME_MAX = 0x40, 17
+# [[monster]] values: 이름 → (기록 안의 자리들, 바이트 수, 최소, 최대). HP·MP 는 최대와 지금 값이 따로 있음
+MONSTER_VALUES = {'무술레벨': ((0,), 1, 0, 99), '마법레벨': ((1,), 1, 0, 99), 'HP': ((2, 6), 2, 1, 9999), 'MP': ((4, 8), 2, 0, 9999),
+                  **{k: ((0x0a + n,), 1, 0, 255) for n, k in enumerate(ITEM_STATS)},
+                  '마법': ((0x12,), 1, 0, 255), '사거리': ((0x15,), 1, 0, 30),
+                  '도망': ((0x18,), 1, 0, 8), '제자리': ((0x19,), 1, 0, 255), '약한상대': ((0x1a,), 1, 0, 8), '변덕': ((0x1b,), 1, 0, 255),
+                  '마법빈도': ((0x1c,), 1, 0, 8), '모이기': ((0x1d,), 1, 0, 255), '특성': ((0x1f,), 1, 0, 255),
+                  '공격효과': ((0x20,), 1, 0, 255), '효과확률': ((0x21,), 1, 0, 100)}
+
+
+def monster_bytes(values):
+    """values → {기록 안의 자리: 바이트}"""
+    return {o + k: v >> 8 * k & 0xff for key, v in values.items() for o in MONSTER_VALUES[key][0] for k in range(MONSTER_VALUES[key][1])}
 
 
 class NewMonster(int):

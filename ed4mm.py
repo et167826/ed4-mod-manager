@@ -251,7 +251,8 @@ class Mod:
         self.item_map = {x: ITEM_ID_DUMMY for x in table_ids(self.items)}     # 검사용 임시 번호 (빌드 때 assign_items)
         self.monsters = self.t.get('monster', [])   # 새 몬스터 (번호는 매니저가 배정, battle.enemies 의 "monster:id")
         self.monster_map = {x: NewMonster(MONSTER_N) for x in table_ids(self.monsters)}     # 검사용 임시 번호 (빌드 때 assign_monsters)
-        self.members = self.t.get('member', [])     # 원래 있던 동료 고치기 (처음 능력치·성장률·마법·장비)
+        self.members = self.t.get('member', [])     # 원래 있던 동료 고치기 (who: 처음 능력치·성장률·마법·장비), 새 동료 (id: 번호는 매니저가 배정)
+        self.member_map = {x: MEMBER_N for x in table_ids(self.members)}     # 검사용 임시 번호 (빌드 때 assign_members)
         # 영구 플래그 이름: when 의 "flag 이름", code·bytes·expect 의 {이름} → 매니저가 배정한 번호 (bind_flags)
         self.flag_names = self.t.get('flags', [])
         self._raw = {a: copy.deepcopy(getattr(self, a)) for a in self.FLAG_ATTRS}
@@ -263,7 +264,7 @@ class Mod:
         self.readme = open(readme, encoding='utf-8').read() if os.path.exists(readme) else ''
 
     FLAG_ATTRS = ('npcs', 'tiles', 'talks', 'patches', 'texts', 'places', 'objnames', 'npcpos', 'records', 'sprites', 'npcsheets', 'touches', 'hooks', 'threads', 'events')
-    FLAG_REF = re.compile(r'\{(local:|npc:|npcaddr:|npcmem:|quest(?:val)?:(?:[\w.-]+/)?|item:(?:[\w.-]+/)?)?([A-Za-z_][A-Za-z0-9_]*)(?:\+(0x[0-9a-fA-F]+|\d+))?\}')
+    FLAG_REF = re.compile(r'\{(local:|npc:|npcaddr:|npcmem:|quest(?:val)?:(?:[\w.-]+/)?|item:(?:[\w.-]+/)?|member:(?:[\w.-]+/)?)?([A-Za-z_][A-Za-z0-9_]*)(?:\+(0x[0-9a-fA-F]+|\d+))?\}')
     FLAG_WHEN = re.compile(r'\bflag\s+(local:|npc:)?([A-Za-z_][A-Za-z0-9_]*)')
     LOCAL_DUMMY = 0x27
 
@@ -325,6 +326,15 @@ class Mod:
                         n = ITEM_ID_DUMMY       # 혼자 검사할 때는 다른 모드를 모름
                     if n is None or off:
                         self.flag_errors.add('item:%s%s (%s [[item]] 의 id 가 아님%s)' % (other, m.group(2), '켜 둔 모드' if other else '이 모드', ', +오프셋 못 씀' if off else ''))
+                        return m.group(0)
+                    return '%02x' % n
+                if kind and kind.startswith('member'):      # 새 동료의 번호 1바이트. 모드 id/id = 다른 모드의 동료
+                    other = kind[7:]
+                    n = getattr(self, 'member_map', {}).get(other + m.group(2))
+                    if n is None and other and not hasattr(self, 'member_bound'):
+                        n = MEMBER_N            # 혼자 검사할 때는 다른 모드를 모름
+                    if n is None or off:
+                        self.flag_errors.add('member:%s%s (%s [[member]] 의 id 가 아님%s)' % (other, m.group(2), '켜 둔 모드' if other else '이 모드', ', +오프셋 못 씀' if off else ''))
                         return m.group(0)
                     return '%02x' % n
                 if kind in ('npc:', 'npcaddr:', 'npcmem:'):
@@ -486,7 +496,7 @@ class Mod:
                   '영구 플래그 %d개': 'Flags: %d', '대사 %d곳 고침': 'Lines edited: %d', '다른 모드 대사 사이에 %d곳 끼움': 'Lines inserted into other mods: %d', '새 조형 %d개': 'New sprites: %d',
                   'NPC 모습 %d곳 바꿈': 'NPC looks changed: %d', '조사 자리 %d곳 추가': 'Examine spots added: %d', '새 레코드 %d개': 'New records: %d',
                   'NPC 자리 %d곳 바꿈': 'NPCs moved: %d', '이름표 %d곳 고침': 'Name tags edited: %d', '지명 %d개 고침': 'Place names edited: %d',
-                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '새 아이템 %d개': 'New items: %d', '새 몬스터 %d종': 'New monsters: %d', '원래 몬스터 %d종 고침': 'Monsters edited: %d', '동료 %d명 고침': 'Party members edited: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
+                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '새 아이템 %d개': 'New items: %d', '새 몬스터 %d종': 'New monsters: %d', '원래 몬스터 %d종 고침': 'Monsters edited: %d', '새 동료 %d명': 'New party members: %d', '동료 %d명 고침': 'Party members edited: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
 
     def summary(self, lang='ko'):
         def t(k):
@@ -522,7 +532,11 @@ class Mod:
             if len(new) < len(self.monsters):
                 add('원래 몬스터 %d종 고침', len(self.monsters) - len(new))
         if isinstance(self.members, list) and self.members:
-            add('동료 %d명 고침', len(self.members), ', '.join(str(x.get('who', '?')) for x in self.members if isinstance(x, dict)))
+            new = [x for x in self.members if isinstance(x, dict) and 'id' in x]
+            if new:
+                add('새 동료 %d명', len(new), ', '.join(str(x.get('name', '?')) for x in new))
+            if len(new) < len(self.members):
+                add('동료 %d명 고침', len(self.members) - len(new), ', '.join(str(x.get('who', '?')) for x in self.members if isinstance(x, dict) and 'id' not in x))
         if isinstance(self.events, list) and self.events:
             add('도착 이벤트 %d개', len(self.events), ', '.join(str(x.get('id', '?')) for x in self.events if isinstance(x, dict)))
         if self.texts:
@@ -708,8 +722,8 @@ class Mod:
             if x.get('two_handed') and not bits & 0x80:
                 msgs.append(('오류', '%s: two_handed 는 무기에만' % who))
             us = x.get('users', [])
-            if not isinstance(us, list) or 'users' in x and not us or not all(u in ITEM_USERS for u in us):
-                msgs.append(('오류', '%s: users 는 쓸 수 있는 사람 이름 목록 (%s)' % (who, '·'.join(ITEM_USERS))))
+            if not isinstance(us, list) or 'users' in x and not us or not all(u in ITEM_USERS or u in table_ids(self.members) for u in us):
+                msgs.append(('오류', '%s: users 는 쓸 수 있는 사람 이름 목록 (%s) 과 이 모드 [[member]] 의 id' % (who, '·'.join(ITEM_USERS))))
             elif us and not bits & 0xf0:
                 msgs.append(('오류', '%s: users 는 장비에만' % who))
         most = len(ITEM_POOL) + len(ITEM_POOL_LANTERN)
@@ -722,16 +736,20 @@ class Mod:
             return [('오류', '[[member]] 는 표 목록')]
         msgs, seen = [], set()
         for k, x in enumerate(self.members, 1):
-            if not isinstance(x, dict) or x.get('who') not in ITEM_USERS:
-                msgs.append(('오류', '[[member]] %d: who 는 동료 이름 (%s)' % (k, '·'.join(ITEM_USERS))))
+            new = isinstance(x, dict) and 'id' in x
+            if not isinstance(x, dict) or not new and x.get('who') not in ITEM_USERS:
+                msgs.append(('오류', '[[member]] %d: who 는 동료 이름 (%s), 새 동료는 id' % (k, '·'.join(ITEM_USERS))))
                 continue
-            who = '[[member]] %s' % x['who']
-            if x['who'] in seen:
-                msgs.append(('오류', '%s: 같은 동료를 두 번 고침' % who))
-            seen.add(x['who'])
-            msgs += [('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)) for key in x if key not in ('who', 'values', 'note')]
-            vs = x.get('values')
-            if not isinstance(vs, dict) or not vs:
+            q = x['id'] if new else x['who']
+            who = '[[member]] %s' % q
+            if q in seen:
+                msgs.append(('오류', '%s: 같은 %s 두 번' % (who, 'id 가' if new else '동료를')))
+            seen.add(q)
+            msgs += [('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)) for key in x if key not in (('id', 'name', 'base', 'look', 'sprite', 'close', 'weapons') if new else ('who',)) + ('values', 'note')]
+            if new:
+                msgs += self.validate_new_member(x, who)
+            vs = x.get('values', {} if new else None)
+            if not isinstance(vs, dict) or not vs and not new:
                 msgs.append(('오류', '%s: values = { 이름 = 값 } 이 있어야 함' % who))
                 continue
             for key, v in vs.items():
@@ -742,8 +760,31 @@ class Mod:
                         msgs.append(('오류', '%s: %s 의 %s 가 이 모드 [[item]] 의 id 가 아님' % (who, key, v)))
                 elif not isinstance(v, int) or isinstance(v, bool) or not MEMBER_VALUES[key][3] <= v <= MEMBER_VALUES[key][4]:
                     msgs.append(('오류', '%s: %s 는 %d~%d' % ((who, key) + MEMBER_VALUES[key][3:])))
-                elif x['who'] == ITEM_USERS[0] and key in MEMBER_PROLOGUE:
+                elif not new and x['who'] == ITEM_USERS[0] and key in MEMBER_PROLOGUE:
                     msgs.append(('오류', '%s: %s 는 프롤로그의 답으로 정해져 고칠 수 없음' % (who, key)))
+        return msgs
+
+    def validate_new_member(self, x, who):
+        msgs, q = [], x['id']
+        if not isinstance(q, str) or not FLAG_NAME.match(q):
+            msgs.append(('오류', '%s: id 는 영문·숫자·_ 이름' % who))
+        try:
+            nm = x['name'].encode('cp949') if isinstance(x.get('name'), str) else b''
+            if not 1 <= len(nm) <= MEMBER_NAME_MAX or any(c < 0x20 for c in nm):
+                msgs.append(('오류', '%s: name 은 1~%d바이트' % (who, MEMBER_NAME_MAX)))
+        except UnicodeEncodeError as e:
+            msgs.append(('오류', '%s: 한글 코드(cp949)로 못 쓰는 글자 %s' % (who, e.object[e.start:e.end])))
+        for key in ('base', 'look'):
+            if x.get(key) not in ITEM_USERS:
+                msgs.append(('오류', '%s: %s 는 원래 동료 이름 (%s)' % (who, key, '·'.join(ITEM_USERS))))
+        if 'sprite' in x and x['sprite'] not in [s.get('id') for s in self.sprites]:
+            msgs.append(('오류', '%s: sprite "%s" 는 이 모드 [[sprite]] 의 id 가 아님' % (who, x['sprite'])))
+        for e in ('.png', '.anim') if 'close' in x else ():
+            if not os.path.isfile(os.path.join(self.folder, str(x['close']) + e)):
+                msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['close'], e)))
+        ws = x.get('weapons', [])
+        if not isinstance(ws, list) or not all(w in MEMBER_WEAPONS for w in ws):
+            msgs.append(('오류', '%s: weapons 는 쓸 수 있는 무기 갈래 목록 (%s)' % (who, '·'.join(MEMBER_WEAPONS))))
         return msgs
 
     def validate_monsters(self):
@@ -1004,7 +1045,7 @@ class Mod:
             if x.startswith(('local:', 'npc:')):
                 msgs.append(('오류', '%s — local:·npc: 는 scene 이 있는 항목에만, npc: 는 이 모드 [[npc]] 의 id' % x))
                 continue
-            if x.startswith(('{', 'monster:')):
+            if x.startswith(('{', 'monster:', 'member:')):
                 msgs.append(('오류', x))
                 continue
             msgs.append(('오류', '플래그 이름 "%s" 가 flags 에 없음 (when 의 flag %s 또는 code·bytes 의 {%s})' % (x, x, x)))
@@ -2286,6 +2327,9 @@ class Build:
         """[[member]] 를 모아 둠 — 표(DATA11#0)는 모든 모드의 [[patch]] 뒤에 member_table 이 한 번에 씀. 두 모드가 같은 동료의 다른 값을 고치는 것은 됨."""
         ok = True
         for x in mod.members if isinstance(mod.members, list) else []:
+            if 'id' in x:
+                ok = self.new_member(mod, x) and ok
+                continue
             done = self.__dict__.setdefault('member_edit', {}).setdefault(x['who'], {})
             put = {k: mod.item_map[v] if isinstance(v, str) else v for k, v in x['values'].items()}
             hit = [k for k, v in put.items() if k in done and done[k][0] != v]
@@ -2308,6 +2352,60 @@ class Build:
             d = self.scene[ITEM_REC].d if ITEM_REC in self.scene else self.record(*ITEM_REC)
             for who, put in edits.items():
                 member_put(d, ITEM_USERS.index(who), {k: v for k, (v, _) in put.items()}, ITEM_DS)
+        self.member_blocks()
+
+    def new_member(self, mod, x):
+        if not self.lantern or x['id'] not in getattr(mod, 'member_bound', ()):
+            self.note('오류', mod, '새 동료 %s: %s' % (x['id'], '번호를 못 받음' if self.lantern else 'Lantern 빌드에서만 쓸 수 있음'))
+            return False
+        if 'sprite' in x and (mod.id, x['sprite']) not in self.sprites:
+            self.note('오류', mod, '새 동료 %s: 조형 "%s" 없음' % (x['id'], x['sprite']))
+            return False
+        self.__dict__.setdefault('member_new', {})[mod.member_map[x['id']]] = (mod, x)
+        self.mark(ITEM_REC, mod, '새 동료')
+        self.note('정보', mod, '새 동료 %s = 번호 %d "%s"' % (x['id'], mod.member_map[x['id']], x['name']))
+        return True
+
+    def member_blocks(self):
+        """새 동료([[member]] id)의 표를 데이터 세그먼트 ds:0xa000 에 (형식은 엔진 lua/roster.lua 머리말). 원작의 표는 13명으로 꽉 참.
+        base = 능력치·성장률·마법·장비를 가져올 원래 동료(원작의 값), look = sprite·close 가 없는 쪽의 그림과 무기 갈래(weapons 가 없을 때)·표시를 가져올 동료."""
+        new = getattr(self, 'member_new', {})
+        if not new:
+            return
+        d = self.scene[ITEM_REC].d if ITEM_REC in self.scene else self.record(*ITEM_REC)
+        v = unpack(*ITEM_REC, self.archive(ITEM_REC[0])[1][ITEM_REC[1]])[ITEM_DS:]
+        text = b''
+        n = max(new) + 1 - MEMBER_N
+        out = bytearray(b'CREW' + bytes([n])).ljust(0x10 + MEMBER_BLOCK * n, b'\0')
+        for c, (mod, x) in sorted(new.items()):
+            t, b, look = bytearray(v), ITEM_USERS.index(x['base']), ITEM_USERS.index(x['look'])
+            member_put(t, b, {k: mod.item_map[y] if isinstance(y, str) else y for k, y in x.get('values', {}).items()})
+            t[0x6b3 + 24 * b] = 0                                             # 상태(쓰러짐·마비·독)
+            cut = lambda a, step, size, who=b: bytes(t[a + step * who:a + step * who + size])
+            tools = x.get('weapons')
+            cls = sum(ITEM_KINDS[w][1] for w in set(tools)) if tools else t[0x2c76 + look] & 0x7e
+            wear = bytearray(32)
+            for m, y, q in getattr(self, 'item_new', []):
+                if m is mod and x['id'] in y.get('users', []):
+                    wear[q >> 3] |= 1 << (q & 7)
+            sheet = self.sprites[(mod.id, x['sprite'])][0].to_bytes(2, 'little') if 'sprite' in x else cut(0x25fa, 2, 2, look)
+            close = (b'\0\0' + member_close_rid(c).to_bytes(2, 'little')) if 'close' in x else cut(0x252d, 2, 2, look) + cut(0x2547, 2, 2, look)
+            grow = bytes(t[MEMBER_IRVIN:MEMBER_IRVIN + 9]) if b == 0 else cut(0x227b, 9, 9)
+            name = MEMBER_AT + 0x10 + MEMBER_BLOCK * MEMBER_MOST + len(text)
+            text += x['name'].encode('cp949') + trailer('%s.%s.name' % (mod.id, x['id'])) + b'\0'
+            at = 0x10 + MEMBER_BLOCK * (c - MEMBER_N)
+            block = cut(0x6a0, 24, 24) + cut(0x818, 4, 4) + cut(0x84c, 4, 4) + cut(0x880, 4, 4) + cut(0x8c0, 2, 2) + cut(MEMBER_BASE, 9, 9) + b'\xff\0\0' \
+                + grow + bytes([cls, 0xf0 + (MEMBER_WEAPONS.index(next(w for w in MEMBER_WEAPONS if w in tools)) if tools else t[0x3be5 + look] - 0xf0), 0]) \
+                + struct.pack('<H', name) + sheet + close + hashlib.sha1(('%s/%s' % (mod.id, x['id'])).encode()).digest()[:8]
+            out[at:at + len(block)] = block
+            out[at + 0x60:at + 0x80] = wear
+        out = out.ljust(0x10 + MEMBER_BLOCK * MEMBER_MOST, b'\0') + text
+        a = ITEM_DS + MEMBER_AT
+        if MEMBER_AT + len(out) > ITEM_FAR[0] or any(d[a:ITEM_DS + ITEM_FAR[0]]):
+            self.note('오류', None, '새 동료의 표를 놓을 자리가 모자라거나 다른 모드가 씀')
+            return
+        d += bytes(max(0, a + len(out) - len(d)))
+        d[a:a + len(out)] = out
 
     def item_table(self):
         """새 아이템의 기록을 놓고 기록표를 고침. 자리는 안 쓰는 기록(ITEMnnn), Lantern 빌드는 ITEM_FAR. 도구·중요 아이템의 설명은 DATA12#10·#12 끝에."""
@@ -2356,7 +2454,7 @@ class Build:
                 body += struct.pack('<BBbb', x.get('power', 0), ITEM_STATS.index(hi[0]) << 4 | ITEM_STATS.index(lo[0]), hi[1], lo[1])
                 if x.get('users'):
                     if self.lantern:
-                        body += struct.pack('<H', sum(1 << ITEM_USERS.index(u) for u in set(x['users'])))
+                        body += struct.pack('<H', sum(1 << ITEM_USERS.index(u) for u in set(x['users']) if u in ITEM_USERS))      # 새 동료는 member_blocks 가 제 표에
                     else:
                         self.note('경고', m, '새 아이템 %s: users 는 Lantern 에서만 — 이 빌드에서는 무기 갈래대로' % x['id'])
             elif x.get('desc'):
@@ -3499,6 +3597,11 @@ def close_rid(n):
     return ALL_FILES.index('DATA13') << 12 | 0xfff - n
 
 
+def member_close_rid(c):
+    """새 동료 c 의 전투 접사 그림: 몬스터 256종의 번호 바로 앞."""
+    return close_rid(0x100 + c - MEMBER_N)
+
+
 def monster_bytes(values):
     """values → {기록 안의 자리: 바이트}"""
     return {o + k: v >> 8 * k & 0xff for key, v in values.items() for o in MONSTER_VALUES[key][0] for k in range(MONSTER_VALUES[key][1])}
@@ -3514,6 +3617,9 @@ MEMBER_VALUES = {'무술레벨': (0x6a0, 24, 1, 1, 50), '마법레벨': (0x6a1, 
                  **{k: (0x880 + n, 4, 1, 0, 255) for n, k in enumerate(MEMBER_GEAR)}, **{'성장' + k: (0x227b + n, 9, 1, 0, 200) for n, k in enumerate(MEMBER_GROW)}}
 MEMBER_PROLOGUE = {'마법계열', '고유마법'} | {'성장' + k for k in MEMBER_GROW}      # 어빈의 이것은 프롤로그의 답이 정함 (엔진 A#6:1927)
 MEMBER_EXP, MEMBER_BASE, MEMBER_IRVIN = (0x818, 0x84c), 0x9c9, 0x9c0
+# 새 동료 (Lantern 전용): 번호 13~24, 표는 ds:0xa000 (DOS 에서는 장면 자리, Lantern 은 쓰지 않음)부터 한 사람에 0x80 바이트, 이름은 그 뒤
+MEMBER_N, MEMBER_MOST, MEMBER_AT, MEMBER_BLOCK, MEMBER_NAME_MAX = 13, 12, 0xa000, 0x80, 8
+MEMBER_WEAPONS = ['소드', '액스', '메이스', '나이프', '윕', '부메랑']      # 상태 창의 무기 표시(타일 0x3f0~)의 차례이기도 함
 
 
 def member_at(d, c, key):
@@ -3906,10 +4012,11 @@ def assign_quests(vanilla_dir, mods, b=None):
 QUEST_NAME = {'acts.tsv': re.compile(r'(?<= job )([A-Za-z][\w./-]*)(?=,\d)'), 'flow.tsv': re.compile(r'\{quest:([\w./-]+)\}')}
 ITEM_NAME = {'acts.tsv': re.compile(r'(?:(?<= give )|(?<= take ))([A-Za-z][\w./-]*)(?=,\d)'), 'flow.tsv': re.compile(r'\{item:([\w./-]+)\}')}
 MONSTER_NAME = {'acts.tsv': re.compile(r'(?<=,)monster:([A-Za-z_]\w*)')}
+MEMBER_NAME = {'acts.tsv': re.compile(r'(?:(?<= join )|(?<= leave )|(?<= follow )|(?<= with )|(?<= heal )|(?<= hurt ))(?!all\b)([A-Za-z][\w./-]*)'), 'flow.tsv': re.compile(r'\{member:([\w./-]+)\}')}
 
 
 def check_lang_names(names, what, m, num, b):
-    """lang 표에 적힌 의뢰(acts.tsv 의 "job 이름,상태", flow.tsv 의 {quest:이름})·아이템("give 이름,개수", {item:이름})·몬스터("fight 마리 수,monster:이름")가 있는 것인지."""
+    """lang 표에 적힌 의뢰(acts.tsv 의 "job 이름,상태", flow.tsv 의 {quest:이름})·아이템("give 이름,개수", {item:이름})·몬스터("fight 마리 수,monster:이름")·동료("join 이름", {member:이름})가 있는 것인지."""
     for f in names if b else ():
         p = os.path.join(m.folder, 'lang', f)
         for x in sorted(set(names[f].findall(open(p, encoding='utf-8-sig').read()))) if os.path.exists(p) else ():
@@ -3919,7 +4026,7 @@ def check_lang_names(names, what, m, num, b):
 
 def lang_numbers(f, text, m):
     """그 이름들을 번호로 (acts 는 십진수, flow 는 16진 한 바이트)."""
-    for names, num in ((QUEST_NAME, m.quest_map), (ITEM_NAME, m.item_map), (MONSTER_NAME, m.monster_map)):
+    for names, num in ((QUEST_NAME, m.quest_map), (ITEM_NAME, m.item_map), (MONSTER_NAME, m.monster_map), (MEMBER_NAME, m.member_map)):
         text = text if f not in names else names[f].sub(lambda x: x[0] if x[1] not in num else str(num[x[1]]) if f == 'acts.tsv' else '%02x' % num[x[1]], text)
     return text
 
@@ -4010,6 +4117,50 @@ def assign_monsters(vanilla_dir, mods, b=None):
         m.monster_map = mmap
         m.monster_bound = set(mmap)
         check_lang_names(MONSTER_NAME, '몬스터', m, mmap, b)
+
+
+def member_registry(folder):
+    """설치기록.json 의 새 동료 번호 배정 {모드 id: {id: 번호}}."""
+    p = os.path.join(folder, '설치기록.json')
+    if os.path.exists(p):
+        try:
+            return json.load(open(p, encoding='utf-8')).get('members', {})
+        except (ValueError, OSError):
+            pass
+    return {}
+
+
+def assign_members(vanilla_dir, mods, b=None):
+    """새 동료 번호 배정: 설치기록에 있으면 그대로, 새 id 는 안 쓴 앞 번호, 그것도 없으면 지금 안 켠 모드의 번호
+    (세이브는 번호가 아니라 모드 id/id 로 사람을 찾으므로 다른 번호가 되어도 됨)."""
+    reg = member_registry(vanilla_dir)
+    use = {(m.id, x) for m in mods for x in table_ids(m.members)}
+    used, kept = set(), {}
+    for i, mp in reg.items():
+        for x, n in mp.items():
+            if (i, x) in use and n not in used:
+                used.add(n)
+                kept[i, x] = n
+    old = {n for mp in reg.values() for n in mp.values()}
+    pool = range(MEMBER_N, MEMBER_N + MEMBER_MOST)
+    for m in mods:
+        nmap = {}
+        for x in table_ids(m.members):
+            n = kept.get((m.id, x))
+            if n is None:
+                n = next((n for n in pool if n not in old | used), next((n for n in pool if n not in used), None))
+            if n is None:
+                if b:
+                    b.note('오류', m, '새 동료가 너무 많음 (모든 모드 합쳐 %d명까지)' % MEMBER_MOST)
+                break
+            nmap[x] = n
+            used.add(n)
+        m.member_map = nmap
+        m.member_bound = set(nmap)
+    other = {'%s/%s' % (m.id, x): n for m in mods for x, n in m.member_map.items()}      # 다른 모드의 동료는 "모드 id/id"
+    for m in mods:
+        m.member_map = dict(other, **{x: m.member_map[x] for x in m.member_bound})
+        check_lang_names(MEMBER_NAME, '동료', m, m.member_map, b)
 
 
 def page_text(pg):
@@ -4130,6 +4281,7 @@ def _build(vanilla_dir, mods, page_scenes, text_choice=None, split=None, lantern
     assign_quests(vanilla_dir, mods, b)
     assign_items(vanilla_dir, mods, b)
     assign_monsters(vanilla_dir, mods, b)
+    assign_members(vanilla_dir, mods, b)
     assign_flags(vanilla_dir, mods, b)
     ids = {m.id for m in mods}
     for m in mods:
@@ -4241,6 +4393,8 @@ class Installer:
                 items.setdefault(m.id, {}).update({x: m.item_map[x] for x in m.item_bound})
             if getattr(m, 'monster_bound', None):
                 st.setdefault('monsters', {}).setdefault(m.id, {}).update({x: int(m.monster_map[x]) for x in m.monster_bound})
+            if getattr(m, 'member_bound', None):
+                st.setdefault('members', {}).setdefault(m.id, {}).update({x: m.member_map[x] for x in m.member_bound})
         self.save_state(st)
 
     def restore(self):
@@ -4288,15 +4442,15 @@ def copy_sprites(mods, out):
 
 
 def copy_closeups(mods, out):
-    """Lantern 묶음의 전투 접사 그림: [[monster]] close 의 <close>.png·.anim → battle\\DATA13_<번호>.png·.anim 과 짝 표 battle.tsv (엔진 src/battle_pack.h)."""
+    """Lantern 묶음의 전투 접사 그림: [[monster]]·[[member]] close 의 <close>.png·.anim → battle\\DATA13_<번호>.png·.anim 과 짝 표 battle.tsv (엔진 src/battle_pack.h)."""
     d = os.path.join(out, 'battle')
     rows = []
     for m in mods:
-        for x in m.monsters if isinstance(m.monsters, list) else ():
-            if 'close' not in x or x.get('id') not in getattr(m, 'monster_bound', ()):
-                continue
+        own = [(x, close_rid(m.monster_map[x['id']])) for x in (m.monsters if isinstance(m.monsters, list) else ()) if 'close' in x and x.get('id') in getattr(m, 'monster_bound', ())]
+        own += [(x, member_close_rid(m.member_map[x['id']])) for x in (m.members if isinstance(m.members, list) else ()) if 'close' in x and x.get('id') in getattr(m, 'member_bound', ())]
+        for x, rid in own:
             os.makedirs(d, exist_ok=True)
-            k = close_rid(m.monster_map[x['id']]) & 0xfff
+            k = rid & 0xfff
             for e in ('.png', '.anim'):
                 shutil.copyfile(os.path.join(m.folder, x['close'] + e), os.path.join(d, 'DATA13_%d%s' % (k, e)))
             rows.append('anim\tDATA13#%d\tmod\tDATA13_%d.anim\tDATA13_%d\n' % (k, k, k))

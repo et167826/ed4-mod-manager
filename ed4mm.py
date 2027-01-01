@@ -807,7 +807,7 @@ class Mod:
                 msgs.append(('오류', '%s: 표가 아님' % who))
                 continue
             for key in x:
-                if key not in ('edit', 'look', 'values', 'magics', 'note') + (() if 'edit' in x else ('id', 'base', 'name', 'sprite', 'close')):
+                if key not in ('edit', 'look', 'values', 'magics', 'shares', 'note') + (() if 'edit' in x else ('id', 'base', 'name', 'sprite', 'close')):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
             vs = x.get('values', {})
             if not isinstance(vs, dict):
@@ -833,6 +833,10 @@ class Mod:
                     msgs.append(('오류', '%s: magics 에 같은 마법이 두 번' % who))
                 if isinstance(vs, dict) and '마법' in vs:
                     msgs.append(('오류', '%s: values 의 마법과 magics 는 하나만' % who))
+            if 'shares' in x:
+                W = x['shares']
+                if not isinstance(W, list) or not isinstance(x.get('magics'), list) or len(W) != len(x['magics']) or not all(type(v) is int and 1 <= v <= MONSTER_SHARE for v in W):
+                    msgs.append(('오류', '%s: shares 는 magics 와 같은 수의 1~%d 목록' % (who, MONSTER_SHARE)))
             if 'edit' in x:
                 q = 'edit = %s' % x['edit']
                 if q in seen:
@@ -2391,7 +2395,7 @@ class Build:
         return ok
 
     def monster_magics(self, mod, x):
-        """[[monster]] magics → {0x12: 첫 마법의 번호, 'magics': 나머지의 번호들}. 나머지는 art_table 이 ART_AT 의 목록에 씀."""
+        """[[monster]] magics·shares → {0x12: 첫 마법의 번호, 'magics': (나머지의 번호들, 모두의 비율) 또는 ()}. 이것은 art_table 이 ART_AT 의 목록에 씀."""
         if 'magics' not in x:
             return {}
         who = x.get('id', x.get('edit'))
@@ -2404,7 +2408,7 @@ class Build:
         if not self.lantern and (len(L) > 1 or L[0] >= ART_FIRST):
             self.note('오류', mod, '몬스터 %s: 새 기술이나 여러 마법은 Lantern 빌드에서만 쓸 수 있음' % who)
             return {}
-        return {MONSTER_VALUES['마법'][0][0]: L[0], 'magics': tuple(L[1:])}
+        return {MONSTER_VALUES['마법'][0][0]: L[0], 'magics': (tuple(L[1:]), tuple(x.get('shares', [1] * len(L)))) if L[1:] else ()}
 
     def edit_monster(self, mod, x):
         """[[monster]] edit: 적은 값과 look 의 그림만 바꿈. 두 모드가 같은 몬스터의 다른 값을 고치는 것은 됨."""
@@ -2548,8 +2552,8 @@ class Build:
                 anim |= MAGIC_TURN
             at = ART_SIZE * (q - ART_FIRST)
             recs[at:at + 14] = struct.pack('<9sxHH', rec, sheet, anim)
-        lists = b''.join(bytes([m, len(y), *y]) for m, y in sorted(more.items())) + b'\xff'
-        out = b'ARTS' + struct.pack('<BBH', n, 0, ART_AT + 0x10 + len(recs) + len(text)) + bytes(8) + bytes(recs) + text + lists
+        lists = b''.join(bytes([m, len(y), *y, *w]) for m, (y, w) in sorted(more.items())) + b'\xff'
+        out = b'ARTS' + struct.pack('<BBH', n, 1, ART_AT + 0x10 + len(recs) + len(text)) + bytes(8) + bytes(recs) + text + lists
         a = ITEM_DS + ART_AT
         if ART_AT + len(out) > ART_END or len(d) > a:
             self.note('오류', None, '새 기술의 표를 놓을 자리가 모자라거나 다른 모드가 씀')
@@ -3817,6 +3821,7 @@ MAGIC_TURN = 0x800      # 동작 번호의 이 비트 = 좌우를 뒤집어 그�
 # 몬스터의 새 기술 ([[magic]] id, Lantern 전용). 마법 표는 90 (89 텐트·90 세계지도)에서 끝나고 바로 뒤가 다른 글이라 따로 둠
 ART_FIRST, ART_MOST, ART_SIZE, ART_AT, ART_END, ART_NAME_MAX = 100, 64, 0x10, 0xe000, 0xf800, 16       # 0xf800 부터는 메뉴 임시 자리
 MONSTER_MAGICS = 8              # 한 몬스터가 쓰는 마법의 수
+MONSTER_SHARE = 8               # 공격 기술이 여럿일 때 하나를 쓰는 비율의 최대
 
 
 def magic_fx(ds, n):

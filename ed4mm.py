@@ -253,6 +253,7 @@ class Mod:
         self.monster_map = {x: NewMonster(MONSTER_N) for x in table_ids(self.monsters)}     # 검사용 임시 번호 (빌드 때 assign_monsters)
         self.members = self.t.get('member', [])     # 원래 있던 동료 고치기 (who: 처음 능력치·성장률·마법·장비), 새 동료 (id: 번호는 매니저가 배정)
         self.member_map = {x: MEMBER_N for x in table_ids(self.members)}     # 검사용 임시 번호 (빌드 때 assign_members)
+        self.magics = self.t.get('magic', [])       # 원래 있던 마법·기술 고치기 (edit: 위력·MP·사거리·이펙트)
         # 영구 플래그 이름: when 의 "flag 이름", code·bytes·expect 의 {이름} → 매니저가 배정한 번호 (bind_flags)
         self.flag_names = self.t.get('flags', [])
         self._raw = {a: copy.deepcopy(getattr(self, a)) for a in self.FLAG_ATTRS}
@@ -497,7 +498,7 @@ class Mod:
                   '영구 플래그 %d개': 'Flags: %d', '대사 %d곳 고침': 'Lines edited: %d', '다른 모드 대사 사이에 %d곳 끼움': 'Lines inserted into other mods: %d', '새 조형 %d개': 'New sprites: %d',
                   'NPC 모습 %d곳 바꿈': 'NPC looks changed: %d', '조사 자리 %d곳 추가': 'Examine spots added: %d', '새 레코드 %d개': 'New records: %d',
                   'NPC 자리 %d곳 바꿈': 'NPCs moved: %d', '이름표 %d곳 고침': 'Name tags edited: %d', '지명 %d개 고침': 'Place names edited: %d',
-                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '새 아이템 %d개': 'New items: %d', '새 몬스터 %d종': 'New monsters: %d', '원래 몬스터 %d종 고침': 'Monsters edited: %d', '새 동료 %d명': 'New party members: %d', '동료 %d명 고침': 'Party members edited: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
+                  '바이트 패치 %d곳': 'Byte patches: %d', '새 의뢰 %d개': 'New quests: %d', '새 아이템 %d개': 'New items: %d', '새 몬스터 %d종': 'New monsters: %d', '원래 몬스터 %d종 고침': 'Monsters edited: %d', '새 동료 %d명': 'New party members: %d', '동료 %d명 고침': 'Party members edited: %d', '마법 %d개 고침': 'Spells edited: %d', '도착 이벤트 %d개': 'Arrival events: %d', '내용 없음': 'Empty', '%s %s번': '%s #%s'}
 
     def summary(self, lang='ko'):
         def t(k):
@@ -538,6 +539,8 @@ class Mod:
                 add('새 동료 %d명', len(new), ', '.join(str(x.get('name', '?')) for x in new))
             if len(new) < len(self.members):
                 add('동료 %d명 고침', len(self.members) - len(new), ', '.join(str(x.get('who', '?')) for x in self.members if isinstance(x, dict) and 'id' not in x))
+        if isinstance(self.magics, list) and self.magics:
+            add('마법 %d개 고침', len(self.magics))
         if isinstance(self.events, list) and self.events:
             add('도착 이벤트 %d개', len(self.events), ', '.join(str(x.get('id', '?')) for x in self.events if isinstance(x, dict)))
         if self.texts:
@@ -846,6 +849,44 @@ class Mod:
                     msgs.append(('오류', '%s: 한글 코드(cp949)로 못 쓰는 글자 %s' % (who, e.object[e.start:e.end])))
         return msgs
 
+    def validate_magics(self):
+        msgs = []
+        if not isinstance(self.magics, list):
+            return [('오류', '[[magic]] 은 표 목록')]
+        seen = set()
+        for k, x in enumerate(self.magics, 1):
+            q = x.get('edit') if isinstance(x, dict) else None
+            if not isinstance(q, int) or isinstance(q, bool) or q not in MAGIC_ALL:
+                msgs.append(('오류', '[[magic]] %d: edit 는 원래 마법 번호 (1~6, 10~47, 50~80)' % k))
+                continue
+            who = '[[magic]] edit = %d' % q
+            if q in seen:
+                msgs.append(('오류', '%s: 같은 마법을 두 번 고침' % who))
+            seen.add(q)
+            for key in x:
+                if key not in ('edit', 'values', 'effect', 'close', 'note'):
+                    msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
+            vs = x.get('values', {})
+            if not isinstance(vs, dict):
+                msgs.append(('오류', '%s: values 는 { 이름 = 값 }' % who))
+            else:
+                for key, v in vs.items():
+                    if key not in MAGIC_VALUES:
+                        msgs.append(('오류', '%s: values 에 "%s" 는 없음 (%s)' % (who, key, '·'.join(MAGIC_VALUES))))
+                    elif not isinstance(v, int) or isinstance(v, bool) or not MAGIC_VALUES[key][1] <= v <= MAGIC_VALUES[key][2]:
+                        msgs.append(('오류', '%s: %s 는 %d~%d' % ((who, key) + MAGIC_VALUES[key][1:])))
+            if 'effect' in x or 'close' in x:
+                if q not in MAGIC_FX:
+                    msgs.append(('오류', '%s: 전투 장면의 이펙트가 있는 것은 10~47' % who))
+                if 'effect' in x and 'close' in x:
+                    msgs.append(('오류', '%s: effect 와 close 는 하나만' % who))
+            if 'effect' in x and (not isinstance(x['effect'], int) or isinstance(x['effect'], bool) or x['effect'] not in MAGIC_FX):
+                msgs.append(('오류', '%s: effect 는 이펙트를 가져올 마법의 번호 10~47' % who))
+            for e in ('.png', '.anim') if 'close' in x else ():
+                if not os.path.isfile(os.path.join(self.folder, str(x['close']) + e)):
+                    msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['close'], e)))
+        return msgs
+
     def validate_events(self):
         """[[event]] 와 모든 warp 항목 검사: then 이 같은 장면의 이 모드 이벤트인지, 이벤트가 불리는지."""
         msgs = []
@@ -954,7 +995,7 @@ class Mod:
     def validate(self):
         """빌드 전에 알 수 있는 문제: (등급, 메시지) 목록. 등급 = '오류' | '경고'"""
         msgs = []
-        known = {'id', 'name', 'version', 'author', 'game', 'requires', 'conflicts', 'npc', 'tile', 'talk', 'patch', 'text', 'place', 'obj_name', 'npc_pos', 'record', 'sprite', 'npc_sheet', 'page', 'touch', 'flags', 'hook', 'thread', 'quest', 'item', 'monster', 'member', 'event', 'room_enter', 'insert'}
+        known = {'id', 'name', 'version', 'author', 'game', 'requires', 'conflicts', 'npc', 'tile', 'talk', 'patch', 'text', 'place', 'obj_name', 'npc_pos', 'record', 'sprite', 'npc_sheet', 'page', 'touch', 'flags', 'hook', 'thread', 'quest', 'item', 'monster', 'member', 'magic', 'event', 'room_enter', 'insert'}
         for k in self.t:
             if k not in known:
                 msgs.append(('경고', '알 수 없는 항목 "%s" (무시됨)' % k))
@@ -1038,6 +1079,7 @@ class Mod:
         msgs += self.validate_items()
         msgs += self.validate_monsters()
         msgs += self.validate_members()
+        msgs += self.validate_magics()
         msgs += self.validate_events()
         for x in sorted(self.flag_errors):
             if x.startswith('quest:'):
@@ -2186,6 +2228,7 @@ class Build:
         ok = self.apply_items(mod) and ok
         ok = self.apply_monsters(mod) and ok
         ok = self.apply_members(mod) and ok
+        ok = self.apply_magics(mod) and ok
         return ok
 
     def apply_quests(self, mod):
@@ -2354,6 +2397,62 @@ class Build:
             for who, put in edits.items():
                 member_put(d, ITEM_USERS.index(who), {k: v for k, (v, _) in put.items()}, ITEM_DS)
         self.member_blocks()
+
+    def apply_magics(self, mod):
+        """[[magic]] 을 모아 둠 — 표(DATA11#0)는 magic_table 이 씀. 두 모드가 같은 마법의 다른 값을 고치는 것은 됨.
+        effect = 그 마법의 이펙트를 씀, close = 이 모드의 이펙트(copy_closeups 가 묶음에 넣음, Lantern 전용)."""
+        ok = True
+        for x in mod.magics if isinstance(mod.magics, list) else []:
+            n = x['edit']
+            v = unpack(*ITEM_REC, self.archive(ITEM_REC[0])[1][ITEM_REC[1]])[ITEM_DS:]
+            rec = v[MAGIC_AT + 9 * n:][:9]
+            put = {MAGIC_VALUES[k][0]: y for k, y in x.get('values', {}).items()}
+            if MAGIC_VALUES['위력'][0] in put and rec[2] > 1:
+                self.note('오류', mod, '마법 %d: 위력은 공격과 회복 마법에만 있음' % n)
+                ok = False
+                continue
+            if MAGIC_VALUES['사거리'][0] in put and not rec[6]:
+                self.note('오류', mod, '마법 %d: 사거리가 없는 마법' % n)
+                ok = False
+                continue
+            if 'close' in x and not self.lantern:
+                self.note('오류', mod, '마법 %d: 모드의 이펙트는 Lantern 빌드에서만 쓸 수 있음' % n)
+                ok = False
+                continue
+            if 'close' in x:
+                put['fx'] = 0, magic_close_rid(n)
+            elif 'effect' in x:
+                sheet, anim = (struct.unpack_from('<H', v, a + 2 * (x['effect'] - MAGIC_FX[0]))[0] for a in MAGIC_FX_AT)
+                if (n in MAGIC_RIGHT) != (x['effect'] in MAGIC_RIGHT):
+                    if self.lantern:
+                        anim |= MAGIC_TURN
+                    else:
+                        self.note('경고', mod, '마법 %d: 마법 %d 의 이펙트는 반대쪽으로 날아감 (Lantern 에서는 뒤집어 보임)' % (n, x['effect']))
+                put['fx'] = sheet, anim
+            done = self.__dict__.setdefault('magic_edit', {}).setdefault(n, {})
+            hit = sorted({done[o][1] for o, y in put.items() if o in done and done[o][0] != y})
+            if hit:
+                self.note('충돌', mod, '마법 %d: 앞 모드(%s)도 같은 값을 다르게 고침' % (n, ', '.join(hit)))
+                ok = False
+                continue
+            for o, y in put.items():
+                done.setdefault(o, (y, mod.name))
+            self.mark(ITEM_REC, mod, '마법')
+            self.note('정보', mod, '마법 %d: 값 %d개 고침' % (n, len(put)))
+        return ok
+
+    def magic_table(self):
+        edits = getattr(self, 'magic_edit', {})
+        if not edits:
+            return
+        d = self.scene[ITEM_REC].d if ITEM_REC in self.scene else self.record(*ITEM_REC)
+        for n, put in edits.items():
+            for o, (y, _) in put.items():
+                if o == 'fx':
+                    for a, w in zip(MAGIC_FX_AT, y):
+                        struct.pack_into('<H', d, ITEM_DS + a + 2 * (n - MAGIC_FX[0]), w)
+                else:
+                    d[ITEM_DS + MAGIC_AT + 9 * n + o] = y
 
     def new_member(self, mod, x):
         if not self.lantern or x['id'] not in getattr(mod, 'member_bound', ()):
@@ -3325,7 +3424,7 @@ def needed_files(mods):
             need.add(MONSTER_REC[0])
         if m.items:
             need |= {ITEM_REC[0], ITEM_DESC_REC[0]}
-        if m.members:
+        if m.members or m.magics:
             need.add(ITEM_REC[0])
         for p in m.patches:
             try:
@@ -3601,6 +3700,19 @@ def close_rid(n):
 def member_close_rid(c):
     """새 동료 c 의 전투 접사 그림: 몬스터 256종의 번호 바로 앞."""
     return close_rid(0x100 + c - MEMBER_N)
+
+
+# [[magic]]: 마법 표 ds:0x2D50 에 9바이트씩 (+4 MP, +5 위력, +6 사거리), 전투 장면의 이펙트는 마법 10~47 만 (그림, 동작) 의 표 둘
+MAGIC_AT, MAGIC_ALL = 0x2d50, [*range(1, 7), *range(10, 48), *range(50, 81)]
+MAGIC_VALUES = {'위력': (5, 0, 255), 'MP': (4, 0, 255), '사거리': (6, 1, 30)}
+MAGIC_FX, MAGIC_FX_AT = range(10, 48), (0x2561, 0x25ad)
+MAGIC_RIGHT = {*range(21, 30), *range(41, 48)}      # 오른쪽으로 날아가는 이펙트 (적의 것). 나머지는 왼쪽으로
+MAGIC_TURN = 0x800      # 동작 번호의 이 비트 = 좌우를 뒤집어 그림 (엔진 lua/battle_anim.lua)
+
+
+def magic_close_rid(n):
+    """마법 n 의 이펙트([[magic]] close): 새 동료의 번호 앞."""
+    return close_rid(0x200 + n)
 
 
 def monster_bytes(values):
@@ -4313,6 +4425,7 @@ def _build(vanilla_dir, mods, page_scenes, text_choice=None, split=None, lantern
     b.quest_table()
     b.item_table()
     b.member_table()
+    b.magic_table()
     dats = b.finish()
     ok = not any(lv in ('오류', '충돌') for lv, _, _ in b.report)
     return dats, b.report, ok, b
@@ -4445,12 +4558,13 @@ def copy_sprites(mods, out):
 
 
 def copy_closeups(mods, out):
-    """Lantern 묶음의 전투 접사 그림: [[monster]]·[[member]] close 의 <close>.png·.anim → battle\\DATA13_<번호>.png·.anim 과 짝 표 battle.tsv (엔진 src/battle_pack.h)."""
+    """Lantern 묶음의 전투 접사 그림: [[monster]]·[[member]]·[[magic]] close 의 <close>.png·.anim → battle\\DATA13_<번호>.png·.anim 과 짝 표 battle.tsv (엔진 src/battle_pack.h)."""
     d = os.path.join(out, 'battle')
     rows = []
     for m in mods:
         own = [(x, close_rid(m.monster_map[x['id']])) for x in (m.monsters if isinstance(m.monsters, list) else ()) if 'close' in x and x.get('id') in getattr(m, 'monster_bound', ())]
         own += [(x, member_close_rid(m.member_map[x['id']])) for x in (m.members if isinstance(m.members, list) else ()) if 'close' in x and x.get('id') in getattr(m, 'member_bound', ())]
+        own += [(x, magic_close_rid(x['edit'])) for x in (m.magics if isinstance(m.magics, list) else ()) if 'close' in x]
         for x, rid in own:
             os.makedirs(d, exist_ok=True)
             k = rid & 0xfff

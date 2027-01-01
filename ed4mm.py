@@ -907,7 +907,7 @@ class Mod:
                 msgs.append(('오류', '%s: 같은 마법을 두 번 고침' % who))
             seen.add(q)
             for key in x:
-                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name') if new else ()):
+                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field') if new else ()):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
             vs = x.get('values', {})
             if not isinstance(vs, dict):
@@ -928,6 +928,9 @@ class Mod:
             for e in ('.png', '.anim') if 'close' in x else ():
                 if not os.path.isfile(os.path.join(self.folder, str(x['close']) + e)):
                     msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['close'], e)))
+            for e in MAGIC_FIELD if new and 'field' in x else ():
+                if not os.path.isfile(os.path.join(self.folder, str(x['field']) + e)):
+                    msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['field'], e)))
         return msgs
 
     def validate_events(self):
@@ -2533,6 +2536,12 @@ class Build:
             self.note('오류', mod, '새 기술 %s: %s' % (x['id'], '번호를 못 받음' if self.lantern else 'Lantern 빌드에서만 쓸 수 있음'))
             return False
         self.__dict__.setdefault('magic_new', {})[mod.magic_map[x['id']]] = (mod, x)
+        if 'field' in x:        # 그림은 copy_sprites 가 묶음에 넣음. 엔진이 그림을 올리려면 DATA12 에 그 번호의 레코드가 있어야 해서 빈 타일 하나를 둠
+            f = PLACE_REC[0]
+            k = self.next_free(f)
+            self.extra.setdefault(f, {})[k] = (mod.name, compress_mode0(bytes(128)))
+            self.__dict__.setdefault('magic_field', {})[mod.magic_map[x['id']]] = k
+            mod.field_rec = dict(getattr(mod, 'field_rec', {}), **{x['id']: k})
         self.mark(ITEM_REC, mod, '새 기술')
         self.note('정보', mod, '새 기술 %s = 번호 %d "%s"' % (x['id'], mod.magic_map[x['id']], x['name']))
         return True
@@ -2562,7 +2571,8 @@ class Build:
             if 'close' not in x and e not in MAGIC_RIGHT:
                 anim |= MAGIC_TURN
             at = ART_SIZE * (q - ART_FIRST)
-            recs[at:at + 14] = struct.pack('<9sxHH', rec, sheet, anim)
+            field = ALL_FILES.index(PLACE_REC[0]) << 12 | self.magic_field[q] if 'field' in x else 0
+            recs[at:at + ART_SIZE] = struct.pack('<9sBHHH', rec, x['base'], sheet, anim, field)
         lists = b''.join(bytes([m, len(y), *y, *w]) for m, (y, w) in sorted(more.items())) + b'\xff'
         at = ART_AT + 0x10 + len(recs) + len(text)
         out = b'ARTS' + struct.pack('<BBHH', n, 1, at, at + len(lists) if takes else 0) + bytes(6) + bytes(recs) + text + lists
@@ -3834,6 +3844,7 @@ MAGIC_TURN = 0x800      # 동작 번호의 이 비트 = 좌우를 뒤집어 그�
 
 # 몬스터의 새 기술 ([[magic]] id, Lantern 전용). 마법 표는 90 (89 텐트·90 세계지도)에서 끝나고 바로 뒤가 다른 글이라 따로 둠
 ART_FIRST, ART_MOST, ART_SIZE, ART_AT, ART_END, ART_NAME_MAX = 100, 64, 0x10, 0xe000, 0xf800, 16       # 0xf800 부터는 메뉴 임시 자리
+MAGIC_FIELD = '.png', '.frames', '.cue'       # [[magic]] field 의 파일들. 소리는 그 옆의 <field>_<이름>.wav (형식은 엔진 lua/fieldart.lua 머리말)
 MONSTER_MAGICS = 8              # 한 몬스터가 쓰는 마법의 수
 MONSTER_ELEMENTS, MONSTER_TAKES = ['불', '땅', '바람', '물', '빛', '어둠'], 300       # [[monster]] elements 의 이름과 받는 피해(%)의 최대
 MONSTER_SHARE = 8               # 공격 기술이 여럿일 때 하나를 쓰는 비율의 최대
@@ -4687,7 +4698,8 @@ class Installer:
 
 
 def copy_sprites(mods, out):
-    """Lantern 묶음의 제 색 그림: [[sprite]] model 의 <model>.png·.frames → sprites\\DATA12_<번호>.png·.frames 와 짝 표 sprites.tsv (엔진 src/sprite_pack.h)."""
+    """Lantern 묶음의 제 색 그림: [[sprite]] model 의 <model>.png·.frames → sprites\\DATA12_<번호>.png·.frames 와 짝 표 sprites.tsv (엔진 src/sprite_pack.h).
+    새 기술의 필드 이펙트([[magic]] field)도 같은 자리에, 움직임(.cue)과 소리(_<이름>.wav)까지 (엔진 lua/fieldart.lua)."""
     d = os.path.join(out, 'sprites')
     rows = []
     for m in mods:
@@ -4703,6 +4715,16 @@ def copy_sprites(mods, out):
                     shutil.copyfile(src, to + e)
                 elif os.path.exists(to + e):
                     os.remove(to + e)
+            rows.append('sheet\tDATA12#%d\tDATA12_%d\n' % (k, k))
+        for x in m.magics if isinstance(m.magics, list) else ():
+            k = getattr(m, 'field_rec', {}).get(x.get('id'))
+            if 'field' not in x or k is None:
+                continue
+            os.makedirs(d, exist_ok=True)
+            src = os.path.join(m.folder, x['field'])
+            top, own = os.path.split(src)
+            for e in [*MAGIC_FIELD, *(f[len(own):] for f in os.listdir(top) if f.startswith(own + '_') and f.endswith('.wav'))]:
+                shutil.copyfile(src + e, os.path.join(d, 'DATA12_%d%s' % (k, e)))
             rows.append('sheet\tDATA12#%d\tDATA12_%d\n' % (k, k))
     t = os.path.join(d, 'sprites.tsv')
     if rows:

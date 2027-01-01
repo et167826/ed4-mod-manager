@@ -2423,7 +2423,7 @@ class Build:
                 put['fx'] = 0, magic_close_rid(n)
             elif 'effect' in x:
                 sheet, anim = (struct.unpack_from('<H', v, a + 2 * (x['effect'] - MAGIC_FX[0]))[0] for a in MAGIC_FX_AT)
-                if (n in MAGIC_RIGHT) != (x['effect'] in MAGIC_RIGHT):
+                if (n in MAGIC_FOE) != (x['effect'] in MAGIC_RIGHT):
                     if self.lantern:
                         anim |= MAGIC_TURN
                     else:
@@ -3707,6 +3707,7 @@ MAGIC_AT, MAGIC_ALL = 0x2d50, [*range(1, 7), *range(10, 48), *range(50, 81)]
 MAGIC_VALUES = {'위력': (5, 0, 255), 'MP': (4, 0, 255), '사거리': (6, 1, 30)}
 MAGIC_FX, MAGIC_FX_AT = range(10, 48), (0x2561, 0x25ad)
 MAGIC_RIGHT = {*range(21, 30), *range(41, 48)}      # 오른쪽으로 날아가는 이펙트 (적의 것). 나머지는 왼쪽으로
+MAGIC_FOE = MAGIC_RIGHT | {20}      # 적이 쓰는 것. 20 은 원작에서 쓰는 적이 없고 이펙트 자리에 왼쪽으로 나가는 정령의 얼음이 들어 있음
 MAGIC_TURN = 0x800      # 동작 번호의 이 비트 = 좌우를 뒤집어 그림 (엔진 lua/battle_anim.lua)
 
 

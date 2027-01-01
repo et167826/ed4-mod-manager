@@ -2393,7 +2393,7 @@ class Build:
             if more:
                 self.__dict__.setdefault('monster_more', {})[n] = more
             takes = [x.get('elements', {}).get(k, 100) for k in MONSTER_ELEMENTS]
-            if takes != [100] * 4:
+            if set(takes) != {100}:
                 if not self.lantern:
                     self.note('오류', mod, '새 몬스터 %s: 속성은 Lantern 빌드에서만 쓸 수 있음' % x['id'])
                     return False
@@ -2567,7 +2567,7 @@ class Build:
         at = ART_AT + 0x10 + len(recs) + len(text)
         out = b'ARTS' + struct.pack('<BBHH', n, 1, at, at + len(lists) if takes else 0) + bytes(6) + bytes(recs) + text + lists
         if takes:
-            out += b''.join(struct.pack('<B4H', m, *y) for m, y in sorted(takes.items())) + b'\xff'
+            out += b''.join(struct.pack('<B6H', m, *y) for m, y in sorted(takes.items())) + b'\xff'
         a = ITEM_DS + ART_AT
         if ART_AT + len(out) > ART_END or len(d) > a:
             self.note('오류', None, '새 기술의 표를 놓을 자리가 모자라거나 다른 모드가 씀')
@@ -3835,7 +3835,7 @@ MAGIC_TURN = 0x800      # 동작 번호의 이 비트 = 좌우를 뒤집어 그�
 # 몬스터의 새 기술 ([[magic]] id, Lantern 전용). 마법 표는 90 (89 텐트·90 세계지도)에서 끝나고 바로 뒤가 다른 글이라 따로 둠
 ART_FIRST, ART_MOST, ART_SIZE, ART_AT, ART_END, ART_NAME_MAX = 100, 64, 0x10, 0xe000, 0xf800, 16       # 0xf800 부터는 메뉴 임시 자리
 MONSTER_MAGICS = 8              # 한 몬스터가 쓰는 마법의 수
-MONSTER_ELEMENTS, MONSTER_TAKES = ['불', '땅', '바람', '물'], 300       # [[monster]] elements 의 이름과 받는 피해(%)의 최대
+MONSTER_ELEMENTS, MONSTER_TAKES = ['불', '땅', '바람', '물', '빛', '어둠'], 300       # [[monster]] elements 의 이름과 받는 피해(%)의 최대
 MONSTER_SHARE = 8               # 공격 기술이 여럿일 때 하나를 쓰는 비율의 최대
 
 

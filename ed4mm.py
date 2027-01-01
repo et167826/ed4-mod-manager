@@ -427,7 +427,8 @@ class Mod:
                             v['lines'][-1] += '\x0c' + ins
                             return
                         if ek and v is not x and isinstance(v.get('key'), str) and v.get('lines'):     # 쪽에 적은 key: 차례와 상관없는 번호
-                            v['lines'][-1] += '\x0c%s.%s.%s.1' % (self.id, ek, v['key'])
+                            k = v['key']                   # "=B#57@03d9" 는 게임에 있는 글의 키, "=.n1.hi" 는 여러 항목이 함께 쓰는 이 모드의 키
+                            v['lines'][-1] += '\x0c' + ('%s.%s.%s.1' % (self.id, ek, k) if k[0] != '=' else self.id + k[1:] + '.1' if k[1:2] == '.' else k[1:])
                             return
                         for k2 in list(v):
                             w = v[k2]
@@ -4025,7 +4026,9 @@ def check_lang_names(names, what, m, num, b):
 
 
 def lang_numbers(f, text, m):
-    """그 이름들을 번호로 (acts 는 십진수, flow 는 16진 한 바이트)."""
+    """그 이름들을 번호로 (acts 는 십진수, flow 는 16진 한 바이트, 말하는 사람 p{member:이름} 은 십진수)."""
+    if f == 'flow.tsv':
+        text = re.sub(r'(?<= p)\{member:([\w./-]+)\}', lambda x: str(m.member_map.get(x[1], x[0])), text)
     for names, num in ((QUEST_NAME, m.quest_map), (ITEM_NAME, m.item_map), (MONSTER_NAME, m.monster_map), (MEMBER_NAME, m.member_map)):
         text = text if f not in names else names[f].sub(lambda x: x[0] if x[1] not in num else str(num[x[1]]) if f == 'acts.tsv' else '%02x' % num[x[1]], text)
     return text

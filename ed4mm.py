@@ -914,9 +914,9 @@ class Mod:
                 msgs.append(('오류', '%s: 같은 마법을 두 번 고침' % who))
             seen.add(q)
             aid = new and x.get('base') in (*MAGIC_AID, *MAGIC_STATE)      # 공격이 아닌 것
-            low = lambda key: 0 if new and key == '사거리' and (x.get('base') == 5 or 'field' in x and not x.get('hand')) else MAGIC_VALUES[key][1]      # 0 = 자기에게만(5), 상대 모두(공격), 불러내기(6)
+            low = lambda key: 0 if new and key == '사거리' and (x.get('base') == 5 or 'field' in x and not x.get('hand') and not x.get('drain')) else MAGIC_VALUES[key][1]      # 0 = 자기에게만(5), 상대 모두(공격), 불러내기(6)
             for key in x:
-                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand', 'slow', 'anyone') if new else ()):
+                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand', 'slow', 'anyone', 'drain') if new else ()):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
             vs = x.get('values', {})
             if not isinstance(vs, dict):
@@ -943,6 +943,8 @@ class Mod:
                 msgs.append(('오류', '%s: slow 는 true (맞으면 느려짐. 바탕이 공격 마법이거나 %d 일 때만)' % (who, MAGIC_SLOW)))
             if new and 'anyone' in x and (not isinstance(x['anyone'], bool) or x.get('base') not in MAGIC_STATE):
                 msgs.append(('오류', '%s: anyone 은 true (사거리 안의 아무에게나, 바탕이 상태 마법일 때만)' % who))
+            if new and 'drain' in x and (not isinstance(x['drain'], bool) or x.get('hand') or aid):
+                msgs.append(('오류', '%s: drain 은 true (준 피해만큼 쓴 쪽의 HP 가 참. 바탕이 공격 마법일 때만)' % who))
             for e in MAGIC_FIELD if new and 'field' in x else ():
                 if not os.path.isfile(os.path.join(self.folder, str(x['field']) + e)):
                     msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['field'], e)))
@@ -2597,6 +2599,7 @@ class Build:
             rec[0] &= ~1                                 # 01 = 플레이어가 대상을 고름
             rec[1] |= 0x40 if x.get('slow') else 0       # 0x4000 = 느리게 함 (엔진 lua/monarts.lua slows)
             rec[1] |= 0x20 if x.get('anyone') else 0     # 0x2000 = 상대를 영웅전설5처럼 고름 (같은 곳의 anyone)
+            rec[1] |= 0x10 if x.get('drain') else 0      # 0x1000 = 준 피해만큼 쓴 쪽의 HP 가 참 (같은 곳의 drains)
             for k, y in x.get('values', {}).items():
                 rec[MAGIC_VALUES[k][0]] = y
             struct.pack_into('<H', rec, 7, ART_AT + 0x10 + len(recs) + len(text))

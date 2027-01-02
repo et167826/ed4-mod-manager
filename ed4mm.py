@@ -807,7 +807,7 @@ class Mod:
                 msgs.append(('오류', '%s: 표가 아님' % who))
                 continue
             for key in x:
-                if key not in ('edit', 'look', 'values', 'magics', 'shares', 'note') + (() if 'edit' in x else ('id', 'base', 'name', 'sprite', 'close', 'elements', 'blow')):
+                if key not in ('edit', 'look', 'values', 'magics', 'shares', 'note') + (() if 'edit' in x else ('id', 'base', 'name', 'sprite', 'close', 'elements', 'blow', 'heal')):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
             vs = x.get('values', {})
             if not isinstance(vs, dict):
@@ -841,6 +841,8 @@ class Mod:
                 P = x['elements']
                 if not isinstance(P, dict) or not all(k in MONSTER_ELEMENTS and type(v) is int and 0 <= v <= MONSTER_TAKES for k, v in P.items()):
                     msgs.append(('오류', '%s: elements 는 { %s = 받는 피해(%%) 0~%d }' % (who, '·'.join(MONSTER_ELEMENTS), MONSTER_TAKES)))
+            if 'heal' in x and 'edit' not in x and not (type(x['heal']) is int and 1 <= x['heal'] <= 100):
+                msgs.append(('오류', '%s: heal 은 회복부터 살필 확률(%%) 1~100' % who))
             if 'blow' in x and 'edit' not in x:
                 if not any(isinstance(y, dict) and y.get('id') == x['blow'] and 'field' in y for y in self.magics):
                     msgs.append(('오류', '%s: blow 는 field 가 있는 이 모드 [[magic]] 의 id (%s)' % (who, x['blow'])))
@@ -2406,6 +2408,11 @@ class Build:
                     self.note('오류', mod, '새 몬스터 %s: 속성은 Lantern 빌드에서만 쓸 수 있음' % x['id'])
                     return False
                 self.__dict__.setdefault('monster_takes', {})[n] = takes
+            if 'heal' in x:
+                if not self.lantern:
+                    self.note('오류', mod, '새 몬스터 %s: 회복부터 살피기는 Lantern 빌드에서만 쓸 수 있음' % x['id'])
+                    return False
+                self.__dict__.setdefault('monster_heal', {})[n] = x['heal']
             if 'blow' in x:
                 if not self.lantern or x['blow'] not in mod.magic_map:
                     self.note('오류', mod, '새 몬스터 %s: %s' % (x['id'], '기술 %s 가 없음' % x['blow'] if self.lantern else '둘레를 때리는 보통 공격은 Lantern 빌드에서만 쓸 수 있음'))
@@ -2557,14 +2564,15 @@ class Build:
         return True
 
     def art_table(self):
-        """몬스터의 새 기술([[magic]] id)과, 마법을 여럿 쓰는 몬스터의 목록, 속성마다 받는 피해, 보통 공격이 되는 기술을 데이터 세그먼트 ds:ART_AT 에 (형식은 엔진 lua/monarts.lua 머리말).
+        """몬스터의 새 기술([[magic]] id)과, 마법을 여럿 쓰는 몬스터의 목록, 속성마다 받는 피해, 보통 공격이 되는 기술, 회복부터 살필 확률을 데이터 세그먼트 ds:ART_AT 에 (형식은 엔진 lua/monarts.lua 머리말).
         적은 것 밖의 값과 이펙트는 base 의 것(원작의 값). 적이 쓰므로 이펙트는 오른쪽으로 감."""
         new = getattr(self, 'magic_new', {})
         more = {n: y for n, y in getattr(self, 'monster_more', {}).items()}
         more.update({n: put['magics'][0] for n, put in getattr(self, 'monster_edit', {}).items() if put.get('magics', ((),))[0]})
         takes = getattr(self, 'monster_takes', {})
         blow = getattr(self, 'monster_blow', {})
-        if not new and not more and not takes:
+        heal = getattr(self, 'monster_heal', {})
+        if not new and not more and not takes and not heal:
             return
         d = self.scene[ITEM_REC].d if ITEM_REC in self.scene else self.record(*ITEM_REC)
         v = unpack(*ITEM_REC, self.archive(ITEM_REC[0])[1][ITEM_REC[1]])[ITEM_DS:]
@@ -2589,8 +2597,9 @@ class Build:
         out = b'ARTS' + struct.pack('<BBHH', n, 1, at, at + len(lists) if takes else 0) + bytes(6) + bytes(recs) + text + lists
         if takes:
             out += b''.join(struct.pack('<B6H', m, *y) for m, y in sorted(takes.items())) + b'\xff'
-        if blow:
-            out = out[:10] + struct.pack('<H', ART_AT + len(out)) + out[12:] + b''.join(bytes(y) for y in sorted(blow.items())) + b'\xff'
+        for p, t in ((10, blow), (12, heal)):
+            if t:
+                out = out[:p] + struct.pack('<H', ART_AT + len(out)) + out[p + 2:] + b''.join(bytes(y) for y in sorted(t.items())) + b'\xff'
         a = ITEM_DS + ART_AT
         if ART_AT + len(out) > ART_END or len(d) > a:
             self.note('오류', None, '새 기술의 표를 놓을 자리가 모자라거나 다른 모드가 씀')
@@ -3860,7 +3869,7 @@ ART_FIRST, ART_MOST, ART_SIZE, ART_AT, ART_END, ART_NAME_MAX = 100, 64, 0x10, 0x
 MAGIC_FIELD = '.png', '.frames', '.cue'       # [[magic]] field 의 파일들. 소리는 그 옆의 <field>_<이름>.wav (형식은 엔진 lua/fieldart.lua 머리말)
 MONSTER_MAGICS = 8              # 한 몬스터가 쓰는 마법의 수
 MONSTER_ELEMENTS, MONSTER_TAKES = ['불', '땅', '바람', '물', '빛', '어둠'], 300       # [[monster]] elements 의 이름과 받는 피해(%)의 최대
-MONSTER_SHARE = 8               # 공격 기술이 여럿일 때 하나를 쓰는 비율의 최대
+MONSTER_SHARE = 8               # 공격 기술(heal 이 있으면 회복도)이 여럿일 때 하나를 쓰는 비율의 최대
 
 
 def magic_fx(ds, n):

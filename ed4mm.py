@@ -910,7 +910,7 @@ class Mod:
                 msgs.append(('오류', '%s: 같은 마법을 두 번 고침' % who))
             seen.add(q)
             for key in x:
-                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field') if new else ()):
+                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand') if new else ()):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
             vs = x.get('values', {})
             if not isinstance(vs, dict):
@@ -931,6 +931,8 @@ class Mod:
             for e in ('.png', '.anim') if 'close' in x else ():
                 if not os.path.isfile(os.path.join(self.folder, str(x['close']) + e)):
                     msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['close'], e)))
+            if new and 'hand' in x and not isinstance(x['hand'], bool):
+                msgs.append(('오류', '%s: hand 는 true (힘으로 때리는 기술)' % who))
             for e in MAGIC_FIELD if new and 'field' in x else ():
                 if not os.path.isfile(os.path.join(self.folder, str(x['field']) + e)):
                     msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['field'], e)))
@@ -2581,7 +2583,7 @@ class Build:
                 anim |= MAGIC_TURN
             at = ART_SIZE * (q - ART_FIRST)
             field = ALL_FILES.index(PLACE_REC[0]) << 12 | self.magic_field[q] if 'field' in x else 0
-            recs[at:at + ART_SIZE] = struct.pack('<9sBHHH', rec, x['base'], sheet, anim, field)
+            recs[at:at + ART_SIZE] = struct.pack('<9sBHHH', rec, 0 if x.get('hand') else x['base'], sheet, anim, field)      # 0 = 힘으로 때림: 위력은 보통 공격의 몇 %
         lists = b''.join(bytes([m, len(y), *y, *w]) for m, (y, w) in sorted(more.items())) + b'\xff'
         at = ART_AT + 0x10 + len(recs) + len(text)
         out = b'ARTS' + struct.pack('<BBHH', n, 1, at, at + len(lists) if takes else 0) + bytes(6) + bytes(recs) + text + lists

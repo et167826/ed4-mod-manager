@@ -807,7 +807,7 @@ class Mod:
                 msgs.append(('오류', '%s: 표가 아님' % who))
                 continue
             for key in x:
-                if key not in ('edit', 'look', 'values', 'magics', 'shares', 'note') + (() if 'edit' in x else ('id', 'base', 'name', 'sprite', 'close', 'elements', 'blow', 'heal')):
+                if key not in ('edit', 'look', 'values', 'magics', 'shares', 'note') + (() if 'edit' in x else ('id', 'base', 'name', 'sprite', 'close', 'elements', 'blow', 'heal', 'state')):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
             vs = x.get('values', {})
             if not isinstance(vs, dict):
@@ -843,6 +843,8 @@ class Mod:
                     msgs.append(('오류', '%s: elements 는 { %s = 받는 피해(%%) 0~%d }' % (who, '·'.join(MONSTER_ELEMENTS), MONSTER_TAKES)))
             if 'heal' in x and 'edit' not in x and not (type(x['heal']) is int and 1 <= x['heal'] <= 100):
                 msgs.append(('오류', '%s: heal 은 회복부터 살필 확률(%%) 1~100' % who))
+            if 'state' in x and 'edit' not in x and not (type(x['state']) is int and 1 <= x['state'] <= 100):
+                msgs.append(('오류', '%s: state 는 상태 기술부터 써 볼 확률(%%) 1~100' % who))
             if 'blow' in x and 'edit' not in x:
                 if not any(isinstance(y, dict) and y.get('id') == x['blow'] and 'field' in y for y in self.magics):
                     msgs.append(('오류', '%s: blow 는 field 가 있는 이 모드 [[magic]] 의 id (%s)' % (who, x['blow'])))
@@ -895,8 +897,8 @@ class Mod:
                     msgs.append(('오류', '[[magic]] %d: id 는 영문·숫자·_ 이름이고 edit 와 함께 못 씀' % k))
                     continue
                 who = '[[magic]] %s' % q
-                if not isinstance(x.get('base'), int) or isinstance(x['base'], bool) or x['base'] not in [*MAGIC_FX, *MAGIC_AID]:
-                    msgs.append(('오류', '%s: base 는 바탕이 되는 공격 마법의 번호 10~47 이나 회복 마법의 5·6' % who))
+                if not isinstance(x.get('base'), int) or isinstance(x['base'], bool) or x['base'] not in [*MAGIC_FX, *MAGIC_AID, *MAGIC_STATE]:
+                    msgs.append(('오류', '%s: base 는 바탕이 되는 공격 마법의 번호 10~47 이나 회복 마법의 5·6, 상태 마법의 %s' % (who, '·'.join(map(str, MAGIC_STATE)))))
                 try:
                     nm = x['name'].encode('cp949') if isinstance(x.get('name'), str) else b''
                     if not 1 <= len(nm) <= ART_NAME_MAX or any(c < 0x20 for c in nm):
@@ -911,10 +913,10 @@ class Mod:
             if q in seen:
                 msgs.append(('오류', '%s: 같은 마법을 두 번 고침' % who))
             seen.add(q)
-            aid = new and x.get('base') in MAGIC_AID
+            aid = new and x.get('base') in (*MAGIC_AID, *MAGIC_STATE)      # 공격이 아닌 것
             low = lambda key: 0 if new and key == '사거리' and (x.get('base') == 5 or 'field' in x and not x.get('hand')) else MAGIC_VALUES[key][1]      # 0 = 자기에게만(5), 상대 모두(공격), 불러내기(6)
             for key in x:
-                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand') if new else ()):
+                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand', 'slow') if new else ()):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
             vs = x.get('values', {})
             if not isinstance(vs, dict):
@@ -937,6 +939,8 @@ class Mod:
                     msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['close'], e)))
             if new and 'hand' in x and (not isinstance(x['hand'], bool) or aid):
                 msgs.append(('오류', '%s: hand 는 true (힘으로 때리는 기술, 바탕이 공격 마법일 때만)' % who))
+            if new and 'slow' in x and (not isinstance(x['slow'], bool) or x.get('hand') or aid and x['base'] != MAGIC_SLOW):
+                msgs.append(('오류', '%s: slow 는 true (맞으면 느려짐. 바탕이 공격 마법이거나 %d 일 때만)' % (who, MAGIC_SLOW)))
             for e in MAGIC_FIELD if new and 'field' in x else ():
                 if not os.path.isfile(os.path.join(self.folder, str(x['field']) + e)):
                     msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['field'], e)))
@@ -2415,6 +2419,11 @@ class Build:
                     self.note('오류', mod, '새 몬스터 %s: 회복부터 살피기는 Lantern 빌드에서만 쓸 수 있음' % x['id'])
                     return False
                 self.__dict__.setdefault('monster_heal', {})[n] = x['heal']
+            if 'state' in x:
+                if not self.lantern:
+                    self.note('오류', mod, '새 몬스터 %s: 상태 기술부터 쓰기는 Lantern 빌드에서만 쓸 수 있음' % x['id'])
+                    return False
+                self.__dict__.setdefault('monster_state', {})[n] = x['state']
             if 'blow' in x:
                 if not self.lantern or x['blow'] not in mod.magic_map:
                     self.note('오류', mod, '새 몬스터 %s: %s' % (x['id'], '기술 %s 가 없음' % x['blow'] if self.lantern else '둘레를 때리는 보통 공격은 Lantern 빌드에서만 쓸 수 있음'))
@@ -2566,7 +2575,7 @@ class Build:
         return True
 
     def art_table(self):
-        """몬스터의 새 기술([[magic]] id)과, 마법을 여럿 쓰는 몬스터의 목록, 속성마다 받는 피해, 보통 공격이 되는 기술, 회복부터 살필 확률을 데이터 세그먼트 ds:ART_AT 에 (형식은 엔진 lua/monarts.lua 머리말).
+        """몬스터의 새 기술([[magic]] id)과, 마법을 여럿 쓰는 몬스터의 목록, 속성마다 받는 피해, 보통 공격이 되는 기술, 회복부터 살필 확률과 상태 기술부터 써 볼 확률을 데이터 세그먼트 ds:ART_AT 에 (형식은 엔진 lua/monarts.lua 머리말).
         적은 것 밖의 값과 이펙트는 base 의 것(원작의 값). 적이 쓰므로 이펙트는 오른쪽으로 감."""
         new = getattr(self, 'magic_new', {})
         more = {n: y for n, y in getattr(self, 'monster_more', {}).items()}
@@ -2574,7 +2583,8 @@ class Build:
         takes = getattr(self, 'monster_takes', {})
         blow = getattr(self, 'monster_blow', {})
         heal = getattr(self, 'monster_heal', {})
-        if not new and not more and not takes and not heal:
+        state = getattr(self, 'monster_state', {})
+        if not new and not more and not takes and not heal and not state:
             return
         d = self.scene[ITEM_REC].d if ITEM_REC in self.scene else self.record(*ITEM_REC)
         v = unpack(*ITEM_REC, self.archive(ITEM_REC[0])[1][ITEM_REC[1]])[ITEM_DS:]
@@ -2583,12 +2593,13 @@ class Build:
         for q, (mod, x) in new.items():
             rec = bytearray(v[MAGIC_AT + 9 * x['base']:][:9])
             rec[0] &= ~1                                 # 01 = 플레이어가 대상을 고름
+            rec[1] |= 0x40 if x.get('slow') else 0       # 0x4000 = 느리게 함 (엔진 lua/monarts.lua slows)
             for k, y in x.get('values', {}).items():
                 rec[MAGIC_VALUES[k][0]] = y
             struct.pack_into('<H', rec, 7, ART_AT + 0x10 + len(recs) + len(text))
             text += x['name'].encode('cp949') + trailer('%s.%s.name' % (mod.id, x['id'])) + b'\0'
             e = x.get('effect', 10 if x['base'] == 20 else x['base'])
-            aid = x['base'] in MAGIC_AID                 # 회복은 전투 장면의 이펙트가 없음
+            aid = x['base'] in (*MAGIC_AID, *MAGIC_STATE)     # 회복과 상태는 전투 장면의 이펙트가 없음
             sheet, anim = (0, 0) if aid else (0, magic_close_rid(q)) if 'close' in x else magic_fx(v, e)
             if not aid and 'close' not in x and e not in MAGIC_RIGHT:
                 anim |= MAGIC_TURN
@@ -2600,7 +2611,7 @@ class Build:
         out = b'ARTS' + struct.pack('<BBHH', n, 1, at, at + len(lists) if takes else 0) + bytes(6) + bytes(recs) + text + lists
         if takes:
             out += b''.join(struct.pack('<B6H', m, *y) for m, y in sorted(takes.items())) + b'\xff'
-        for p, t in ((10, blow), (12, heal)):
+        for p, t in ((10, blow), (12, heal), (14, state)):
             if t:
                 out = out[:p] + struct.pack('<H', ART_AT + len(out)) + out[p + 2:] + b''.join(bytes(y) for y in sorted(t.items())) + b'\xff'
         a = ITEM_DS + ART_AT
@@ -3862,6 +3873,7 @@ def member_close_rid(c):
 MAGIC_AT, MAGIC_ALL = 0x2d50, [*range(1, 7), *range(10, 48), *range(50, 81)]
 MAGIC_VALUES = {'위력': (5, 0, 255), 'MP': (4, 0, 255), '사거리': (6, 1, 30)}
 MAGIC_FX, MAGIC_FX_AT = range(10, 48), (0x2561, 0x25ad)
+MAGIC_STATE, MAGIC_SLOW = (72, 75, 79, 80), 79      # 상태만 거는 새 기술의 바탕 (컨퓨젼, 바인드, 미스트, 슬립). 미스트는 slow = true 면 미스트 대신 행동력을 절반으로
 MAGIC_AID = (5, 6)               # 새 기술의 바탕이 되는 회복 마법 (프레아라, 리스토어). 위력 = 최대 HP 의 몇 %를 주는지 (0 = 원래대로), 프레아라는 사거리 0 = 자기에게만, 리스토어는 field 가 있으면 0 = 쓰러진 같은 편을 자기 머리 위로 불러냄
 MAGIC_RIGHT = {*range(21, 30), *range(41, 48)}      # 오른쪽으로 날아가는 이펙트 (적의 것). 나머지는 왼쪽으로
 MAGIC_FOE = MAGIC_RIGHT | {20}      # 적이 쓰는 것. 20 은 원작에서 쓰는 적이 없고 이펙트 자리에 왼쪽으로 나가는 정령의 얼음이 들어 있음

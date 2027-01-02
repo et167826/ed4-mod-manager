@@ -895,8 +895,8 @@ class Mod:
                     msgs.append(('오류', '[[magic]] %d: id 는 영문·숫자·_ 이름이고 edit 와 함께 못 씀' % k))
                     continue
                 who = '[[magic]] %s' % q
-                if not isinstance(x.get('base'), int) or isinstance(x['base'], bool) or x['base'] not in MAGIC_FX:
-                    msgs.append(('오류', '%s: base 는 바탕이 되는 공격 마법의 번호 10~47' % who))
+                if not isinstance(x.get('base'), int) or isinstance(x['base'], bool) or x['base'] not in [*MAGIC_FX, *MAGIC_AID]:
+                    msgs.append(('오류', '%s: base 는 바탕이 되는 공격 마법의 번호 10~47 이나 회복 마법의 5·6' % who))
                 try:
                     nm = x['name'].encode('cp949') if isinstance(x.get('name'), str) else b''
                     if not 1 <= len(nm) <= ART_NAME_MAX or any(c < 0x20 for c in nm):
@@ -911,6 +911,8 @@ class Mod:
             if q in seen:
                 msgs.append(('오류', '%s: 같은 마법을 두 번 고침' % who))
             seen.add(q)
+            aid = new and x.get('base') in MAGIC_AID
+            low = lambda key: 0 if aid and key == '사거리' and x['base'] == 5 else MAGIC_VALUES[key][1]
             for key in x:
                 if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand') if new else ()):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
@@ -921,10 +923,10 @@ class Mod:
                 for key, v in vs.items():
                     if key not in MAGIC_VALUES:
                         msgs.append(('오류', '%s: values 에 "%s" 는 없음 (%s)' % (who, key, '·'.join(MAGIC_VALUES))))
-                    elif not isinstance(v, int) or isinstance(v, bool) or not MAGIC_VALUES[key][1] <= v <= MAGIC_VALUES[key][2]:
-                        msgs.append(('오류', '%s: %s 는 %d~%d' % ((who, key) + MAGIC_VALUES[key][1:])))
+                    elif not isinstance(v, int) or isinstance(v, bool) or not low(key) <= v <= MAGIC_VALUES[key][2]:
+                        msgs.append(('오류', '%s: %s 는 %d~%d' % (who, key, low(key), MAGIC_VALUES[key][2])))
             if 'effect' in x or 'close' in x:
-                if not new and q not in MAGIC_FX:
+                if aid or not new and q not in MAGIC_FX:
                     msgs.append(('오류', '%s: 전투 장면의 이펙트가 있는 것은 10~47' % who))
                 if 'effect' in x and 'close' in x:
                     msgs.append(('오류', '%s: effect 와 close 는 하나만' % who))
@@ -933,8 +935,8 @@ class Mod:
             for e in ('.png', '.anim') if 'close' in x else ():
                 if not os.path.isfile(os.path.join(self.folder, str(x['close']) + e)):
                     msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['close'], e)))
-            if new and 'hand' in x and not isinstance(x['hand'], bool):
-                msgs.append(('오류', '%s: hand 는 true (힘으로 때리는 기술)' % who))
+            if new and 'hand' in x and (not isinstance(x['hand'], bool) or aid):
+                msgs.append(('오류', '%s: hand 는 true (힘으로 때리는 기술, 바탕이 공격 마법일 때만)' % who))
             for e in MAGIC_FIELD if new and 'field' in x else ():
                 if not os.path.isfile(os.path.join(self.folder, str(x['field']) + e)):
                     msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['field'], e)))
@@ -2586,8 +2588,9 @@ class Build:
             struct.pack_into('<H', rec, 7, ART_AT + 0x10 + len(recs) + len(text))
             text += x['name'].encode('cp949') + trailer('%s.%s.name' % (mod.id, x['id'])) + b'\0'
             e = x.get('effect', 10 if x['base'] == 20 else x['base'])
-            sheet, anim = (0, magic_close_rid(q)) if 'close' in x else magic_fx(v, e)
-            if 'close' not in x and e not in MAGIC_RIGHT:
+            aid = x['base'] in MAGIC_AID                 # 회복은 전투 장면의 이펙트가 없음
+            sheet, anim = (0, 0) if aid else (0, magic_close_rid(q)) if 'close' in x else magic_fx(v, e)
+            if not aid and 'close' not in x and e not in MAGIC_RIGHT:
                 anim |= MAGIC_TURN
             at = ART_SIZE * (q - ART_FIRST)
             field = ALL_FILES.index(PLACE_REC[0]) << 12 | self.magic_field[q] if 'field' in x else 0
@@ -3859,6 +3862,7 @@ def member_close_rid(c):
 MAGIC_AT, MAGIC_ALL = 0x2d50, [*range(1, 7), *range(10, 48), *range(50, 81)]
 MAGIC_VALUES = {'위력': (5, 0, 255), 'MP': (4, 0, 255), '사거리': (6, 1, 30)}
 MAGIC_FX, MAGIC_FX_AT = range(10, 48), (0x2561, 0x25ad)
+MAGIC_AID = (5, 6)               # 새 기술의 바탕이 되는 회복 마법 (프레아라, 리스토어). 위력 = 최대 HP 의 몇 %를 주는지 (0 = 원래대로), 프레아라는 사거리 0 = 자기에게만
 MAGIC_RIGHT = {*range(21, 30), *range(41, 48)}      # 오른쪽으로 날아가는 이펙트 (적의 것). 나머지는 왼쪽으로
 MAGIC_FOE = MAGIC_RIGHT | {20}      # 적이 쓰는 것. 20 은 원작에서 쓰는 적이 없고 이펙트 자리에 왼쪽으로 나가는 정령의 얼음이 들어 있음
 MAGIC_TURN = 0x800      # 동작 번호의 이 비트 = 좌우를 뒤집어 그림 (엔진 lua/battle_anim.lua)

@@ -916,7 +916,7 @@ class Mod:
             aid = new and x.get('base') in (*MAGIC_AID, *MAGIC_STATE)      # 공격이 아닌 것
             low = lambda key: 0 if new and key == '사거리' and (x.get('base') == 5 or 'field' in x and not x.get('hand') and not x.get('drain')) else MAGIC_VALUES[key][1]      # 0 = 자기에게만(5), 상대 모두(공격), 불러내기(6)
             for key in x:
-                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand', 'slow', 'anyone', 'drain', 'rush') if new else ()):
+                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand', 'slow', 'anyone', 'drain', 'rush', 'ills', 'line', 'mp', 'nameless') if new else ()):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
             vs = x.get('values', {})
             if not isinstance(vs, dict):
@@ -941,12 +941,21 @@ class Mod:
                 msgs.append(('오류', '%s: hand 는 true (힘으로 때리는 기술, 바탕이 공격 마법일 때만)' % who))
             if new and 'slow' in x and (not isinstance(x['slow'], bool) or x.get('hand') or aid and x['base'] != MAGIC_SLOW):
                 msgs.append(('오류', '%s: slow 는 true (맞으면 느려짐. 바탕이 공격 마법이거나 %d 일 때만)' % (who, MAGIC_SLOW)))
-            if new and 'anyone' in x and (not isinstance(x['anyone'], bool) or x.get('base') not in MAGIC_STATE):
-                msgs.append(('오류', '%s: anyone 은 true (사거리 안의 아무에게나, 바탕이 상태 마법일 때만)' % who))
+            if new and 'anyone' in x and (not isinstance(x['anyone'], bool) or x.get('base') not in MAGIC_STATE and not x.get('hand')):
+                msgs.append(('오류', '%s: anyone 은 true (바탕이 상태 마법이면 사거리 안의 아무에게나, hand 면 상대 가운데 아무에게나)' % who))
             if new and 'drain' in x and (not isinstance(x['drain'], bool) or x.get('hand') or aid):
                 msgs.append(('오류', '%s: drain 은 true (준 피해만큼 쓴 쪽의 HP 가 참. 바탕이 공격 마법일 때만)' % who))
             if new and 'rush' in x and (not isinstance(x['rush'], bool) or x['rush'] and not (x.get('hand') is True and 'field' in x)):
                 msgs.append(('오류', '%s: rush 는 true (달려들며 때리는 기술. hand = true 와 field 가 있을 때만)' % who))
+            if new and 'ills' in x and not (x.get('hand') is True and 'field' in x and isinstance(x['ills'], dict) and set(x['ills']) == {'확률', '상태'} and type(x['ills']['확률']) is int and 1 <= x['ills']['확률'] <= 100
+                                            and isinstance(x['ills']['상태'], list) and x['ills']['상태'] and all(v in MAGIC_ILLS for v in x['ills']['상태'])):
+                msgs.append(('오류', '%s: ills 는 { 확률 = 1~100, 상태 = [%s] } (hand = true 와 field 가 있을 때만)' % (who, ', '.join('"%s"' % v for v in MAGIC_ILLS))))
+            if new and 'line' in x and (not isinstance(x['line'], bool) or x['line'] and (aid or x.get('hand') or 'field' not in x)):
+                msgs.append(('오류', '%s: line 은 true (바라보는 쪽 한 줄의 상대 모두. 바탕이 공격 마법이고 field 가 있을 때만)' % who))
+            if new and 'mp' in x and (not isinstance(x['mp'], bool) or x['mp'] and not (x.get('base') == 5 and isinstance(vs, dict) and vs.get('사거리') == 0 and vs.get('위력'))):
+                msgs.append(('오류', '%s: mp 는 true (HP 대신 자기 MP 를 회복. 바탕 5, 사거리 0, 위력 = 최대 MP 의 몇 %%)' % who))
+            if new and 'nameless' in x and not isinstance(x['nameless'], bool):
+                msgs.append(('오류', '%s: nameless 는 true (게임에는 이름이 나오지 않음)' % who))
             for e in MAGIC_FIELD if new and 'field' in x else ():
                 if not os.path.isfile(os.path.join(self.folder, str(x['field']) + e)):
                     msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['field'], e)))
@@ -2603,15 +2612,20 @@ class Build:
             rec[1] |= 0x20 if x.get('anyone') else 0     # 0x2000 = 상대를 영웅전설5처럼 고름 (같은 곳의 anyone)
             rec[1] |= 0x10 if x.get('drain') else 0      # 0x1000 = 준 피해만큼 쓴 쪽의 HP 가 참 (같은 곳의 drains)
             rec[1] |= 0x08 if x.get('rush') else 0       # 0x0800 = 달려들며 때림 (같은 곳의 rushes)
+            rec[1] |= 0x04 if x.get('ills') else 0       # 0x0400 = 때리며 상태를 검 (같은 곳의 ills)
+            rec[1] |= 0x02 if x.get('line') else 0       # 0x0200 = 바라보는 쪽 한 줄 (같은 곳의 in_line)
+            rec[1] |= 0x01 if x.get('mp') else 0         # 0x0100 = MP 회복 (같은 곳의 of_mp)
             for k, y in x.get('values', {}).items():
                 rec[MAGIC_VALUES[k][0]] = y
             struct.pack_into('<H', rec, 7, ART_AT + 0x10 + len(recs) + len(text))
-            text += x['name'].encode('cp949') + trailer('%s.%s.name' % (mod.id, x['id'])) + b'\0'
+            text += (b'' if x.get('nameless') else x['name'].encode('cp949') + trailer('%s.%s.name' % (mod.id, x['id']))) + b'\0'
             e = x.get('effect', 10 if x['base'] == 20 else x['base'])
             aid = x['base'] in (*MAGIC_AID, *MAGIC_STATE)     # 회복과 상태는 전투 장면의 이펙트가 없음
             sheet, anim = (0, 0) if aid else (0, magic_close_rid(q)) if 'close' in x else magic_fx(v, e)
             if not aid and 'close' not in x and e not in MAGIC_RIGHT:
                 anim |= MAGIC_TURN
+            if x.get('ills'):
+                sheet = x['ills']['확률'] | sum(1 << MAGIC_ILLS.index(v) for v in set(x['ills']['상태'])) << 8
             at = ART_SIZE * (q - ART_FIRST)
             field = ALL_FILES.index(PLACE_REC[0]) << 12 | self.magic_field[q] if 'field' in x else 0
             recs[at:at + ART_SIZE] = struct.pack('<9sBHHH', rec, 0 if x.get('hand') else x['base'], sheet, anim, field)      # 0 = 힘으로 때림: 위력은 보통 공격의 몇 %
@@ -3883,6 +3897,7 @@ MAGIC_AT, MAGIC_ALL = 0x2d50, [*range(1, 7), *range(10, 48), *range(50, 81)]
 MAGIC_VALUES = {'위력': (5, 0, 255), 'MP': (4, 0, 255), '사거리': (6, 1, 30)}
 MAGIC_FX, MAGIC_FX_AT = range(10, 48), (0x2561, 0x25ad)
 MAGIC_STATE, MAGIC_SLOW = (72, 75, 79, 80), 79      # 상태만 거는 새 기술의 바탕 (컨퓨젼, 바인드, 미스트, 슬립). 미스트는 slow = true 면 미스트 대신 행동력을 절반으로
+MAGIC_ILLS = '독', '마비', '혼란'          # 힘으로 때리는 새 기술이 거는 상태 (ills)
 MAGIC_AID = (5, 6)               # 새 기술의 바탕이 되는 회복 마법 (프레아라, 리스토어). 위력 = 최대 HP 의 몇 %를 주는지 (0 = 원래대로), 프레아라는 사거리 0 = 자기에게만, 리스토어는 field 가 있으면 0 = 쓰러진 같은 편을 자기 머리 위로 불러냄
 MAGIC_RIGHT = {*range(21, 30), *range(41, 48)}      # 오른쪽으로 날아가는 이펙트 (적의 것). 나머지는 왼쪽으로
 MAGIC_FOE = MAGIC_RIGHT | {20}      # 적이 쓰는 것. 20 은 원작에서 쓰는 적이 없고 이펙트 자리에 왼쪽으로 나가는 정령의 얼음이 들어 있음

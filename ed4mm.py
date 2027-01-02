@@ -846,7 +846,7 @@ class Mod:
             if 'state' in x and 'edit' not in x and not (type(x['state']) is int and 1 <= x['state'] <= 100):
                 msgs.append(('오류', '%s: state 는 상태 기술부터 써 볼 확률(%%) 1~100' % who))
             if 'blow' in x and 'edit' not in x:
-                if not any(isinstance(y, dict) and y.get('id') == x['blow'] and 'field' in y for y in self.magics):
+                if not any(isinstance(y, dict) and y.get('id') == x['blow'] and 'field' in y and not y.get('veil') and not y.get('stop') for y in self.magics):
                     msgs.append(('오류', '%s: blow 는 field 가 있는 이 모드 [[magic]] 의 id (%s)' % (who, x['blow'])))
             if 'edit' in x:
                 q = 'edit = %s' % x['edit']
@@ -916,7 +916,7 @@ class Mod:
             aid = new and x.get('base') in (*MAGIC_AID, *MAGIC_STATE)      # 공격이 아닌 것
             low = lambda key: 0 if new and key == '사거리' and (x.get('base') == 5 or 'field' in x and not x.get('hand') and not x.get('drain')) else MAGIC_VALUES[key][1]      # 0 = 자기에게만(5), 상대 모두(공격), 불러내기(6)
             for key in x:
-                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand', 'slow', 'anyone', 'drain', 'rush', 'ills', 'line', 'mp', 'nameless') if new else ()):
+                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand', 'slow', 'anyone', 'drain', 'rush', 'ills', 'line', 'mp', 'nameless', 'veil', 'stop') if new else ()):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
             vs = x.get('values', {})
             if not isinstance(vs, dict):
@@ -954,6 +954,9 @@ class Mod:
                 msgs.append(('오류', '%s: line 은 true (바라보는 쪽 한 줄의 상대 모두. 바탕이 공격 마법이고 field 가 있을 때만)' % who))
             if new and 'mp' in x and (not isinstance(x['mp'], bool) or x['mp'] and not (x.get('base') == 5 and isinstance(vs, dict) and vs.get('사거리') == 0 and vs.get('위력'))):
                 msgs.append(('오류', '%s: mp 는 true (HP 대신 자기 MP 를 회복. 바탕 5, 사거리 0, 위력 = 최대 MP 의 몇 %%)' % who))
+            for key in ('veil', 'stop') if new else ():
+                if key in x and (not isinstance(x[key], bool) or x[key] and not (x.get('base') == MAGIC_SLOW and isinstance(vs, dict) and vs.get('위력') and not any(x.get(y) for y in ('slow', 'anyone', 'veil' if key == 'stop' else 'stop')))):
+                    msgs.append(('오류', '%s: %s 는 true (%s. 바탕 %d, 위력 = 느리게 하기의 몇 %% 동안)' % (who, key, '자기 모습을 감춤' if key == 'veil' else '같은 편 하나만 빼고 모두의 시간을 멈춤', MAGIC_SLOW)))
             if new and 'nameless' in x and not isinstance(x['nameless'], bool):
                 msgs.append(('오류', '%s: nameless 는 true (게임에는 이름이 나오지 않음)' % who))
             for e in MAGIC_FIELD if new and 'field' in x else ():
@@ -2626,6 +2629,8 @@ class Build:
                 anim |= MAGIC_TURN
             if x.get('ills'):
                 sheet = x['ills']['확률'] | sum(1 << MAGIC_ILLS.index(v) for v in set(x['ills']['상태'])) << 8
+            if x.get('veil') or x.get('stop'):
+                sheet = 1 if x.get('veil') else 2
             at = ART_SIZE * (q - ART_FIRST)
             field = ALL_FILES.index(PLACE_REC[0]) << 12 | self.magic_field[q] if 'field' in x else 0
             recs[at:at + ART_SIZE] = struct.pack('<9sBHHH', rec, 0 if x.get('hand') else x['base'], sheet, anim, field)      # 0 = 힘으로 때림: 위력은 보통 공격의 몇 %

@@ -912,7 +912,7 @@ class Mod:
                 msgs.append(('오류', '%s: 같은 마법을 두 번 고침' % who))
             seen.add(q)
             aid = new and x.get('base') in MAGIC_AID
-            low = lambda key: 0 if aid and key == '사거리' and x['base'] == 5 else MAGIC_VALUES[key][1]
+            low = lambda key: 0 if new and key == '사거리' and (x.get('base') == 5 or 'field' in x and not x.get('hand')) else MAGIC_VALUES[key][1]      # 0 = 자기에게만(5), 상대 모두(공격), 불러내기(6)
             for key in x:
                 if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand') if new else ()):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
@@ -3862,7 +3862,7 @@ def member_close_rid(c):
 MAGIC_AT, MAGIC_ALL = 0x2d50, [*range(1, 7), *range(10, 48), *range(50, 81)]
 MAGIC_VALUES = {'위력': (5, 0, 255), 'MP': (4, 0, 255), '사거리': (6, 1, 30)}
 MAGIC_FX, MAGIC_FX_AT = range(10, 48), (0x2561, 0x25ad)
-MAGIC_AID = (5, 6)               # 새 기술의 바탕이 되는 회복 마법 (프레아라, 리스토어). 위력 = 최대 HP 의 몇 %를 주는지 (0 = 원래대로), 프레아라는 사거리 0 = 자기에게만
+MAGIC_AID = (5, 6)               # 새 기술의 바탕이 되는 회복 마법 (프레아라, 리스토어). 위력 = 최대 HP 의 몇 %를 주는지 (0 = 원래대로), 프레아라는 사거리 0 = 자기에게만, 리스토어는 field 가 있으면 0 = 쓰러진 같은 편을 자기 머리 위로 불러냄
 MAGIC_RIGHT = {*range(21, 30), *range(41, 48)}      # 오른쪽으로 날아가는 이펙트 (적의 것). 나머지는 왼쪽으로
 MAGIC_FOE = MAGIC_RIGHT | {20}      # 적이 쓰는 것. 20 은 원작에서 쓰는 적이 없고 이펙트 자리에 왼쪽으로 나가는 정령의 얼음이 들어 있음
 MAGIC_TURN = 0x800      # 동작 번호의 이 비트 = 좌우를 뒤집어 그림 (엔진 lua/battle_anim.lua)

@@ -916,7 +916,7 @@ class Mod:
             aid = new and x.get('base') in (*MAGIC_AID, *MAGIC_STATE)      # 공격이 아닌 것
             low = lambda key: 0 if new and key == '사거리' and (x.get('base') == 5 or 'field' in x and not x.get('hand') and not x.get('drain')) else MAGIC_VALUES[key][1]      # 0 = 자기에게만(5), 상대 모두(공격), 불러내기(6)
             for key in x:
-                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand', 'slow', 'anyone', 'drain') if new else ()):
+                if key not in ('edit', 'values', 'effect', 'close', 'note') + (('id', 'base', 'name', 'field', 'hand', 'slow', 'anyone', 'drain', 'rush') if new else ()):
                     msgs.append(('경고', '%s: 알 수 없는 키 "%s" (무시됨)' % (who, key)))
             vs = x.get('values', {})
             if not isinstance(vs, dict):
@@ -945,6 +945,8 @@ class Mod:
                 msgs.append(('오류', '%s: anyone 은 true (사거리 안의 아무에게나, 바탕이 상태 마법일 때만)' % who))
             if new and 'drain' in x and (not isinstance(x['drain'], bool) or x.get('hand') or aid):
                 msgs.append(('오류', '%s: drain 은 true (준 피해만큼 쓴 쪽의 HP 가 참. 바탕이 공격 마법일 때만)' % who))
+            if new and 'rush' in x and (not isinstance(x['rush'], bool) or x['rush'] and not (x.get('hand') is True and 'field' in x)):
+                msgs.append(('오류', '%s: rush 는 true (달려들며 때리는 기술. hand = true 와 field 가 있을 때만)' % who))
             for e in MAGIC_FIELD if new and 'field' in x else ():
                 if not os.path.isfile(os.path.join(self.folder, str(x['field']) + e)):
                     msgs.append(('오류', '%s: 파일 없음 %s%s' % (who, x['field'], e)))
@@ -2600,6 +2602,7 @@ class Build:
             rec[1] |= 0x40 if x.get('slow') else 0       # 0x4000 = 느리게 함 (엔진 lua/monarts.lua slows)
             rec[1] |= 0x20 if x.get('anyone') else 0     # 0x2000 = 상대를 영웅전설5처럼 고름 (같은 곳의 anyone)
             rec[1] |= 0x10 if x.get('drain') else 0      # 0x1000 = 준 피해만큼 쓴 쪽의 HP 가 참 (같은 곳의 drains)
+            rec[1] |= 0x08 if x.get('rush') else 0       # 0x0800 = 달려들며 때림 (같은 곳의 rushes)
             for k, y in x.get('values', {}).items():
                 rec[MAGIC_VALUES[k][0]] = y
             struct.pack_into('<H', rec, 7, ART_AT + 0x10 + len(recs) + len(text))
